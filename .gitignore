@@ -1,0 +1,29 @@
+# Secrets and local environment
+.env
+.env.*
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Database and backups
+*.sqlite3
+*.sql
+*.dump
+*.pid
+.mysql-data/
+.mysql-undo/
+
+# Private school data and references
+docs/references/
+backups/
+*.bak

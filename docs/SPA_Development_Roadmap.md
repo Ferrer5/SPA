@@ -1,0 +1,265 @@
+# SPA: Project Development Roadmap
+
+**Version:** 0.2, planning baseline for approval
+**Date:** 18 December 2026
+**Project:** SPA, a school scheduling system
+**School:** Cebu Technological University, Argao Campus, Ginatilan Extension
+**Main reference:** SPA: System Analysis and Design (sections 1 to 8, UC-01 to UC-10, TC-01 to TC-57).
+**Stack (chosen by the owner):** Django with Django REST Framework, MySQL, React.
+**Deadline:** not known yet. Ask the professor (see DEC-14).
+
+## 0. Changes from version 0.1
+
+Approved by the owner on 18 December 2026:
+
+- One school and one Campus Director. Multi-campus support is removed: no campuses table, no `campus_id` on every table, no CAMP tests.
+- Schedule versioning is removed. A schedule has a simple status (Draft or Published) and is edited in place.
+
+Also changed:
+
+- Full-time or part-time faculty, workload rules, audit events and import batch tables are not in the first release.
+- The sidebar keeps the three folders from the original request: School Year, Teachers, All Subjects. Rooms are added from the room dropdown, as in the analysis document.
+- P0 no longer repeats the analysis, ERD and tests. They already exist. P0 only confirms open questions and collects reference files.
+- TC-12 moved from P2 to P3. TC-41 added to P1.
+- The 1 LEC unit = 1 hour and 1 LAB unit = 3 hours rule is confirmed by the owner. All 98 subjects in the workbook follow it.
+- LEC and LAB may have different instructors (DEC-06). Each component assignment is independent.
+- Combined classes are authorized shared teaching sessions, not independent overlapping meetings (DEC-04).
+- The end time is calculated from the hours. The director changes only the length.
+- Day or Night is called "class type", not "program type".
+- TC-31 and the publishing rule now agree (DEC-11).
+- The working loop is Inspect, Reconcile, Approve, Implement. The per-task Test and Commit steps are removed. Tests run only at the phase gates, and nothing is committed unless the owner asks.
+
+## 1. Objective and scope
+
+Build a web application for preparing and sharing the school's class schedules on the school network (LAN). The Campus Director chooses teachers, subjects, rooms, days and start times. SPA calculates the hours and end times, shows existing bookings, blocks conflicts, and produces the official **Program by Section PDF** for each curriculum. Students and teachers only view published schedules. They have no accounts.
+
+### Baseline workflow
+
+1. Log in as the Campus Director.
+2. Open School Year, then Semester, then Curriculums.
+3. Add or open a curriculum. A pop-up asks for class type, major, number of students, adviser and assignment.
+4. Pick subjects from All Subjects. The system shows total units, hours per week and the number of preparations (counted from the selected subject codes).
+5. For each subject, open **Select the Teacher and Schedule**. Choose a teacher, component (LEC or LAB), room, day and start time. The end time is calculated from the hours. The teacher's existing classes appear shaded.
+6. Split the required hours across several meetings if needed. The server checks teacher, curriculum and room conflicts in the same semester, day and night.
+7. Repeat until every subject has zero remaining hours. Preview, then publish.
+8. Visitors open the homepage and view published curriculum and teacher schedules. They can print or save the PDF.
+
+**Core output:** the Program by Section PDF for Day and Night classes. A teacher schedule view is also required.
+
+### In scope
+
+- One director account. No student, teacher or registrar accounts.
+- School records: school years, semesters, class types, teachers, rooms, subjects, curriculums, subject assignments, meetings, signatories and header settings.
+- Manual plotting with automatic calculations and conflict checks, Monday to Sunday, Day and Night.
+- One-time import of the `Subjectcodes` sheet.
+- Published-only public view, official PDF, simple backup and restore.
+
+### Out of scope for the first release
+
+Multiple campuses, schedule versions and revision history, audit log, faculty workload rules, enrollment, grading, payroll, attendance, individual student schedules, internet hosting, automatic teacher assignment and automatic timetable generation. Do not assume the name SPA has a known meaning.
+
+## 2. Decisions register
+
+| ID | Decision | Status and position |
+|---|---|---|
+| DEC-01 | Scheduling approach | Approved. Manual plotting with automatic calculations and validation. Automatic generation is deferred. |
+| DEC-02 | Scope | Approved by the owner. One school, one director. Multi-campus and versioning are removed. |
+| DEC-03 | Terminology | The screens say "Curriculums". Day or Night is "class type". |
+| DEC-04 | Combined classes | Approved. Combined classes use an authorized shared teaching session. Separate curriculums remain independent scheduling units. |
+| DEC-05 | Day and night hours | Approved: Day 07:00 to 19:00, Night 16:00 to 21:00. Weekend-specific hours remain open. |
+| DEC-06 | Contact hours and teachers | Approved: 1 LEC unit = 1 hour per week, 1 LAB unit = 3 hours per week. LEC and LAB may have different instructors. |
+| DEC-07 | Public visibility | Approved for authorized LAN use: visitors may view Published curriculum and teacher schedules without accounts. Drafts and management pages remain protected; LAN deployment requires school authorization. |
+| DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Confirm paper size. No copied signatures. |
+| DEC-09 | School policies | Provisional: lunch 12:00 to 13:00, no midyear term and room capacity within safe occupancy limits. Five consecutive teaching hours are allowed; no maximum individual class duration has been confirmed. Final written confirmation is pending. |
+| DEC-10 | Import | PATHFit 1 and PE 1 refer to the same subject. Only the `Subjectcodes` sheet is imported. Confirm the canonical subject code before import mapping. |
+| DEC-11 | Published edits | Edit in place. A save that causes a conflict is refused. If an edit leaves required hours missing, the curriculum returns to Draft and leaves the public view. Changes to a complete schedule show on the homepage at once (TC-31). |
+| DEC-12 | Stack | Owner chose Django, Django REST Framework, MySQL and React. React with TypeScript is optional; use what the team knows. Pin versions in P1-01 after checking the environment. |
+| DEC-13 | PDF engine | Open. Selection is deferred to P5-03 and tested on the real server operating system. |
+| DEC-14 | Deadline | Project completion is required before the start of the second semester. The exact date remains open. |
+
+**Phase 0 gate:** answers to unresolved DEC-05 weekend hours, DEC-08 paper size, DEC-09 final confirmation, DEC-10 canonical code, DEC-13 engine selection, DEC-14 exact date and P0-03 references block affected implementation. Approved work may proceed independently.
+
+## 3. Recommended design
+
+Use an original file-manager style workspace, inspired by the folder navigation in your screenshot. It is not a pixel copy of Google Drive and uses no Google logo or icons. Design for the director's laptop. Public pages must also work on phones.
+
+- **Public homepage:** school header, semester selector, search, and two folders: Curriculum Schedules and Teacher Schedules. Small Log in button at the top left. No New, edit or delete controls.
+- **Director workspace:** light blue-gray page, white rounded content panel, pill-shaped search bar, rounded New button, sidebar with School Year, Teachers and All Subjects, breadcrumbs, filter chips, list and grid toggle.
+- **Curriculum page:** summary at the top (students, adviser, class type, preparations, total units, hours per week). Subject list with teacher, LEC and LAB remaining hours, and the label **Select the Teacher and Schedule**. Warnings use words, not color alone.
+- **Scheduling modal:** teacher, component and room fields, and a Monday to Sunday grid. Days and times can be clicked in either order. Colors: gray for the teacher's classes, amber for curriculum or room, light blue for the selection, red border for a conflict, with a legend and a View link that opens a small pop-up. Classes outside the visible rows are listed under the grid. Keyboard use, sticky headings and sideways scroll on small screens.
+- **PDF preview:** a print screen with the institutional layout and no dashboard styling.
+
+Produce simple wireframes first: director folder list, curriculum subject list, scheduling modal, public schedule and PDF preview. Check long text, the eight-column grid, narrow screens and keyboard use.
+
+## 4. Data architecture
+
+The 11-table model from the analysis document, plus `school_settings` and two combined-class tables. The reconciled ERD has 14 tables. Foreign keys are enforced. Records used in a schedule are deactivated, not deleted.
+
+| Table | Purpose and key fields |
+|---|---|
+| user | Django's built-in user. One director account, created from the command line. No sign-up page. |
+| school_years | name (unique, for example 2026-2027) |
+| semesters | school year, term (1 or 2). Unique per year and term |
+| class_types | name (Day or Night), starts_at, ends_at |
+| teachers | first name, middle initial, last name, is_active |
+| rooms | name (unique), is_active |
+| subjects | code (unique), title, LEC units, LAB units, is_active. Total units and hours are computed |
+| curricula | semester, class type, adviser (teacher), name, major (optional), student count, assignment, status (Draft or Published). Unique name per semester |
+| curriculum_subjects | curriculum, subject, lec_instructor, lab_instructor, copied LEC and LAB units and hours. Unique per curriculum and subject |
+| meetings | curriculum subject, instructor, room, component (LEC or LAB), day of week, start time, end time. Independent meetings require conflict validation |
+| shared_teaching_sessions | authoritative instructor, room, day, start time, end time, authorization/status |
+| shared_teaching_session_participants | shared teaching session, curriculum, curriculum subject, component |
+| signatories | role, full name, position |
+| school_settings | header text, logo files, footer logos, print options |
+
+If the school later wants program names separate from class sections (BIT-CT and 1A), that can be a later change.
+
+### Rules
+
+- Total units = LEC units + LAB units. Hours = LEC units x 1 + LAB units x 3. Hours are never typed.
+- No. of Preparations = number of selected subject codes in the curriculum. A code with both LEC and LAB counts once. It is read-only.
+- Start times use whole hours, as in the grid. Store start and end as times, with a check that end is after start.
+- LEC and LAB instructors are independent fields on `curriculum_subjects`. A meeting stores its actual instructor.
+- Two independent meetings clash when they are in the same semester and on the same day, `new_start < old_end` and `new_end > old_start`, and they share a teacher, a curriculum or a room. Authorized participants in the same shared teaching session are not independent overlaps. Touching times (one ends at 10:00, the next starts at 10:00) are allowed.
+- Each combined physical teaching session has one authoritative instructor, room, day and time. Explicit participant links connect it to participating curriculums and components. Unauthorized independent overlaps remain blocked.
+- **MySQL has no built-in overlap constraint.** The overlap check must be written in the Django code and run inside a database transaction (`transaction.atomic()`), locking the teacher, room and curriculum rows (`select_for_update`) before checking. The screen shading is only a guide. The server decides.
+- Draft and Published meetings both count for conflicts. A meeting being edited is left out of its own check.
+- A meeting cannot exceed the remaining hours of its component or the class type's time range.
+- Copy subject units into the curriculum when it is selected, so later edits to All Subjects do not change old schedules.
+- Publish only when every subject has all its LEC and LAB hours scheduled.
+
+### Technical notes
+
+- Use InnoDB tables and utf8mb4 text in MySQL.
+- Django session login with CSRF protection. Limit repeated failed logins.
+- Two separate API areas: management (login required) and public (read only, Published schedules only, no drafts).
+- The React app is built and served from the same address as the API on the school network. Set the server address and port (for example 8101) in configuration, and allow only the server's address in `ALLOWED_HOSTS`.
+- Keep passwords, database settings and secrets out of the repository.
+
+## 5. Roadmap and gates
+
+Status at creation: all 26 tasks are Pending (0 of 26 complete). Verified P1 work is 4 tasks complete (4 of 26, 15.38%). Do not mark later tasks done from descriptions alone. Sizes are rough and relative, not time.
+
+P0 status after owner-authorized deferrals: P0-01 and P0-02 have reconciled documentation; P0-03 is partially complete with verified university logos and footer image. P0 is not fully complete while the latest official PDF and signatory names/positions remain unverified. No P0/P1 task has been marked Passed.
+
+### P0: Confirm and collect (3 tasks, small)
+- [ ] P0-01 Ask the professor the remaining open questions and record the answers in the decision log: weekend-specific hours; canonical PATHFit 1/PE 1 subject code; official PDF paper size; exact completion date; SPA meaning; and final DEC-09 confirmation.
+- [ ] P0-02 Update the analysis document to version 1 with the answers and this roadmap's changes. Keep UC and TC numbers.
+- [ ] P0-03 Collect reference files in a protected place: the latest official PDF, logos, signatory names and positions, and the `Subjectcodes` workbook. University logos and the footer image have been copied and SHA-256 verified. The latest official PDF and signatory names/positions remain unverified and are deferred under owner authorization.
+
+**Gate:** answers recorded, blockers listed, reference files collected. Do not wait for non-blocking answers.
+
+### P1: Setup and foundation (4 tasks, medium)
+- [x] P1-01 Create the repository and folders. Check Python, Node and MySQL on the development computer. Pin versions. Write setup steps that can be repeated. Use a test database.
+- [x] P1-02 Create the Django project and migrations for the tables in section 4. Seed synthetic data only.
+- [x] P1-03 Director login and logout, protected management API, read-only public API, no sign-up.
+- [x] P1-04 React app shell: folder navigation, breadcrumbs, public homepage shell with the Log in button, school year and semester management.
+
+**Gate:** clean install works; migrations repeat on a fresh database; TC-01 to TC-08, TC-41, TC-42.
+
+### P2: Master data and import (4 tasks, medium)
+- [ ] P2-01 Teachers: add, edit, deactivate.
+- [ ] P2-02 Subjects and rooms: add, edit, duplicate check, deactivate, hour calculation.
+- [ ] P2-03 Import of the `Subjectcodes` sheet with a preview, error list and one confirmation. Other sheets are never imported.
+- [ ] P2-04 School settings: class types, header text, logos and signatories.
+
+**Gate:** TC-09 to TC-11, TC-34; import can be repeated without duplicates (IMP-01, IMP-02).
+
+### P3: Curriculum and subject preparation (3 tasks, medium)
+- [ ] P3-01 Curriculums list per semester with status marks, the first-open pop-up form, adviser dropdown and class type.
+- [ ] P3-02 Subject picker with search, totals, copied units and the automatic preparation count.
+- [ ] P3-03 Curriculum page: subject list, progress and the Select the Teacher and Schedule label.
+
+**Gate:** the 8 sample subjects give 25 units, 35 hours and 8 preparations; TC-12 to TC-16, TC-39, TC-40, TC-55 to TC-57.
+
+### P4: Scheduling and conflicts (3 tasks, large)
+- [ ] P4-01 Server meeting check and remaining-hours calculation (teacher, curriculum, room, class type range, day and night, boundaries).
+- [ ] P4-02 Scheduling modal: seven-day grid, day and time in either order, calculated end time, shortenable length, teacher shading, legend, conflict message and View pop-up.
+- [ ] P4-03 Add, edit and remove meetings and authorized combined shared sessions; outside-grid list; concurrency guard; checks that direct API calls cannot bypass independent conflicts or create unauthorized overlaps. Combined-session participants retain individual curriculum hours (DEC-04).
+
+**Gate:** TC-17 to TC-27, TC-36 to TC-38, TC-44 to TC-54; SCH-02 to SCH-04.
+
+### P5: Publishing and PDF (4 tasks, large)
+- [ ] P5-01 Publish rules from DEC-11: complete hours required; Draft and Published; return to Draft if hours go missing.
+- [ ] P5-02 Public homepage, curriculum and teacher schedule views, term selector, search, phone layout. Visitors cannot edit or see drafts.
+- [ ] P5-03 Program by Section PDF from the latest official template: header, details, merged meetings with approved LEC or LAB labels, signatories on the right, summary, footer, approved paper size, Day and Night. Defer PDF engine selection and test HTML/CSS against pure-Python options (DEC-13).
+- [ ] P5-04 Check print, download and long names against the reference, using real and synthetic data.
+
+**Gate:** TC-28 to TC-33, TC-35, TC-42, TC-43; SCH-05; PDF-01, PDF-02; draft links are blocked; the director accepts printed Day and Night samples.
+
+### P6: Hardening and backup (3 tasks, medium)
+- [ ] P6-01 Full regression: backend, browser and end-to-end. Keyboard and contrast checks. Simple speed targets (page load and PDF time) set in P0 and measured on representative data.
+- [ ] P6-02 Backup and restore using a MySQL dump script, tested on a throwaway database.
+- [ ] P6-03 Security review: public endpoints, secrets, dependencies, error messages and access rules. Write the LAN installation and rollback steps.
+
+**Gate:** all required tests pass; no open critical defects; restore works (OPS-01).
+
+### P7: Acceptance and release (2 tasks, small)
+- [ ] P7-01 Full run with the director: import, prepare a curriculum, plot, publish, view and print a curriculum and a teacher schedule. Get sign-off.
+- [ ] P7-02 Prepare the release package, settings templates, test results and the setup and operation guide. The school administrator must approve any change to the school network before installing.
+
+**Gate:** rehearsal done, approved print sample, sign-off. Never deploy or push automatically.
+
+## 6. Tests and progress
+
+Keep TC-01 to TC-57 with the same IDs. Change an expectation only with a written note in the decision log. Extra tests:
+
+| Test | Acceptance criterion |
+|---|---|
+| SCH-01 | LEC and LAB of one subject may be assigned to different instructors and must not be confused in remaining-hour calculations. |
+| SCH-02 | Saturday and Sunday classes, and overlapping Day and Night classes, are checked by actual times. |
+| SCH-03 | Two tabs saving conflicting meetings at the same time: only one succeeds. |
+| SCH-04 | Independent overlaps in the same room or with the same teacher are rejected unless explicitly authorized as participants in the same combined physical teaching session. |
+| SCH-05 | An edit that leaves a Published curriculum incomplete returns it to Draft and removes it from the public view. |
+| IMP-01 | A bad import preview changes nothing. A confirmed import is all-or-nothing and lists row errors. |
+| IMP-02 | Importing again does not create duplicates or silently overwrite. |
+| PDF-01 | Paper size, fonts, positions, logos, borders, signatories, summary and page fit match the approved template. |
+| PDF-02 | The PDF shows the exact meetings, times, units and details, no drafts, and handles long names and many subjects. |
+| OPS-01 | A backup restores into a throwaway database and reproduces the same schedule. |
+| OPS-02 | Devices on the school network can view published schedules. Edit and draft endpoints stay denied. Nothing is exposed to the internet. |
+
+Track each task as Pending, In Progress, Blocked or Passed. A task is Passed when the owner has checked its working result. The tests listed in each phase gate are run at the end of the phase, not after every task. Record changed files and known problems, and record test results at each gate. Progress = Passed tasks divided by 26, not time spent. Keep a decision log and a test matrix in `docs`.
+
+## 7. Folder setup and first VS Code session
+
+Create the folder and open it in VS Code (PowerShell):
+
+```powershell
+mkdir SPA
+cd SPA
+code .
+```
+
+Suggested structure (documents first; code folders after P0 is approved):
+
+```text
+SPA/
+  README.md
+  AGENTS.md                  # working rules for the coding assistant
+  docs/
+    SPA_Development_Roadmap.md
+    requirements/
+      SRS.md                 # the analysis document, version 1
+      Decision_Log.md
+    design/
+      ERD.md
+      UI_UX.md
+      PDF_Output.md
+    testing/
+      Test_Matrix.md
+    references/              # official PDF, logos; keep private
+  backend/                   # Django project (P1)
+  frontend/                  # React app (P1)
+  scripts/                   # backup and restore scripts (P6)
+  .gitignore                 # exclude secrets, school data, backups, temp files
+```
+
+Do not commit school data or private PDFs to a repository without permission. Keep originals unchanged and test with made-up data.
+
+### First prompt for VS Code or Codex
+
+> You are working in the new SPA folder. Read docs/SPA_Development_Roadmap.md and the analysis document in docs/references (or ask for its path). The stack is Django with Django REST Framework, MySQL and React. This is a one-school system with one Campus Director; multi-campus and schedule versioning are out of scope. Session 1 only: (1) check the environment without installing or changing anything (Python, Node, MySQL versions, VS Code) and report what is missing; (2) create the folder skeleton and Decision_Log.md from section 2 of the roadmap, marking each decision as confirmed, proposed or open; (3) list the open questions for the professor from P0-01. Do not write application code, create the database, install tools, push or deploy. Stop and wait for owner approval, then start P1. Use Inspect, Reconcile, Approve, Implement. Do not commit or push unless the owner asks. Never change school infrastructure without written permission from the school administrator.
+
+## 8. Definition of success
+
+The Campus Director can import the approved subject list, prepare curriculums, plot every class without conflicts, and publish valid schedules. A student or teacher on the school network can view only published schedules. The director can print one accurate Day or Night Program by Section PDF for each curriculum. Acceptance needs the approved official print sample and passing tests, not only a working screen.

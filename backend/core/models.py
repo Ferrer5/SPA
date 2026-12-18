@@ -1,0 +1,188 @@
+from django.conf import settings
+from django.db import models
+
+
+class SchoolYear(models.Model):
+    name = models.CharField(max_length=20, unique=True)
+
+    def __str__(self):
+        return self.name
+
+
+class Semester(models.Model):
+    TERM_CHOICES = [('1', '1st Semester'), ('2', '2nd Semester')]
+
+    school_year = models.ForeignKey(SchoolYear, on_delete=models.PROTECT, related_name='semesters')
+    term = models.CharField(max_length=1, choices=TERM_CHOICES)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['school_year', 'term'], name='unique_school_year_term'),
+        ]
+
+    def __str__(self):
+        return f'{self.school_year.name} - {self.get_term_display()}'
+
+
+class ClassType(models.Model):
+    name = models.CharField(max_length=20, unique=True)
+    starts_at = models.TimeField()
+    ends_at = models.TimeField()
+
+    def __str__(self):
+        return self.name
+
+
+class Teacher(models.Model):
+    first_name = models.CharField(max_length=100)
+    middle_initial = models.CharField(max_length=10, blank=True)
+    last_name = models.CharField(max_length=100)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return ' '.join(part for part in [self.first_name, self.middle_initial, self.last_name] if part)
+
+
+class Room(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.name
+
+
+class Subject(models.Model):
+    code = models.CharField(max_length=50, unique=True)
+    title = models.CharField(max_length=200)
+    lec_units = models.PositiveIntegerField(default=0)
+    lab_units = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+
+    @property
+    def total_units(self):
+        return self.lec_units + self.lab_units
+
+    @property
+    def hours_per_week(self):
+        return (self.lec_units * 1) + (self.lab_units * 3)
+
+    def __str__(self):
+        return f'{self.code} - {self.title}'
+
+
+class Curriculum(models.Model):
+    STATUS_CHOICES = [('Draft', 'Draft'), ('Published', 'Published')]
+
+    semester = models.ForeignKey(Semester, on_delete=models.PROTECT, related_name='curricula')
+    class_type = models.ForeignKey(ClassType, on_delete=models.PROTECT)
+    adviser = models.ForeignKey(Teacher, on_delete=models.PROTECT)
+    name = models.CharField(max_length=100)
+    major = models.CharField(max_length=200, blank=True)
+    student_count = models.PositiveIntegerField()
+    assignment = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='Draft')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['semester', 'name'], name='unique_curriculum_name_per_semester'),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class CurriculumSubject(models.Model):
+    curriculum = models.ForeignKey(Curriculum, on_delete=models.CASCADE, related_name='curriculum_subjects')
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT)
+    lec_instructor = models.ForeignKey(
+        Teacher,
+        on_delete=models.PROTECT,
+        related_name='lec_curriculum_subjects',
+        null=True,
+        blank=True,
+    )
+    lab_instructor = models.ForeignKey(
+        Teacher,
+        on_delete=models.PROTECT,
+        related_name='lab_curriculum_subjects',
+        null=True,
+        blank=True,
+    )
+    copied_lec_units = models.PositiveIntegerField(default=0)
+    copied_lab_units = models.PositiveIntegerField(default=0)
+    copied_lec_hours = models.PositiveIntegerField(default=0)
+    copied_lab_hours = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['curriculum', 'subject'], name='unique_curriculum_subject'),
+        ]
+
+
+class Meeting(models.Model):
+    COMPONENT_CHOICES = [('LEC', 'LEC'), ('LAB', 'LAB')]
+    DAY_CHOICES = [
+        ('Monday', 'Monday'),
+        ('Tuesday', 'Tuesday'),
+        ('Wednesday', 'Wednesday'),
+        ('Thursday', 'Thursday'),
+        ('Friday', 'Friday'),
+        ('Saturday', 'Saturday'),
+        ('Sunday', 'Sunday'),
+    ]
+
+    curriculum_subject = models.ForeignKey(CurriculumSubject, on_delete=models.CASCADE, related_name='meetings')
+    instructor = models.ForeignKey(Teacher, on_delete=models.PROTECT)
+    room = models.ForeignKey(Room, on_delete=models.PROTECT)
+    component = models.CharField(max_length=3, choices=COMPONENT_CHOICES)
+    day = models.CharField(max_length=9, choices=DAY_CHOICES)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(end_time__gt=models.F('start_time')), name='meeting_end_after_start'),
+        ]
+
+
+class Signatory(models.Model):
+    role = models.CharField(max_length=100)
+    full_name = models.CharField(max_length=200)
+    position = models.CharField(max_length=200)
+
+
+class SchoolSettings(models.Model):
+    header_text = models.CharField(max_length=300, blank=True)
+    logo_files = models.JSONField(default=list, blank=True)
+    footer_logo_files = models.JSONField(default=list, blank=True)
+    print_options = models.JSONField(default=dict, blank=True)
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        return cls.objects.first() or cls()
+
+
+class SharedTeachingSession(models.Model):
+    instructor = models.ForeignKey(Teacher, on_delete=models.PROTECT)
+    room = models.ForeignKey(Room, on_delete=models.PROTECT)
+    component = models.CharField(max_length=3, choices=Meeting.COMPONENT_CHOICES)
+    day = models.CharField(max_length=9, choices=Meeting.DAY_CHOICES)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    authorization_status = models.CharField(max_length=20, default='Authorized')
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(end_time__gt=models.F('start_time')), name='shared_session_end_after_start'),
+        ]
+
+
+class SharedTeachingSessionParticipant(models.Model):
+    shared_session = models.ForeignKey(SharedTeachingSession, on_delete=models.CASCADE, related_name='participants')
+    curriculum = models.ForeignKey(Curriculum, on_delete=models.CASCADE)
+    curriculum_subject = models.ForeignKey(CurriculumSubject, on_delete=models.CASCADE)
+    component = models.CharField(max_length=3, choices=Meeting.COMPONENT_CHOICES)
