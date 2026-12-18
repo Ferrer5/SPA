@@ -10,7 +10,7 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 |---|---|
 | TC-01 to TC-06 | Public homepage access, correct/incorrect/empty login, logout/Back, protected director actions and unauthenticated refusal. |
 | TC-07 to TC-08 | School year 2027-2028 creation; duplicate 2026-2027 and nonconsecutive 2026-2029 rejection. |
-| TC-09 to TC-11 | Subjectcodes import, subject-unit import/calculation and duplicate code rejection. |
+| TC-09 to TC-11 | Subjectcodes import of 98 records, subject-unit import/calculation and duplicate code rejection; PE and PATHFit are distinct codes when present. |
 | TC-12 to TC-16 | Curriculum student count, duplicate-name, subject selection, empty schedule and used-subject snapshot behavior. |
 | TC-17 to TC-27 | Component plotting, teacher shading, conflicts, touching boundaries, second-term isolation, Night grid and day/time selection order. |
 | TC-28 to TC-35 | Publishing, public visibility, direct Draft-link protection, live published edits, print, phone layout and teacher deactivation. |
@@ -70,3 +70,34 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 | Test database isolation | Passed: `spa_test` contained 0 tables |
 | P1 Django regression | Passed: 9 tests |
 | P1 frontend regression | Passed: 2 tests |
+| P2 Django regression | Passed: 7 P2 tests; 16 P1+P2 tests total |
+| P2 teacher CRUD | Passed: add, edit and deactivate |
+| P2 room CRUD | Passed: duplicate and deactivate |
+| P2 subject CRUD | Passed: duplicate, deactivation and 1/3 hour formulas |
+| P2 import preview | Passed: 98 source rows; PE and PATHFit codes remain independent |
+| P2 import repeat | Passed: existing workbook codes produce duplicate preview errors |
+| P2-03 DEC-10 targeted | Passed: 4 import/duplicate/distinct-record tests |
+| P2-03 flexible importer | Passed: 8 CSV/XLSX/worksheet/mapping/template/atomic tests |
+| P2 class/settings/signatory | Passed: create class type, header and blank signatory placeholder |
+| P3 negative/duplicate curriculum | Passed: negative student count and duplicate name rejected |
+| P3 8-subject totals | Passed: 25 units, 35 hours, 8 preparations |
+| P3 subject snapshots | Passed: master title/unit edits do not change copied curriculum values |
+| P3 preparation updates | Passed: removing one subject reduces preparations |
+| SCH-03 concurrency | Passed: two concurrent conflicting bookings produced one success and one conflict |
+| P5 incomplete publication | Passed: incomplete curricula are refused publication |
+| P5 published edit | Passed: removing the final required meeting returns a Published curriculum to Draft |
+| P5 public visibility | Passed: public lists/details and teacher schedules exclude drafts |
+| P5 print view | Passed: published curriculum print HTML renders institution header, details, subjects, meetings, summary and signatory placeholders |
+| PDF-01 Day acceptance | Passed: Legal portrait HTML, CTU/Bagong assets, LEC/LAB labels, 07:00-19:00 range, merged meeting cells and signatory names |
+| PDF-01 Night acceptance | Passed: Legal portrait HTML, CTU/Bagong assets, LEC/LAB labels, 16:00-21:00 range, merged meeting cells and signatory names |
+| PDF-02 synthetic samples | Passed: one synthetic Day and one synthetic Night PDF rendered on one Legal portrait page and visually checked |
+| P3 runtime smoke | Passed: curriculum subject selection yields 3 units, 5 hours and 1 preparation |
+| P4 remaining-hours/end-time | Passed: end time calculated and excess component hours rejected |
+| P4 overlap safeguards | Passed: teacher/room/curriculum overlaps rejected |
+| P4 exact boundaries | Passed: touching times allowed |
+| P4 operating ranges | Passed: meetings outside Day/Night ranges rejected |
+| P4 shared sessions | Passed: authorized shared meetings create linked participant meetings |
+| P3 negative/duplicate curriculum | Passed: negative student count and duplicate name rejected |
+| P3 8-subject totals | Passed: 25 units, 35 hours, 8 preparations |
+| P3 subject snapshots | Passed: master title/unit edits do not change copied curriculum values |
+| P3 preparation updates | Passed: removing one subject reduces preparations |

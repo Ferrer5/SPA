@@ -1,9 +1,32 @@
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
+from io import BytesIO
+from openpyxl import Workbook, load_workbook
+from concurrent.futures import ThreadPoolExecutor
+from django.db import close_old_connections
+from threading import Barrier
+from django.test import TransactionTestCase
 
-from .models import ClassType, Curriculum, SchoolYear, Semester, Teacher
+from .models import (
+    ClassType,
+    Curriculum,
+    CurriculumSubject,
+    Meeting,
+    Room,
+    CurriculumSubject,
+    Room,
+    SchoolSettings,
+    SchoolYear,
+    Semester,
+    Signatory,
+    SharedTeachingSession,
+    SharedTeachingSessionParticipant,
+    Subject,
+    Teacher,
+)
 
 
 class P1FoundationTests(TestCase):
@@ -109,3 +132,833 @@ class P1FoundationTests(TestCase):
         response = APIClient().get('/api/public/curricula/')
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item['id'] for item in response.data], [published.id])
+
+
+class P2MasterDataTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.director = get_user_model().objects.create_user(
+            username='director',
+            password='test-director-password',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_authenticate(self.director)
+
+    def test_teacher_add_edit_and_deactivate(self):
+        created = self.client.post('/api/management/teachers/', {
+            'first_name': 'Ana',
+            'middle_initial': 'Q',
+            'last_name': 'Reyes',
+        })
+        self.assertEqual(created.status_code, 201)
+        teacher_id = created.data['id']
+        edited = self.client.patch(f'/api/management/teachers/{teacher_id}/', {'last_name': 'Santos'})
+        self.assertEqual(edited.status_code, 200)
+        deleted = self.client.delete(f'/api/management/teachers/{teacher_id}/')
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(Teacher.objects.get(pk=teacher_id).is_active)
+
+    def test_room_duplicate_and_deactivation(self):
+        first = self.client.post('/api/management/rooms/', {'name': 'NB1'})
+        second = self.client.post('/api/management/rooms/', {'name': 'NB1'})
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 400)
+        room_id = first.data['id']
+        deleted = self.client.delete(f'/api/management/rooms/{room_id}/')
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(Room.objects.get(pk=room_id).is_active)
+
+    def test_subject_calculation_duplicate_and_deactivation(self):
+        created = self.client.post('/api/management/subjects/', {
+            'code': 'TEST 101',
+            'title': 'Test Subject',
+            'lec_units': 1,
+            'lab_units': 1,
+        })
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.data['total_units'], 2)
+        self.assertEqual(created.data['hours_per_week'], 4)
+        duplicate = self.client.post('/api/management/subjects/', {
+            'code': 'TEST 101',
+            'title': 'Duplicate',
+            'lec_units': 1,
+            'lab_units': 0,
+        })
+        self.assertEqual(duplicate.status_code, 400)
+        subject_id = created.data['id']
+        deleted = self.client.delete(f'/api/management/subjects/{subject_id}/')
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(Subject.objects.get(pk=subject_id).is_active)
+
+    def make_workbook(self, pe1=False):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = 'Subjectcodes'
+        headers = [
+            'SUBCODE', 'SUBJECT CODE', 'DESCRIPTIVE TITLE', 'TOTAL UNITS',
+            'SUBJECT LAB', 'LAB UNITS', 'SUBJECT LEC', 'LEC UNITS',
+            'LEC hours', 'LAB hours',
+        ]
+        sheet.append(headers)
+        count = 98
+        for index in range(1, count + 1):
+            code = 'PE 1' if pe1 and index == 1 else f'TEST {index:03d}'
+            sheet.append([code, code, f'Test Subject {index}', 2, f'{code}LAB', 1, f'{code}LEC', 1, 1, 3])
+        output = BytesIO()
+        workbook.save(output)
+        output.seek(0)
+        return SimpleUploadedFile('Subjectcodes.xlsx', output.read(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+    def test_subjectcodes_preview_and_confirm(self):
+        preview = self.client.post(
+            '/api/management/import/subjectcodes/preview/',
+            {'file': self.make_workbook()},
+            format='multipart',
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.data['row_count'], 98)
+        self.assertTrue(preview.data['can_confirm'])
+        confirm = self.client.post(
+            '/api/management/import/subjectcodes/confirm/',
+            {'file': self.make_workbook()},
+            format='multipart',
+        )
+        self.assertEqual(confirm.status_code, 200)
+        self.assertTrue(confirm.data['confirmed'])
+        self.assertEqual(confirm.data['imported_count'], 98)
+        self.assertEqual(Subject.objects.count(), 98)
+
+    def test_real_subjectcodes_workbook_preserves_original_records(self):
+        with open(r'C:\Users\Janrey\SPA\SPA\docs\references\Subject_Codes.xlsx', 'rb') as source:
+            upload = SimpleUploadedFile(
+                'Subject_Codes.xlsx',
+                source.read(),
+                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            )
+        preview = self.client.post(
+            '/api/management/import/subjectcodes/preview/',
+            {'file': upload},
+            format='multipart',
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.data['row_count'], 98)
+        self.assertTrue(preview.data['can_confirm'])
+        with open(r'C:\Users\Janrey\SPA\SPA\docs\references\Subject_Codes.xlsx', 'rb') as source:
+            confirm_upload = SimpleUploadedFile(
+                'Subject_Codes.xlsx',
+                source.read(),
+                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            )
+        confirm = self.client.post(
+            '/api/management/import/subjectcodes/confirm/',
+            {'file': confirm_upload},
+            format='multipart',
+        )
+        self.assertEqual(confirm.status_code, 200)
+        self.assertEqual(confirm.data['imported_count'], 98)
+        self.assertTrue(Subject.objects.filter(code='PE 1').exists())
+        self.assertFalse(Subject.objects.filter(code__startswith='PATHFIT').exists())
+
+    def test_csv_reordered_mapping_preview_and_confirm(self):
+        csv_text = (
+            'Ignored,Lab Hours,Title,Code,Lec Hours\n'
+            'x,3,Flexible CSV,CSV 101,1\n'
+            'y,0,Path Fit Distinct,PATHFIT 1,2\n'
+        )
+        upload = SimpleUploadedFile('subjects.csv', csv_text.encode('utf-8'), content_type='text/csv')
+        preview = self.client.post(
+            '/api/management/import/subjectcodes/preview/',
+            {
+                'file': upload,
+                'mapping': '{"code":"Code","title":"Title","lec_units":"Lec Hours","lab_units":"Lab Hours"}',
+            },
+            format='multipart',
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertTrue(preview.data['can_confirm'])
+        self.assertEqual(preview.data['row_count'], 2)
+        self.assertEqual(preview.data['rows'][0]['calculated_hours'], 10)
+        confirm_upload = SimpleUploadedFile('subjects.csv', csv_text.encode('utf-8'), content_type='text/csv')
+        confirm = self.client.post(
+            '/api/management/import/subjectcodes/confirm/',
+            {
+                'file': confirm_upload,
+                'mapping': '{"code":"Code","title":"Title","lec_units":"Lec Hours","lab_units":"Lab Hours"}',
+            },
+            format='multipart',
+        )
+        self.assertEqual(confirm.status_code, 200)
+        self.assertEqual(confirm.data['imported_count'], 2)
+        self.assertTrue(Subject.objects.filter(code='CSV 101').exists())
+        self.assertTrue(Subject.objects.filter(code='PATHFIT 1').exists())
+
+    def test_xlsx_worksheet_and_manual_mapping(self):
+        workbook = Workbook()
+        ignored = workbook.active
+        ignored.title = 'Ignored'
+        ignored.append(['Wrong', 'Columns'])
+        sheet = workbook.create_sheet('Subjects')
+        sheet.append(['NAME', 'LECTURE', 'LABORATORY', 'CODE'])
+        sheet.append(['Flexible XLSX', 2, 1, 'XLSX 101'])
+        output = BytesIO()
+        workbook.save(output)
+        output.seek(0)
+        upload = SimpleUploadedFile(
+            'subjects.xlsx',
+            output.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        preview = self.client.post(
+            '/api/management/import/subjectcodes/preview/',
+            {
+                'file': upload,
+                'worksheet': 'Subjects',
+                'mapping': '{"code":"CODE","title":"NAME","lec_units":"LECTURE","lab_units":"LABORATORY"}',
+            },
+            format='multipart',
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertTrue(preview.data['can_confirm'])
+        self.assertIn('Subjects', preview.data['worksheets'])
+        self.assertEqual(preview.data['rows'][0]['calculated_hours'], 5)
+
+    def test_invalid_flexible_import_is_atomic(self):
+        Subject.objects.create(code='EXISTING', title='Existing', lec_units=1, lab_units=0)
+        csv_text = (
+            'Code,Title,LEC,LAB\n'
+            'NEW 1,Should Not Import,1,1\n'
+            'EXISTING,Duplicate,1,0\n'
+            'BAD,Invalid Units,not-a-number,1\n'
+        )
+        upload = SimpleUploadedFile('subjects.csv', csv_text.encode('utf-8'), content_type='text/csv')
+        preview = self.client.post(
+            '/api/management/import/subjectcodes/preview/',
+            {
+                'file': upload,
+                'mapping': '{"code":"Code","title":"Title","lec_units":"LEC","lab_units":"LAB"}',
+            },
+            format='multipart',
+        )
+        self.assertFalse(preview.data['can_confirm'])
+        confirm_upload = SimpleUploadedFile('subjects.csv', csv_text.encode('utf-8'), content_type='text/csv')
+        confirm = self.client.post(
+            '/api/management/import/subjectcodes/confirm/',
+            {
+                'file': confirm_upload,
+                'mapping': '{"code":"Code","title":"Title","lec_units":"LEC","lab_units":"LAB"}',
+            },
+            format='multipart',
+        )
+        self.assertEqual(confirm.status_code, 400)
+        self.assertFalse(Subject.objects.filter(code='NEW 1').exists())
+        self.assertEqual(Subject.objects.filter(code='EXISTING').count(), 1)
+
+    def test_subjectcodes_template_download(self):
+        response = self.client.get('/api/management/import/subjectcodes/template/')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('spreadsheetml', response['Content-Type'])
+        self.assertIn('Subjectcodes_Template.xlsx', response['Content-Disposition'])
+
+    def test_pe_and_pathfit_codes_remain_distinct(self):
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = 'Subjectcodes'
+        headers = [
+            'SUBCODE', 'SUBJECT CODE', 'DESCRIPTIVE TITLE', 'TOTAL UNITS',
+            'SUBJECT LAB', 'LAB UNITS', 'SUBJECT LEC', 'LEC UNITS',
+            'LEC hours', 'LAB hours',
+        ]
+        sheet.append(headers)
+        for index in range(1, 99):
+            if index == 1:
+                code, title = 'PE 1', 'Physical Education 1'
+            elif index == 2:
+                code, title = 'PATHFIT 1', 'Physical Activity Toward Health and Fitness 1'
+            else:
+                code, title = f'TEST {index:03d}', f'Test Subject {index}'
+            sheet.append([code, code, title, 2, f'{code}LAB', 1, f'{code}LEC', 1, 1, 3])
+        output = BytesIO()
+        workbook.save(output)
+        output.seek(0)
+        upload = SimpleUploadedFile(
+            'Subjectcodes.xlsx',
+            output.read(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        preview = self.client.post(
+            '/api/management/import/subjectcodes/preview/',
+            {'file': upload},
+            format='multipart',
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertTrue(preview.data['can_confirm'])
+        confirm = self.client.post(
+            '/api/management/import/subjectcodes/confirm/',
+            {'file': SimpleUploadedFile(
+                'Subjectcodes.xlsx',
+                output.getvalue(),
+                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            )},
+            format='multipart',
+        )
+        self.assertEqual(confirm.status_code, 200)
+        self.assertTrue(Subject.objects.filter(code='PE 1', title='Physical Education 1').exists())
+        self.assertTrue(Subject.objects.filter(code='PATHFIT 1', title='Physical Activity Toward Health and Fitness 1').exists())
+
+    def test_subjectcodes_repeat_prevents_duplicates(self):
+        upload = self.make_workbook()
+        first = self.client.post(
+            '/api/management/import/subjectcodes/confirm/',
+            {'file': upload},
+            format='multipart',
+        )
+        self.assertEqual(first.status_code, 200)
+        preview = self.client.post(
+            '/api/management/import/subjectcodes/preview/',
+            {'file': self.make_workbook()},
+            format='multipart',
+        )
+        self.assertEqual(preview.status_code, 200)
+        self.assertFalse(preview.data['can_confirm'])
+
+    def test_class_type_settings_and_signatory(self):
+        class_type = self.client.post('/api/management/class-types/', {
+            'name': 'Day',
+            'starts_at': '07:00',
+            'ends_at': '19:00',
+        })
+        self.assertEqual(class_type.status_code, 201)
+        settings = self.client.patch('/api/management/settings/', {
+            'header_text': 'Cebu Technological University',
+        }, format='json')
+        self.assertEqual(settings.status_code, 200)
+        signatory = self.client.post('/api/management/signatories/', {
+            'role': 'Director',
+            'full_name': '',
+            'position': '',
+        })
+        self.assertEqual(signatory.status_code, 201)
+
+
+class P3CurriculumTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.director = get_user_model().objects.create_user(
+            username='director',
+            password='test-director-password',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_authenticate(self.director)
+        self.year = SchoolYear.objects.create(name='2026-2027')
+        self.semester = Semester.objects.create(school_year=self.year, term='1')
+        self.class_type = ClassType.objects.create(name='Day', starts_at='07:00', ends_at='19:00')
+        self.adviser = Teacher.objects.create(first_name='Test', last_name='Adviser')
+
+    def create_curriculum(self, name='BIT-CT-1A', student_count=30):
+        return self.client.post(
+            f'/api/management/semesters/{self.semester.id}/curricula/',
+            {
+                'class_type': self.class_type.id,
+                'adviser': self.adviser.id,
+                'name': name,
+                'major': '',
+                'student_count': student_count,
+                'assignment': 'Test',
+            },
+        )
+
+    def test_negative_and_duplicate_curriculum_validation(self):
+        negative = self.create_curriculum(student_count=-5)
+        self.assertEqual(negative.status_code, 400)
+        first = self.create_curriculum()
+        duplicate = self.create_curriculum()
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(duplicate.status_code, 400)
+
+    def test_eight_subject_totals_and_preparation_count(self):
+        created = self.create_curriculum()
+        curriculum_id = created.data['id']
+        subjects = []
+        for index in range(8):
+            if index < 5:
+                lec_units, lab_units = 3, 1
+            elif index < 7:
+                lec_units, lab_units = 2, 0
+            else:
+                lec_units, lab_units = 1, 0
+            subject = Subject.objects.create(
+                code=f'TEST {index + 1}',
+                title=f'Test Subject {index + 1}',
+                lec_units=lec_units,
+                lab_units=lab_units,
+            )
+            subjects.append(subject)
+            response = self.client.post(
+                f'/api/management/curricula/{curriculum_id}/subjects/',
+                {'subject': subject.id},
+            )
+            self.assertEqual(response.status_code, 201)
+        detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.data['total_units'], 25)
+        self.assertEqual(detail.data['hours_per_week'], 35)
+        self.assertEqual(detail.data['preparations'], 8)
+        self.assertEqual(len(detail.data['curriculum_subjects']), 8)
+
+    def test_subject_snapshot_is_not_changed_by_master_edit(self):
+        subject = Subject.objects.create(code='SNAP 1', title='Snapshot Subject', lec_units=2, lab_units=1)
+        created = self.create_curriculum()
+        curriculum_id = created.data['id']
+        added = self.client.post(
+            f'/api/management/curricula/{curriculum_id}/subjects/',
+            {'subject': subject.id},
+        )
+        self.assertEqual(added.status_code, 201)
+        subject.title = 'Changed Master Title'
+        subject.lec_units = 9
+        subject.lab_units = 9
+        subject.save()
+        detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
+        selected = detail.data['curriculum_subjects'][0]
+        self.assertEqual(selected['subject_title'], 'Snapshot Subject')
+        self.assertEqual(selected['copied_lec_units'], 2)
+        self.assertEqual(selected['copied_lab_units'], 1)
+
+    def test_remove_and_add_subject_updates_preparation_count(self):
+        created = self.create_curriculum()
+        curriculum_id = created.data['id']
+        subject1 = Subject.objects.create(code='PREP 1', title='Prep 1', lec_units=1, lab_units=0)
+        subject2 = Subject.objects.create(code='PREP 2', title='Prep 2', lec_units=1, lab_units=0)
+        first = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', {'subject': subject1.id})
+        second = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', {'subject': subject2.id})
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 201)
+        detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
+        self.assertEqual(detail.data['preparations'], 2)
+        removed = self.client.delete(f"/api/management/curriculum-subjects/{first.data['id']}/")
+        self.assertEqual(removed.status_code, 204)
+        detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
+        self.assertEqual(detail.data['preparations'], 1)
+
+
+class P4SchedulingTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.director = get_user_model().objects.create_user(
+            username='director',
+            password='test-director-password',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_authenticate(self.director)
+        self.year = SchoolYear.objects.create(name='2026-2027')
+        self.semester = Semester.objects.create(school_year=self.year, term='1')
+        self.class_type = ClassType.objects.create(name='Day', starts_at='07:00', ends_at='19:00')
+        self.adviser = Teacher.objects.create(first_name='Adviser', last_name='One')
+        self.teacher = Teacher.objects.create(first_name='Teacher', last_name='One')
+        self.room = Room.objects.create(name='P4-Room')
+        self.subject = Subject.objects.create(code='P4-101', title='P4 Subject', lec_units=2, lab_units=1)
+        self.curriculum = Curriculum.objects.create(
+            semester=self.semester,
+            class_type=self.class_type,
+            adviser=self.adviser,
+            name='P4-Curriculum',
+            student_count=30,
+        )
+        self.curriculum_subject = CurriculumSubject.objects.create(
+            curriculum=self.curriculum,
+            subject=self.subject,
+            lec_instructor=self.teacher,
+            lab_instructor=self.teacher,
+            copied_lec_units=2,
+            copied_lab_units=1,
+            copied_lec_hours=2,
+            copied_lab_hours=3,
+            copied_subject_code='P4-101',
+            copied_subject_title='P4 Subject',
+        )
+
+    def post_meeting(self, data):
+        return self.client.post(
+            f'/api/management/curriculum-subjects/{self.curriculum_subject.id}/meetings/',
+            data,
+        )
+
+    def test_remaining_hours_and_end_time(self):
+        first = self.post_meeting({
+            'instructor': self.teacher.id,
+            'room': self.room.id,
+            'component': 'LEC',
+            'day': 'Monday',
+            'start_time': '07:00',
+            'duration_minutes': 120,
+        })
+        self.assertEqual(first.status_code, 201)
+        meeting = Meeting.objects.get(pk=first.data['id'])
+        self.assertEqual(meeting.start_time.strftime('%H:%M'), '07:00')
+        self.assertEqual(meeting.end_time.strftime('%H:%M'), '09:00')
+        excess = self.post_meeting({
+            'instructor': self.teacher.id,
+            'room': self.room.id,
+            'component': 'LEC',
+            'day': 'Tuesday',
+            'start_time': '09:00',
+            'duration_minutes': 60,
+        })
+        self.assertEqual(excess.status_code, 400)
+
+    def test_teacher_room_and_curriculum_conflicts(self):
+        first = self.post_meeting({
+            'instructor': self.teacher.id,
+            'room': self.room.id,
+            'component': 'LEC',
+            'day': 'Monday',
+            'start_time': '07:00',
+            'duration_minutes': 60,
+        })
+        self.assertEqual(first.status_code, 201)
+        overlap = self.post_meeting({
+            'instructor': self.teacher.id,
+            'room': self.room.id,
+            'component': 'LEC',
+            'day': 'Monday',
+            'start_time': '07:30',
+            'duration_minutes': 60,
+        })
+        self.assertEqual(overlap.status_code, 400)
+
+    def test_touching_times_are_allowed_and_direct_api_is_authoritative(self):
+        first = self.post_meeting({
+            'instructor': self.teacher.id,
+            'room': self.room.id,
+            'component': 'LEC',
+            'day': 'Monday',
+            'start_time': '07:00',
+            'duration_minutes': 60,
+        })
+        self.assertEqual(first.status_code, 201)
+        touching = self.post_meeting({
+            'instructor': self.teacher.id,
+            'room': self.room.id,
+            'component': 'LEC',
+            'day': 'Monday',
+            'start_time': '08:00',
+            'duration_minutes': 60,
+        })
+        self.assertEqual(touching.status_code, 201)
+
+    def test_day_and_night_range_validation(self):
+        invalid = self.post_meeting({
+            'instructor': self.teacher.id,
+            'room': self.room.id,
+            'component': 'LEC',
+            'day': 'Monday',
+            'start_time': '06:00',
+            'duration_minutes': 60,
+        })
+        self.assertEqual(invalid.status_code, 400)
+
+    def test_authorized_shared_teaching_session(self):
+        second_subject = Subject.objects.create(code='P4-102', title='P4 Shared', lec_units=1, lab_units=0)
+        second_curriculum_subject = CurriculumSubject.objects.create(
+            curriculum=self.curriculum,
+            subject=second_subject,
+            lec_instructor=self.teacher,
+            lab_instructor=self.teacher,
+            copied_lec_units=1,
+            copied_lab_units=0,
+            copied_lec_hours=1,
+            copied_lab_hours=0,
+            copied_subject_code='P4-102',
+            copied_subject_title='P4 Shared',
+        )
+        response = self.client.post('/api/management/shared-sessions/', {
+            'instructor': self.teacher.id,
+            'room': self.room.id,
+            'component': 'LEC',
+            'day': 'Monday',
+            'start_time': '10:00',
+            'duration_minutes': 60,
+            'participants': [
+                {'curriculum_subject': self.curriculum_subject.id, 'component': 'LEC'},
+                {'curriculum_subject': second_curriculum_subject.id, 'component': 'LEC'},
+            ],
+        }, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Meeting.objects.filter(day='Monday', start_time='10:00').count(), 2)
+
+class P5PublishingAndPublicTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.director = get_user_model().objects.create_user(
+            username='p5-director',
+            password='test-director-password',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_authenticate(self.director)
+        self.year = SchoolYear.objects.create(name='2026-2027')
+        self.semester = Semester.objects.create(school_year=self.year, term='1')
+        self.class_type = ClassType.objects.create(name='Day', starts_at='07:00', ends_at='19:00')
+        self.adviser = Teacher.objects.create(first_name='Adviser', last_name='One')
+        self.instructor = Teacher.objects.create(first_name='Teacher', last_name='One')
+        self.room = Room.objects.create(name='P5-Room')
+        self.subject = Subject.objects.create(code='P5-101', title='P5 Subject', lec_units=1, lab_units=0)
+        self.curriculum = Curriculum.objects.create(
+            semester=self.semester,
+            class_type=self.class_type,
+            adviser=self.adviser,
+            name='P5-Curriculum',
+            student_count=30,
+        )
+        self.curriculum_subject = CurriculumSubject.objects.create(
+            curriculum=self.curriculum,
+            subject=self.subject,
+            lec_instructor=self.instructor,
+            lab_instructor=self.instructor,
+            copied_lec_units=1,
+            copied_lab_units=0,
+            copied_lec_hours=1,
+            copied_lab_hours=0,
+            copied_subject_code='P5-101',
+            copied_subject_title='P5 Subject',
+        )
+
+    def test_incomplete_curriculum_cannot_be_published(self):
+        response = self.client.post(f'/api/management/curricula/{self.curriculum.id}/publish/')
+        self.assertEqual(response.status_code, 400)
+        self.curriculum.refresh_from_db()
+        self.assertEqual(self.curriculum.status, 'Draft')
+
+    def test_complete_curriculum_publishes_and_incomplete_edit_returns_to_draft(self):
+        meeting = Meeting.objects.create(
+            curriculum_subject=self.curriculum_subject,
+            instructor=self.instructor,
+            room=self.room,
+            component='LEC',
+            day='Monday',
+            start_time='07:00',
+            end_time='08:00',
+        )
+        published = self.client.post(f'/api/management/curricula/{self.curriculum.id}/publish/')
+        self.assertEqual(published.status_code, 200)
+        self.curriculum.refresh_from_db()
+        self.assertEqual(self.curriculum.status, 'Published')
+
+        removed = self.client.delete(f'/api/management/meetings/{meeting.id}/')
+        self.assertEqual(removed.status_code, 204)
+        self.curriculum.refresh_from_db()
+        self.assertEqual(self.curriculum.status, 'Draft')
+
+    def test_public_routes_exclude_drafts_and_show_published_detail(self):
+        published = self.curriculum
+        published.status = 'Published'
+        published.save(update_fields=['status'])
+
+        draft = Curriculum.objects.create(
+            semester=self.semester,
+            class_type=self.class_type,
+            adviser=self.adviser,
+            name='P5-Draft',
+            student_count=30,
+            status='Draft',
+        )
+        public = APIClient().get('/api/public/curricula/')
+        self.assertEqual(public.status_code, 200)
+        self.assertIn(published.id, [item['id'] for item in public.data])
+        self.assertNotIn(draft.id, [item['id'] for item in public.data])
+
+        detail = APIClient().get(f'/api/public/curricula/{published.id}/')
+        self.assertEqual(detail.status_code, 200)
+        blocked = APIClient().get(f'/api/public/curricula/{draft.id}/')
+        self.assertEqual(blocked.status_code, 404)
+
+    def test_public_teacher_schedule_and_print_view(self):
+        Meeting.objects.create(
+            curriculum_subject=self.curriculum_subject,
+            instructor=self.instructor,
+            room=self.room,
+            component='LEC',
+            day='Tuesday',
+            start_time='08:00',
+            end_time='09:00',
+        )
+        self.curriculum.status = 'Published'
+        self.curriculum.save(update_fields=['status'])
+
+        schedule = APIClient().get(f'/api/public/teachers/{self.instructor.id}/schedule/')
+        self.assertEqual(schedule.status_code, 200)
+        self.assertEqual(len(schedule.data['meetings']), 1)
+
+        print_response = APIClient().get(f'/api/public/curricula/{self.curriculum.id}/print/')
+        self.assertEqual(print_response.status_code, 200)
+        self.assertContains(print_response, 'PROGRAM BY SECTION')
+
+
+class P5PDFAcceptanceTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.director = get_user_model().objects.create_user(
+            username='p5-pdf-director',
+            password='test-director-password',
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_authenticate(self.director)
+        self.year = SchoolYear.objects.create(name='2026-2027')
+        self.semester = Semester.objects.create(school_year=self.year, term='1')
+        self.adviser = Teacher.objects.create(first_name='Adviser', last_name='One')
+        self.instructor = Teacher.objects.create(first_name='Instructor', last_name='One')
+        self.room = Room.objects.create(name='PDF-Room')
+        Signatory.objects.create(role='Prepared by', full_name='Prepared Test Name', position='Test Adviser')
+        Signatory.objects.create(role='Checked by', full_name='Checked Test Name', position='Test Chairperson')
+        Signatory.objects.create(role='Approved by', full_name='Approved Test Name', position='Campus Director')
+
+    def create_curriculum_and_print(self, class_name, start_range, end_range):
+        class_type = ClassType.objects.create(
+            name=class_name,
+            starts_at=start_range,
+            ends_at=end_range,
+        )
+        curriculum = Curriculum.objects.create(
+            semester=self.semester,
+            class_type=class_type,
+            adviser=self.adviser,
+            name=f'PDF-{class_name}-Section',
+            major='Computer Technology',
+            student_count=40,
+            assignment='Ground and Classroom Cleaning',
+            status='Published',
+        )
+        subject = Subject.objects.create(
+            code=f'{class_name.upper()}-101',
+            title=f'{class_name} Subject',
+            lec_units=2,
+            lab_units=1,
+        )
+        curriculum_subject = CurriculumSubject.objects.create(
+            curriculum=curriculum,
+            subject=subject,
+            lec_instructor=self.instructor,
+            lab_instructor=self.instructor,
+            copied_lec_units=2,
+            copied_lab_units=1,
+            copied_lec_hours=2,
+            copied_lab_hours=3,
+            copied_subject_code=subject.code,
+            copied_subject_title=subject.title,
+        )
+        Meeting.objects.create(
+            curriculum_subject=curriculum_subject,
+            instructor=self.instructor,
+            room=self.room,
+            component='LEC',
+            day='Monday',
+            start_time=start_range,
+            end_time=start_range.replace(hour=start_range.hour + 1),
+        )
+        return curriculum
+
+    def test_day_print_acceptance_layout(self):
+        from datetime import time
+        curriculum = self.create_curriculum_and_print('Day', time(7, 0), time(19, 0))
+        response = APIClient().get(f'/api/management/curricula/{curriculum.id}/print/')
+        self.assertEqual(response.status_code, 403)
+
+        self.client.force_authenticate(self.director)
+        response = self.client.get(f'/api/management/curricula/{curriculum.id}/print/')
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode('utf-8')
+        self.assertIn('size: 8.5in 14in portrait', body)
+        self.assertIn('DATA:', body.upper())
+        self.assertIn('BAGONG PILIPINAS', body.upper())
+        self.assertIn('LEC', body)
+        self.assertIn('07:00', body)
+        self.assertIn('Prepared Test Name', body)
+
+    def test_night_print_acceptance_layout(self):
+        from datetime import time
+        curriculum = self.create_curriculum_and_print('Night', time(16, 0), time(21, 0))
+        response = self.client.get(f'/api/management/curricula/{curriculum.id}/print/')
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode('utf-8')
+        self.assertIn('NIGHT PROGRAM', body)
+        self.assertIn('16:00', body)
+        self.assertIn('LEC', body)
+        self.assertIn('rowspan=', body)
+        self.assertIn('Approved Test Name', body)
+
+
+class SCH03ConcurrencyTests(TransactionTestCase):
+    reset_sequences = True
+
+    def test_two_tabs_cannot_save_the_same_conflicting_meeting(self):
+        director = get_user_model().objects.create_user(
+            username='sch03-director',
+            password='test-director-password',
+            is_staff=True,
+            is_superuser=True,
+        )
+        year = SchoolYear.objects.create(name='2026-2027')
+        semester = Semester.objects.create(school_year=year, term='1')
+        class_type = ClassType.objects.create(name='Day', starts_at='07:00', ends_at='19:00')
+        adviser = Teacher.objects.create(first_name='Adviser', last_name='One')
+        instructor = Teacher.objects.create(first_name='Instructor', last_name='One')
+        room = Room.objects.create(name='SCH03-Room')
+        subject = Subject.objects.create(code='SCH03-101', title='Concurrency Subject', lec_units=1, lab_units=0)
+        curriculum = Curriculum.objects.create(
+            semester=semester,
+            class_type=class_type,
+            adviser=adviser,
+            name='SCH03-Curriculum',
+            student_count=30,
+        )
+        curriculum_subject = CurriculumSubject.objects.create(
+            curriculum=curriculum,
+            subject=subject,
+            lec_instructor=instructor,
+            lab_instructor=instructor,
+            copied_lec_units=1,
+            copied_lab_units=0,
+            copied_lec_hours=1,
+            copied_lab_hours=0,
+            copied_subject_code='SCH03-101',
+            copied_subject_title='Concurrency Subject',
+        )
+        barrier = Barrier(2)
+
+        def save_meeting():
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.force_authenticate(director)
+                barrier.wait(timeout=10)
+                response = client.post(
+                    f'/api/management/curriculum-subjects/{curriculum_subject.id}/meetings/',
+                    {
+                        'instructor': instructor.id,
+                        'room': room.id,
+                        'component': 'LEC',
+                        'day': 'Monday',
+                        'start_time': '07:00',
+                        'duration_minutes': 60,
+                    },
+                    format='json',
+                )
+                return response.status_code
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            statuses = list(executor.map(lambda _: save_meeting(), range(2)))
+
+        self.assertEqual(sorted(statuses), [201, 400])
+        self.assertEqual(Meeting.objects.filter(
+            curriculum_subject=curriculum_subject,
+            instructor=instructor,
+            room=room,
+            day='Monday',
+            start_time='07:00',
+        ).count(), 1)

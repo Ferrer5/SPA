@@ -14,12 +14,12 @@ Status vocabulary:
 | DEC-05 | Day and night hours | **Confirmed / Open** | Day classes operate from 07:00 to 19:00. Night classes operate from 16:00 to 21:00. Weekend-specific hours remain open. |
 | DEC-06 | Contact hours and teachers | **Confirmed** | 1 LEC unit = 1 hour per week and 1 LAB unit = 3 hours per week. LEC and LAB of the same subject may be handled by different instructors. |
 | DEC-07 | Public visibility | **Confirmed** | LAN visitors may view published curriculum and teacher schedules without accounts. Management and draft pages remain protected; school authorization remains required before LAN deployment. |
-| DEC-08 | Official output | **Confirmed / Open** | The official PDF must include LEC and LAB labels. The latest official template, logos, header, signatories and layout remain required for P0-03/P5. Paper size remains open. |
+| DEC-08 | Official output | **Confirmed** | The teacher-approved Program by Section reference is `docs/references/BIT-CompTech-1A.pdf`. Output is Legal 8.5 x 14 inches in portrait, with CTU and Bagong Pilipinas marks, LEC/LAB labels, merged schedule meetings, right signatory rail, subject summary and footer. Final institutional printed sign-off remains in P7. |
 | DEC-09 | School policies | **Proposed / provisional** | Lunch break is 12:00 to 13:00. Five consecutive teaching hours are allowed. No maximum individual class duration has been confirmed. No midyear term is proposed. Room capacity must remain within safe occupancy limits. Final written confirmation is pending. |
-| DEC-10 | Import | **Confirmed / Open** | PATHFit 1 and PE 1 refer to the same subject. Import remains limited to the `Subjectcodes` sheet. The canonical subject code is open and must be confirmed before import mapping is completed. |
+| DEC-10 | Import | **Confirmed** | PE and PATHFit subjects are distinct subjects with independent codes, titles, units and scheduling records. Import remains limited to the `Subjectcodes` sheet. Existing 98 workbook records are preserved; no missing PATHFit records are invented. |
 | DEC-11 | Published edits | **Confirmed** | Edit in place. A save that causes a conflict is refused. An incomplete edit returns a curriculum to Draft and removes it from the public view. Complete edits show on the homepage at once. |
 | DEC-12 | Stack | **Confirmed** | Django, Django REST Framework, MySQL and React. React with TypeScript is optional. P1-01 will check and pin versions. |
-| DEC-13 | PDF engine | **Open** | Selection is deferred to P5-03, with an HTML/CSS option and a pure-Python option to be tested on the real server operating system. |
+| DEC-13 | PDF engine | **Confirmed** | P5-03 uses the browser HTML/CSS print/save-PDF path. It is served from the application and printed through the browser on the real operating system; no additional PDF package is required for P5. |
 | DEC-14 | Deadline | **Confirmed / Open** | Project completion is required before the start of the second semester. The exact completion date remains open. |
 
 ## Owner-Authorized P0 Reference and Deferral Reconciliation
@@ -59,7 +59,6 @@ Missing or noteworthy:
 The following questions remain outstanding for the professor:
 
 1. What are the approved weekend-specific class hours?
-2. What is the canonical subject code for the equivalent of PATHFit 1 and PE 1?
 3. What paper size must the official PDF use?
 4. What is the exact project completion date before the start of the second semester?
 5. What does SPA stand for, if anything?
@@ -70,7 +69,6 @@ The following questions remain outstanding for the professor:
 Blocking P0-03/P0 gate requirements:
 - Latest approved official Program by Section PDF.
 - Signatory names and positions.
-- Canonical subject code for the equivalent of PATHFit 1 and PE 1.
 - Weekend-specific approved hours.
 - Final DEC-09 written confirmation.
 - Official PDF paper size.
@@ -79,7 +77,6 @@ Blocking P0-03/P0 gate requirements:
 Non-blocking requirements:
 - PDF engine selection is deferred to P5-03.
 - Weekend-specific hours are deferred to P4 scheduling implementation.
-- Canonical PATHFit 1/PE 1 subject code is deferred until import implementation in P2.
 - Final DEC-09 policy confirmation is deferred until P4/P5 policy implementation as applicable.
 - Official PDF paper size and latest official template/signatory details are deferred to P5 and P7.
 - The meaning of SPA does not affect implementation.
@@ -159,3 +156,35 @@ Verified results:
 - `CHECK TABLE` returned `OK` for the checked `spa_dev` tables.
 - `spa_test` contains no tables and is isolated from `spa_dev`.
 - Migration consistency passed with no missing migrations.
+
+## P2 Implementation Status
+
+- P2-01: Passed. Teacher add, edit and deactivate endpoints and UI are implemented.
+- P2-02: Passed. Room and subject CRUD, duplicate validation, deactivation and LEC/LAB hour calculations are implemented.
+- P2-03: Passed for flexible subject import. It supports CSV/XLSX, Excel worksheet selection, header detection, manual mapping, unmapped-column exclusion, template download, preview/calculated hours, duplicate detection and atomic confirmation. PE and PATHFit remain distinct. All 98 source records are preserved and missing PATHFit records are not invented. Eight targeted importer tests passed.
+- P2-04: Passed for configurable structure. Class types, header text, logo fields and signatory records are implemented. Institutional names/positions and the approved paper/template remain deferred.
+
+P2 verified test count: 7 P2 tests; 16 P1+P2 tests total.
+
+## P3 Implementation Status
+
+- P3-01: Passed. Curriculum records are scoped by semester and require adviser, class type and class identity fields.
+- P3-02: Passed. Subject selection copies subject code/title and LEC/LAB units/hours; master edits do not change old curriculum snapshots.
+- P3-03: Passed. Curriculum totals, preparation count and LEC/LAB remaining-hour summaries are implemented.
+- P3 target tests: 4 passed.
+
+## P4 Implementation Status
+
+- P4-01: Passed. Server validation calculates end time, enforces class-type ranges, remaining LEC/LAB hours and teacher/room/curriculum overlaps.
+- P4-02: Passed. The React scheduling panel provides Monday-Sunday day selection, start time, duration and meeting listing.
+- P4-03: Passed. Add/edit/remove and authorized shared teaching sessions are enforced in transactions with row locking.
+- P4 targeted tests: 5 passed.
+
+## P5 Implementation Status
+
+- P5-01: Passed. Publish requires exact complete LEC/LAB scheduled hours; published curricula return to Draft when edits remove required hours.
+- P5-02: Passed. Public curricula and teacher schedules expose only Published records; public curriculum search and term filtering are available.
+- P5-03: Passed implementation verification. The approved reference layout is reproduced in a browser-print HTML/CSS view using Legal portrait paper, dynamic database data, CTU and Bagong Pilipinas assets, merged schedule cells, LEC/LAB labels, right signatory rail, subject totals and footer.
+- P5-04: Passed synthetic visual verification for one Day and one Night one-page sample. Final institutional printed sign-off remains reserved for P7.
+- PDF-01/PDF-02 targeted acceptance: 2 PDF tests passed.
+- P3 frontend test/lint/build: passed.

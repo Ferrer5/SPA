@@ -112,6 +112,8 @@ class CurriculumSubject(models.Model):
     copied_lab_units = models.PositiveIntegerField(default=0)
     copied_lec_hours = models.PositiveIntegerField(default=0)
     copied_lab_hours = models.PositiveIntegerField(default=0)
+    copied_subject_code = models.CharField(max_length=50, blank=True)
+    copied_subject_title = models.CharField(max_length=200, blank=True)
 
     class Meta:
         constraints = [
@@ -146,9 +148,9 @@ class Meeting(models.Model):
 
 
 class Signatory(models.Model):
-    role = models.CharField(max_length=100)
-    full_name = models.CharField(max_length=200)
-    position = models.CharField(max_length=200)
+    role = models.CharField(max_length=100, blank=True)
+    full_name = models.CharField(max_length=200, blank=True)
+    position = models.CharField(max_length=200, blank=True)
 
 
 class SchoolSettings(models.Model):
@@ -156,6 +158,8 @@ class SchoolSettings(models.Model):
     logo_files = models.JSONField(default=list, blank=True)
     footer_logo_files = models.JSONField(default=list, blank=True)
     print_options = models.JSONField(default=dict, blank=True)
+    header_logo = models.FileField(upload_to='school-branding/', blank=True)
+    footer_logo = models.FileField(upload_to='school-branding/', blank=True)
 
     def save(self, *args, **kwargs):
         self.pk = 1

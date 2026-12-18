@@ -74,6 +74,47 @@
   margin-top: 20px;
 }
 
+.public-search,
+.curriculum-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 16px 0;
+}
+
+.public-search input,
+.public-search select {
+  min-height: 40px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.public-card,
+.public-detail {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+  margin-top: 8px;
+}
+
+.curriculum-actions button,
+.curriculum-actions a,
+.public-search button,
+.public-card button,
+.public-card a {
+  border: 1px solid #4b7fa6;
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: #eef6fc;
+  color: #1e5b96;
+  text-decoration: none;
+  cursor: pointer;
+}
+
 .status-message {
   color: #b42318;
 }
@@ -160,6 +201,90 @@
 .director-placeholder {
   margin-left: auto;
   margin-right: auto;
+}
+
+.p2-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.p2-form input {
+  min-height: 40px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.p2-form button,
+.master-list button,
+.director-main > button {
+  border: 1px solid #4b7fa6;
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: #eef6fc;
+  color: #1e5b96;
+  cursor: pointer;
+}
+
+.master-list {
+  display: grid;
+  gap: 8px;
+}
+
+.master-list article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+}
+
+.mapping-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.mapping-grid label {
+  display: grid;
+  gap: 6px;
+}
+
+.scheduling-panel {
+  margin-top: 24px;
+  border-top: 1px solid #dbe3ee;
+  padding-top: 16px;
+}
+
+.meeting-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(90px, 1fr));
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.meeting-grid > div {
+  min-height: 120px;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #dbe3ee;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.meeting-grid button {
+  border: 1px solid #93c5fd;
+  border-radius: 4px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 12px;
 }
 
 @media (max-width: 640px) {

@@ -71,7 +71,7 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 | DEC-07 | Public visibility | Approved for authorized LAN use: visitors may view Published curriculum and teacher schedules without accounts. Drafts and management pages remain protected; LAN deployment requires school authorization. |
 | DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Confirm paper size. No copied signatures. |
 | DEC-09 | School policies | Provisional: lunch 12:00 to 13:00, no midyear term and room capacity within safe occupancy limits. Five consecutive teaching hours are allowed; no maximum individual class duration has been confirmed. Final written confirmation is pending. |
-| DEC-10 | Import | PATHFit 1 and PE 1 refer to the same subject. Only the `Subjectcodes` sheet is imported. Confirm the canonical subject code before import mapping. |
+| DEC-10 | Import | PE and PATHFit subjects are distinct with independent codes, titles, units and scheduling records. Only the `Subjectcodes` sheet is imported. Preserve all 98 original workbook records and do not invent missing PATHFit records. |
 | DEC-11 | Published edits | Edit in place. A save that causes a conflict is refused. If an edit leaves required hours missing, the curriculum returns to Draft and leaves the public view. Changes to a complete schedule show on the homepage at once (TC-31). |
 | DEC-12 | Stack | Owner chose Django, Django REST Framework, MySQL and React. React with TypeScript is optional; use what the team knows. Pin versions in P1-01 after checking the environment. |
 | DEC-13 | PDF engine | Open. Selection is deferred to P5-03 and tested on the real server operating system. |
@@ -138,14 +138,14 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 ## 5. Roadmap and gates
 
-Status at creation: all 26 tasks are Pending (0 of 26 complete). Verified P1 work is 4 tasks complete (4 of 26, 15.38%). Do not mark later tasks done from descriptions alone. Sizes are rough and relative, not time.
+Status at creation: all 26 tasks are Pending (0 of 26 complete). P1, P2, P3 and P4 are fully verified (14 of 26, 53.85%). P4 awaits owner acceptance; P5 is not started.
 
 P0 status after owner-authorized deferrals: P0-01 and P0-02 have reconciled documentation; P0-03 is partially complete with verified university logos and footer image. P0 is not fully complete while the latest official PDF and signatory names/positions remain unverified. P1 has 4 verified Passed tasks.
 
 DB corrective status: the original SPA data directory is preserved and backed up. The separate official `mysql:8.4` Docker instance completed three verified graceful shutdown/start cycles with persisted data and no MY-013039 recurrence. Existing MySQL services, accounts and unrelated databases remain unchanged.
 
 ### P0: Confirm and collect (3 tasks, small)
-- [ ] P0-01 Ask the professor the remaining open questions and record the answers in the decision log: weekend-specific hours; canonical PATHFit 1/PE 1 subject code; official PDF paper size; exact completion date; SPA meaning; and final DEC-09 confirmation.
+- [ ] P0-01 Ask the professor the remaining open questions and record the answers in the decision log: weekend-specific hours; official PDF paper size; exact completion date; SPA meaning; and final DEC-09 confirmation.
 - [ ] P0-02 Update the analysis document to version 1 with the answers and this roadmap's changes. Keep UC and TC numbers.
 - [ ] P0-03 Collect reference files in a protected place: the latest official PDF, logos, signatory names and positions, and the `Subjectcodes` workbook. University logos and the footer image have been copied and SHA-256 verified. The latest official PDF and signatory names/positions remain unverified and are deferred under owner authorization.
 
@@ -160,34 +160,36 @@ DB corrective status: the original SPA data directory is preserved and backed up
 **Gate:** clean install works; migrations repeat on a fresh database; TC-01 to TC-08, TC-41, TC-42.
 
 ### P2: Master data and import (4 tasks, medium)
-- [ ] P2-01 Teachers: add, edit, deactivate.
-- [ ] P2-02 Subjects and rooms: add, edit, duplicate check, deactivate, hour calculation.
-- [ ] P2-03 Import of the `Subjectcodes` sheet with a preview, error list and one confirmation. Other sheets are never imported.
-- [ ] P2-04 School settings: class types, header text, logos and signatories.
+- [x] P2-01 Teachers: add, edit, deactivate.
+- [x] P2-02 Subjects and rooms: add, edit, duplicate check, deactivate, hour calculation.
+- [x] P2-03 Import subject records from CSV or XLSX with worksheet selection, automatic header suggestions, manual column mapping, standard template download, preview, duplicate/error checks and atomic confirmation. Other sheets can be selected explicitly but arbitrary database-table imports are prohibited. PE and PATHFit subjects remain distinct; missing PATHFit records are not invented.
+- [x] P2-04 School settings: class types, header text, logos and signatories.
 
 **Gate:** TC-09 to TC-11, TC-34; import can be repeated without duplicates (IMP-01, IMP-02).
 
 ### P3: Curriculum and subject preparation (3 tasks, medium)
-- [ ] P3-01 Curriculums list per semester with status marks, the first-open pop-up form, adviser dropdown and class type.
-- [ ] P3-02 Subject picker with search, totals, copied units and the automatic preparation count.
-- [ ] P3-03 Curriculum page: subject list, progress and the Select the Teacher and Schedule label.
+- [x] P3-01 Curriculums list per semester with status marks, the first-open pop-up form, adviser dropdown and class type.
+- [x] P3-02 Subject picker with search, totals, copied units and the automatic preparation count.
+- [x] P3-03 Curriculum page: subject list, progress and the Select the Teacher and Schedule label.
 
 **Gate:** the 8 sample subjects give 25 units, 35 hours and 8 preparations; TC-12 to TC-16, TC-39, TC-40, TC-55 to TC-57.
 
 ### P4: Scheduling and conflicts (3 tasks, large)
-- [ ] P4-01 Server meeting check and remaining-hours calculation (teacher, curriculum, room, class type range, day and night, boundaries).
-- [ ] P4-02 Scheduling modal: seven-day grid, day and time in either order, calculated end time, shortenable length, teacher shading, legend, conflict message and View pop-up.
-- [ ] P4-03 Add, edit and remove meetings and authorized combined shared sessions; outside-grid list; concurrency guard; checks that direct API calls cannot bypass independent conflicts or create unauthorized overlaps. Combined-session participants retain individual curriculum hours (DEC-04).
+- [x] P4-01 Server meeting check and remaining-hours calculation (teacher, curriculum, room, class type range, day and night, boundaries).
+- [x] P4-02 Scheduling modal: seven-day grid, day and time in either order, calculated end time, shortenable length, teacher shading, legend, conflict message and View pop-up.
+- [x] P4-03 Add, edit and remove meetings and authorized combined shared sessions; outside-grid list; concurrency guard; checks that direct API calls cannot bypass independent conflicts or create unauthorized overlaps. Combined-session participants retain individual curriculum hours (DEC-04).
 
 **Gate:** TC-17 to TC-27, TC-36 to TC-38, TC-44 to TC-54; SCH-02 to SCH-04.
 
 ### P5: Publishing and PDF (4 tasks, large)
-- [ ] P5-01 Publish rules from DEC-11: complete hours required; Draft and Published; return to Draft if hours go missing.
-- [ ] P5-02 Public homepage, curriculum and teacher schedule views, term selector, search, phone layout. Visitors cannot edit or see drafts.
-- [ ] P5-03 Program by Section PDF from the latest official template: header, details, merged meetings with approved LEC or LAB labels, signatories on the right, summary, footer, approved paper size, Day and Night. Defer PDF engine selection and test HTML/CSS against pure-Python options (DEC-13).
-- [ ] P5-04 Check print, download and long names against the reference, using real and synthetic data.
+- [x] P5-01 Publish rules from DEC-11: complete hours required; Draft and Published; return to Draft if hours go missing.
+- [x] P5-02 Public homepage, curriculum and teacher schedule views, term selector, search, phone layout. Visitors cannot edit or see drafts.
+- [x] P5-03 Program by Section PDF from the approved reference: CTU and Bagong Pilipinas header marks, academic details, merged schedule meetings with LEC/LAB labels, right signatory rail, subject summary and footer. Legal 8.5 x 14 inch portrait output with Day and Night ranges.
+- [x] P5-04 Print/download verification using synthetic Day and Night data: both samples rendered on one Legal portrait page and visually checked. Final institutional printed sign-off remains in P7.
 
 **Gate:** TC-28 to TC-33, TC-35, TC-42, TC-43; SCH-05; PDF-01, PDF-02; draft links are blocked; the director accepts printed Day and Night samples.
+
+**P5 checkpoint:** P5-01 and P5-02 implementation and targeted tests pass. P5-03 uses the approved BIT-CompTech-1A reference with dynamic database details, CTU and Bagong Pilipinas marks extracted from the reference, configurable signatories, merged LEC/LAB meeting cells, Legal portrait sizing and a print/save-PDF view. P5-04 generated and visually checked one synthetic Day and one synthetic Night sample PDF. Final institutional print sign-off remains reserved for P7.
 
 ### P6: Hardening and backup (3 tasks, medium)
 - [ ] P6-01 Full regression: backend, browser and end-to-end. Keyboard and contrast checks. Simple speed targets (page load and PDF time) set in P0 and measured on representative data.

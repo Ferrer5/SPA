@@ -56,3 +56,18 @@ The approved SPA MySQL 8.4 environment runs as the `spa-mysql84` Docker containe
 .\scripts\shutdown-spa-mysql.ps1
 .\scripts\backup-spa-mysql.ps1
 ```
+
+### P2 management API
+
+P2 management endpoints are under `/api/management/`:
+
+- `/teachers/` and `/teachers/<id>/`
+- `/rooms/` and `/rooms/<id>/`
+- `/subjects/` and `/subjects/<id>/`
+- `/class-types/` and `/class-types/<id>/`
+- `/signatories/` and `/signatories/<id>/`
+- `/settings/`
+- `/import/subjectcodes/preview/`
+- `/import/subjectcodes/confirm/`
+
+All management routes require the authorized Campus Director session. The subject importer accepts CSV and XLSX files, offers worksheet selection and column mapping, downloads a standard template, previews calculated hours and rejects invalid or duplicate imports atomically.

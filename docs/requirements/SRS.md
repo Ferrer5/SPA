@@ -15,7 +15,7 @@ This reconciliation preserves UC-01 to UC-10, TC-01 to TC-57, all phase IDs and 
 | UC-03 | Director logs in and logs out. | Session login remains; public UC-01 and UC-02 require no account. |
 | UC-04 | Director adds a school year and manages its 1st and 2nd semesters. | Preserve duplicate and consecutive-year validation. |
 | UC-05 | Director adds, edits or deactivates teachers. | A used teacher is deactivated rather than deleted. |
-| UC-06 | Director adds or edits subjects and imports the Subjectcodes sheet once. | Preserve duplicate and deactivation rules. PATHFit 1 and PE 1 are equivalent; the canonical code remains open. |
+| UC-06 | Director adds or edits subjects and imports the Subjectcodes sheet once. | Preserve duplicate and deactivation rules. PE and PATHFit subjects are distinct and retain independent workbook codes, titles and units. |
 | UC-07 | Director adds, edits or deactivates rooms. | Room access may be provided by the room dropdown or a settings page. |
 | UC-08 | Director creates a curriculum, supplies details and confirms subjects. | Preserve unique curriculum names per semester and separate class-type data. |
 | UC-09 | Director chooses a teacher, component, room, day, time and length for a curriculum meeting. | LEC and LAB instructors are assigned independently. Authorized combined sessions are explicit; independent conflicts block saving. |
@@ -49,6 +49,33 @@ This reconciliation preserves UC-01 to UC-10, TC-01 to TC-57, all phase IDs and 
 ## Import reconciliation
 
 - Import only the `Subjectcodes` sheet.
-- PATHFit 1 and PE 1 represent the same subject.
-- The canonical subject code remains open until the professor confirms it.
+- Preserve all 98 original workbook subject records.
+- PE and PATHFit subjects are distinct. PE 1 and PATHFIT 1, if present, use independent codes, titles, units and scheduling records.
+- Do not invent missing PATHFit subject records.
+- Subject import accepts `.xlsx` and `.csv`, detects/suggests columns and allows manual mapping.
+- Excel worksheet selection is explicit. Unmapped columns are ignored.
+- Import preview shows records, calculated hours, duplicate codes and validation errors.
+- Confirmation is atomic; invalid rows or existing database codes prevent all import changes.
 - Import remains previewed, validated and confirmed before an all-or-nothing commit.
+
+## P3 Curriculum reconciliation
+
+- Curriculums are unique by semester and name.
+- Student count cannot be negative.
+- Selecting an active subject creates copied code, title, LEC/LAB units and hours on the curriculum subject.
+- Later edits to All Subjects do not change copied curriculum values.
+- Preparations equal the number of distinct selected subject codes.
+- Total units equal copied LEC units plus copied LAB units.
+- Hours per week equal copied LEC hours plus copied LAB hours.
+- The curriculum subject page shows LEC/LAB remaining values and the `Select the Teacher and Schedule` label.
+
+## P4 Scheduling reconciliation
+
+- Meeting end time is calculated from start time and duration; the director does not type the end time.
+- LEC and LAB instructors are independent; each meeting stores its actual instructor.
+- Independent meetings clash on shared teacher, room or curriculum when they overlap on the same semester and day.
+- Exact touching times are allowed.
+- Meetings must remain within the curriculum class type range.
+- Meetings cannot exceed remaining component hours.
+- Direct API calls use the same server-side validation as the scheduling UI.
+- Combined classes use authorized shared teaching sessions and linked participants; independent overlaps remain blocked.

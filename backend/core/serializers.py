@@ -1,6 +1,20 @@
 from rest_framework import serializers
 
-from .models import ClassType, Curriculum, Room, SchoolYear, Semester, Subject, Teacher
+from .models import (
+    ClassType,
+    Curriculum,
+    CurriculumSubject,
+    Meeting,
+    Room,
+    SchoolSettings,
+    SchoolYear,
+    Semester,
+    Signatory,
+    SharedTeachingSession,
+    SharedTeachingSessionParticipant,
+    Subject,
+    Teacher,
+)
 
 
 class SchoolYearSerializer(serializers.ModelSerializer):
@@ -15,16 +29,14 @@ class SemesterSerializer(serializers.ModelSerializer):
         fields = ['id', 'school_year', 'term']
 
 
-class ClassTypeSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = ClassType
-        fields = ['id', 'name', 'starts_at', 'ends_at']
-
-
 class TeacherSerializer(serializers.ModelSerializer):
     class Meta:
         model = Teacher
         fields = ['id', 'first_name', 'middle_initial', 'last_name', 'is_active']
+        extra_kwargs = {
+            'first_name': {'required': True},
+            'last_name': {'required': True},
+        }
 
 
 class RoomSerializer(serializers.ModelSerializer):
@@ -42,7 +54,148 @@ class SubjectSerializer(serializers.ModelSerializer):
         fields = ['id', 'code', 'title', 'lec_units', 'lab_units', 'total_units', 'hours_per_week', 'is_active']
 
 
+class ClassTypeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ClassType
+        fields = ['id', 'name', 'starts_at', 'ends_at']
+
+
+class SignatorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Signatory
+        fields = ['id', 'role', 'full_name', 'position']
+
+
+class SchoolSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SchoolSettings
+        fields = [
+            'id',
+            'header_text',
+            'logo_files',
+            'footer_logo_files',
+            'print_options',
+            'header_logo',
+            'footer_logo',
+        ]
+
+
 class PublicCurriculumSerializer(serializers.ModelSerializer):
     class Meta:
         model = Curriculum
         fields = ['id', 'name', 'major', 'student_count', 'assignment', 'status', 'class_type', 'semester']
+
+
+class CurriculumSubjectSerializer(serializers.ModelSerializer):
+    subject_code = serializers.CharField(source='copied_subject_code', read_only=True)
+    subject_title = serializers.CharField(source='copied_subject_title', read_only=True)
+    lec_remaining = serializers.SerializerMethodField()
+    lab_remaining = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CurriculumSubject
+        fields = [
+            'id',
+            'subject',
+            'subject_code',
+            'subject_title',
+            'lec_instructor',
+            'lab_instructor',
+            'copied_lec_units',
+            'copied_lab_units',
+            'copied_lec_hours',
+            'copied_lab_hours',
+            'lec_remaining',
+            'lab_remaining',
+        ]
+
+    def get_lec_remaining(self, obj):
+        scheduled = sum(
+            meeting.end_time.hour - meeting.start_time.hour
+            for meeting in obj.meetings.filter(component='LEC')
+        )
+        return max(obj.copied_lec_hours - scheduled, 0)
+
+    def get_lab_remaining(self, obj):
+        scheduled = sum(
+            meeting.end_time.hour - meeting.start_time.hour
+            for meeting in obj.meetings.filter(component='LAB')
+        )
+        return max(obj.copied_lab_hours - scheduled, 0)
+
+
+class CurriculumSerializer(serializers.ModelSerializer):
+    curriculum_subjects = CurriculumSubjectSerializer(many=True, read_only=True)
+    total_units = serializers.SerializerMethodField()
+    hours_per_week = serializers.SerializerMethodField()
+    preparations = serializers.SerializerMethodField()
+    semester = serializers.PrimaryKeyRelatedField(read_only=True)
+    status = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = Curriculum
+        fields = [
+            'id',
+            'semester',
+            'class_type',
+            'adviser',
+            'name',
+            'major',
+            'student_count',
+            'assignment',
+            'status',
+            'curriculum_subjects',
+            'total_units',
+            'hours_per_week',
+            'preparations',
+        ]
+
+    def get_total_units(self, obj):
+        return sum(item.copied_lec_units + item.copied_lab_units for item in obj.curriculum_subjects.all())
+
+    def get_hours_per_week(self, obj):
+        return sum(item.copied_lec_hours + item.copied_lab_hours for item in obj.curriculum_subjects.all())
+
+    def get_preparations(self, obj):
+        return obj.curriculum_subjects.values('subject_id').distinct().count()
+
+
+class MeetingSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Meeting
+        fields = [
+            'id',
+            'curriculum_subject',
+            'instructor',
+            'room',
+            'component',
+            'day',
+            'start_time',
+            'end_time',
+        ]
+        read_only_fields = ['end_time']
+
+
+class SharedTeachingSessionParticipantSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SharedTeachingSessionParticipant
+        fields = ['id', 'shared_session', 'curriculum', 'curriculum_subject', 'component']
+        read_only_fields = ['shared_session']
+
+
+class SharedTeachingSessionSerializer(serializers.ModelSerializer):
+    participants = SharedTeachingSessionParticipantSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = SharedTeachingSession
+        fields = [
+            'id',
+            'instructor',
+            'room',
+            'component',
+            'day',
+            'start_time',
+            'end_time',
+            'authorization_status',
+            'participants',
+        ]
