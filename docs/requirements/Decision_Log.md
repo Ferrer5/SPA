@@ -110,17 +110,52 @@ P1 task readiness:
 
 ## P1 Implementation Status
 
-Verified P1 implementation:
-- P1-01: Python, Node.js, npm, VS Code, MySQL 8.4 and the MySQL user PATH entry were verified. An isolated local MySQL instance runs on port 3307; `spa_dev` and `spa_test` are configured.
-- P1-02: Django 6.1.2, Django REST Framework 3.18.3, django-cors-headers 4.9.0 and mysqlclient 2.3.0 are pinned. The reconciled core migrations and synthetic P1 seed command were applied.
-- P1-03: Session login/logout, protected management status, published-only public curriculum routes and public teacher routes were implemented and runtime-probed.
-- P1-04: The React Vite shell includes public curriculum/teacher folders, the Log in entry point and the director sidebar placeholders.
+P1 corrective implementation is verified and complete.
 
-Verification:
-- Django system check: passed.
-- Django migration check: no missing migrations.
-- Django P1 tests: 4 passed on MySQL.
-- Frontend test: 1 passed.
-- Frontend lint: passed.
-- Frontend build: passed.
-- Runtime API: public routes 200, unauthenticated management route 403, director login succeeds and management status returns authenticated.
+Verified results:
+- Django system check passed.
+- No missing migrations.
+- 9 Django P1 tests passed on MySQL.
+- 2 Vitest frontend tests passed.
+- Frontend lint passed.
+- Frontend build passed.
+- Public endpoints returned 200.
+- Unauthenticated management access returned 403.
+- Director login, management status and logout were runtime-verified.
+- School-year format and consecutive-year validation were runtime-verified.
+- A dedicated `spa_app` MySQL account was restricted to `spa_dev` and `spa_test`; existing MySQL services and accounts were untouched.
+
+## DB-01 to DB-06 Isolation Status
+
+- A full logical/physical backup decision has not replaced or modified the isolated instance.
+- A pre-rebuild copy of the SPA MySQL data directory is stored outside the repository with a SHA-256 manifest.
+- Root cause under inspection: MySQL 8.4.13 cannot reopen the initialized isolated instance because existing `undo_001`/`undo_002` tablespaces are reported as already existing.
+- No manual InnoDB undo-file deletion has been performed.
+- No existing MySQL 8.0 or MySQL 8.4 service/account or unrelated database has been modified.
+- Rebuild or replacement of the isolated SPA instance requires separate owner approval.
+- `spa_app` remains restricted to `spa_dev` and `spa_test`; passwordless isolated root remains a remaining risk until an SPA-only administrator account is created or approved.
+
+## DB Rebuild Investigation
+
+- The original 187-file SPA data directory matches a protected backup with zero hash mismatches.
+- A clean replacement with MySQL 8.4.13 failed to restart on the first start with `MY-013039`: it could not create `undo_001` because that tablespace already existed.
+- A clean replacement configured with a separate undo directory reproduced the same `MY-013039` failure.
+- No original database file or existing MySQL service/account was modified.
+- The approved replacement is now the official `mysql:8.4` Docker image; it is separate from the existing native MySQL services.
+
+## DB-01 through DB-06 Verification
+
+- Root cause: MySQL 8.4.13 native replacement instances failed first restart with `MY-013039` because `undo_001`/`undo_002` were reported as already existing. Official MySQL 8.4.13.1 documentation states that two default undo tablespaces are created at initialization in the data directory when `innodb_undo_directory` is undefined.
+- Docker Desktop was available but initially stopped; the Docker engine was started, and the official `mysql:8.4` image digest `sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac` was pulled.
+- The container is `spa-mysql84`, on host `127.0.0.1:3307`, using the official MySQL 8.4.13.1 server image.
+- Original data remains at `backend/.mysql-data` and is not deleted or replaced.
+- A protected pre-rebuild backup contains 187 source-backed files with zero SHA-256 mismatches.
+- A dedicated logical backup was created under `backups/logical/`.
+- Logical backup: `backups/logical/spa-backup-20261218-183404.sql`.
+- Docker image digest: `sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac`.
+- Official native package archive SHA-256: `B96B13299BD0E74DEAF543AE77D7AEA5DAC57BFAE24AE30902D8899912A43382`.
+- `root` is password-protected inside the SPA container. `spa_admin` is restricted to `spa_dev`, `spa_test` and `SHUTDOWN`; `spa_app` is limited to DML, temporary tables, lock tables and execute on `spa_dev` and `spa_test`.
+- Three documented graceful shutdown/start cycles were verified; no `MY-013039` recurrence occurred. Each restart preserved one `core_schoolyear` record.
+- `CHECK TABLE` returned `OK` for the checked `spa_dev` tables.
+- `spa_test` contains no tables and is isolated from `spa_dev`.
+- Migration consistency passed with no missing migrations.

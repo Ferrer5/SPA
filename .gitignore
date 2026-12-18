@@ -1,6 +1,7 @@
 # Secrets and local environment
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 
@@ -22,8 +23,23 @@ build/
 *.pid
 .mysql-data/
 .mysql-undo/
+.mysql-replacement-data/
+.mysql-replacement-data-undo/
+.mysql-replacement-undo/
+.mysql-replacement-undo-2/
+.mysql-lts-data/
+.mysql-docker-data/
+mysql84-lts-*/
+mysql84-lts.zip
+mysql84-lts.zip.asc
 
 # Private school data and references
 docs/references/
 backups/
 *.bak
+*.zip
+*.tar
+*.tar.gz
+*.gz
+credentials.*
+secrets.*

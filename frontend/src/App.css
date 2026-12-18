@@ -83,6 +83,85 @@
   gap: 12px;
 }
 
+.director-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: calc(100vh - 64px);
+}
+
+.director-sidebar {
+  padding: 24px 16px;
+  background: #edf3f8;
+  border-right: 1px solid #dbe3ee;
+}
+
+.director-sidebar nav {
+  display: grid;
+  gap: 8px;
+}
+
+.director-sidebar button {
+  border: 0;
+  border-radius: 8px;
+  padding: 12px;
+  text-align: left;
+  background: #ffffff;
+  color: #1e5b96;
+  cursor: pointer;
+}
+
+.director-main {
+  max-width: 960px;
+  width: calc(100% - 48px);
+  margin: 32px auto;
+  padding: 24px;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(31, 41, 55, 0.08);
+}
+
+.breadcrumbs {
+  color: #64748b;
+  margin-bottom: 16px;
+}
+
+.school-year-form {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 20px;
+}
+
+.school-year-form label {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+}
+
+.school-year-form input {
+  padding: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+
+.folder-list {
+  display: grid;
+  gap: 8px;
+}
+
+.folder-list article {
+  display: flex;
+  justify-content: space-between;
+  padding: 14px;
+  border: 1px solid #dbe3ee;
+  border-radius: 8px;
+}
+
+.director-placeholder {
+  margin-left: auto;
+  margin-right: auto;
+}
+
 @media (max-width: 640px) {
   .app-header {
     padding: 0 12px;

@@ -8,13 +8,13 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 
 | TC range | Original expectation preserved |
 |---|---|
-| TC-01 to TC-06 | Public homepage access, login/logout, protected-save and Back-navigation behavior. |
-| TC-07 to TC-08 | School year creation and duplicate/format validation. |
+| TC-01 to TC-06 | Public homepage access, correct/incorrect/empty login, logout/Back, protected director actions and unauthenticated refusal. |
+| TC-07 to TC-08 | School year 2027-2028 creation; duplicate 2026-2027 and nonconsecutive 2026-2029 rejection. |
 | TC-09 to TC-11 | Subjectcodes import, subject-unit import/calculation and duplicate code rejection. |
 | TC-12 to TC-16 | Curriculum student count, duplicate-name, subject selection, empty schedule and used-subject snapshot behavior. |
 | TC-17 to TC-27 | Component plotting, teacher shading, conflicts, touching boundaries, second-term isolation, Night grid and day/time selection order. |
 | TC-28 to TC-35 | Publishing, public visibility, direct Draft-link protection, live published edits, print, phone layout and teacher deactivation. |
-| TC-36 to TC-43 | Conflict View popup, automatic end times, shortened length, first-open curriculum form, subject label, dashboard and public/PDF layout. |
+| TC-36 to TC-43 | Conflict View popup, automatic end times, shortened length, first-open curriculum form, subject label, director dashboard, public homepage and PDF print layout. |
 | TC-44 to TC-54 | Teacher shading, tooltip, teacher switching, semester isolation, Draft isolation, Night/Day conflict handling, meeting reopen/edit and server bypass refusal. |
 | TC-55 to TC-57 | Sample preparations removal/addition and read-only preparation count. |
 
@@ -27,10 +27,10 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 | TC-44 to TC-54 | LEC and LAB may use different instructors. Authorized shared teaching sessions and independent meeting conflicts must be distinguished. |
 | TC-28 to TC-33 | Public and publication behavior includes account-free LAN viewing of Published curriculum and teacher schedules. Draft and management endpoints remain denied. |
 | TC-31 | A complete edit remains Published; an edit that leaves required hours incomplete returns the curriculum to Draft and removes public access. |
-| TC-34 | The import recognizes only the `Subjectcodes` sheet and does not map PATHFit 1 and PE 1 as separate subjects. |
-| TC-41 | Public and director API separation remains covered. |
-| TC-42 | LAN public schedule visibility remains account-free. |
-| TC-43 | Public schedules remain Published-only. |
+| TC-34 | Deactivate a used teacher; old schedules remain and the teacher is not offered for new schedules. |
+| TC-41 | Render the director dashboard with a light shell, rounded New button, School Year/Teachers/All Subjects in source order and folder rows with icons. |
+| TC-42 | Render the public homepage on the LAN with the Log in action at the top left and no New/edit/delete controls. |
+| TC-43 | Print BIT-CT-1A with institutional logos in the header, three signatories in a right column and the summary/total units below the grid. |
 | TC-55 to TC-57 | Sample preparations, units and hours remain reconciled at 8 subjects, 25 units and 35 hours. |
 
 ## Existing extra tests
@@ -53,11 +53,20 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 
 | P1 gate | Result |
 |---|---|
-| Django system check | Passed |
-| Migration consistency | Passed; no missing migrations |
-| Django P1 tests | 4 passed on MySQL |
-| Frontend test | 1 passed |
+| Django system check | Passed: 0 issues |
+| Migration consistency | Passed: no missing migrations |
+| Django P1 tests | Passed: 9 tests |
+| Frontend test | Passed: 2 tests |
 | Frontend lint | Passed |
 | Frontend build | Passed |
-| Public API runtime | `200` for curriculum and teacher routes |
-| Management API runtime | `403` while unauthenticated; authenticated director status passed |
+| Public API runtime | Passed: curriculum and teacher routes 200 |
+| Management API runtime | Passed: unauthenticated 403; authenticated director status 200 |
+| School-year validation | Passed: YYYY-YYYY format, consecutive and duplicate rules |
+| CSRF login | Passed: login requires a CSRF token |
+| Login rate limiting | Passed: sixth failed attempt is blocked |
+| Director authorization | Passed: non-director management user denied |
+| Docker restart cycles | Passed: verified graceful shutdown/start cycles at 10:34, 10:39, 10:41 and 10:43; at least three post-init cycles preserved school-year count 1 |
+| Database integrity | Passed: checked `spa_dev` tables returned OK |
+| Test database isolation | Passed: `spa_test` contained 0 tables |
+| P1 Django regression | Passed: 9 tests |
+| P1 frontend regression | Passed: 2 tests |

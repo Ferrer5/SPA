@@ -27,3 +27,32 @@ npm run dev
 ```
 
 The P1 development database is MySQL 8.4. The test suite uses `spa_test`. Secrets are stored in `backend/.env`, which is excluded from Git.
+
+### SPA MySQL account isolation
+
+P1 uses an isolated SPA MySQL instance on port 3307. Create a dedicated account for the SPA application; do not grant it access to MySQL 8.0, unrelated databases or administrative privileges.
+
+Example least-privilege setup (run only against the SPA instance):
+
+```sql
+CREATE USER 'spa_app'@'127.0.0.1' IDENTIFIED BY '<long-random-password>';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES,
+      CREATE TEMPORARY TABLES, LOCK TABLES, EXECUTE
+      ON spa_dev.* TO 'spa_app'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES,
+      CREATE TEMPORARY TABLES, LOCK TABLES, EXECUTE
+      ON spa_test.* TO 'spa_app'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+Set `MYSQL_USER=spa_app` and `MYSQL_PASSWORD=<long-random-password>` in `backend/.env`. The existing MySQL 8.0/8.4 services and existing accounts are not changed by the application setup.
+
+### SPA database corrective status
+
+The approved SPA MySQL 8.4 environment runs as the `spa-mysql84` Docker container on host `127.0.0.1:3307`. The original native data directory and protected pre-rebuild backup are preserved unchanged. Startup, shutdown and logical backup scripts are in `scripts/`.
+
+```powershell
+.\scripts\start-spa-mysql.ps1
+.\scripts\shutdown-spa-mysql.ps1
+.\scripts\backup-spa-mysql.ps1
+```

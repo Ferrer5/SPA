@@ -8,4 +8,9 @@ describe('P1 application shell', () => {
     expect(markup).toContain('Published Schedules')
     expect(markup).toContain('Log in')
   })
+
+  it('renders the public and login shell without management data', () => {
+    const markup = renderToStaticMarkup(<App />)
+    expect(markup).not.toContain('School Years')
+  })
 })

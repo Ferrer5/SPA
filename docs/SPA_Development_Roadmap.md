@@ -140,7 +140,9 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 Status at creation: all 26 tasks are Pending (0 of 26 complete). Verified P1 work is 4 tasks complete (4 of 26, 15.38%). Do not mark later tasks done from descriptions alone. Sizes are rough and relative, not time.
 
-P0 status after owner-authorized deferrals: P0-01 and P0-02 have reconciled documentation; P0-03 is partially complete with verified university logos and footer image. P0 is not fully complete while the latest official PDF and signatory names/positions remain unverified. No P0/P1 task has been marked Passed.
+P0 status after owner-authorized deferrals: P0-01 and P0-02 have reconciled documentation; P0-03 is partially complete with verified university logos and footer image. P0 is not fully complete while the latest official PDF and signatory names/positions remain unverified. P1 has 4 verified Passed tasks.
+
+DB corrective status: the original SPA data directory is preserved and backed up. The separate official `mysql:8.4` Docker instance completed three verified graceful shutdown/start cycles with persisted data and no MY-013039 recurrence. Existing MySQL services, accounts and unrelated databases remain unchanged.
 
 ### P0: Confirm and collect (3 tasks, small)
 - [ ] P0-01 Ask the professor the remaining open questions and record the answers in the decision log: weekend-specific hours; canonical PATHFit 1/PE 1 subject code; official PDF paper size; exact completion date; SPA meaning; and final DEC-09 confirmation.
