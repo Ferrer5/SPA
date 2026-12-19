@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { clock, days, findConflicts, minutes, useAvailability } from './availability'
 import AvailabilityGrid, { ConflictNotice } from './AvailabilityGrid'
-import { member, proposal, sessionLabels } from './sharedProposal'
+import { member, minimumMinutes, proposal, sessionLabels, validDuration } from './sharedProposal'
 import './SharedSession.css'
 
 const root = '/api/management/shared-sessions/'
@@ -207,6 +207,7 @@ export default function SharedSession({ semester, subject, original, draft, teac
   }
 
   const selected = members[active]
+  const validLength = validDuration(form.duration_minutes)
   return (
     <section className="share-editor" aria-label="Shared session editor">
       <h2>{sessionId ? 'Edit Shared Session' : 'Create Shared Session'}</h2>
@@ -214,7 +215,7 @@ export default function SharedSession({ semester, subject, original, draft, teac
       {!members.length && <button type="button" onClick={onCancel}>Cancel</button>}
       {members.length > 0 && <form onSubmit={event => {
         event.preventDefault()
-        setReview(proposal(form, members, type, sessionId))
+        if (validLength) setReview(proposal(form, members, type, sessionId))
       }}>
         <div className="p2-form meeting-fields">
           <label>Shared-session type<select value={type} onChange={e => setType(e.target.value)}>
@@ -232,13 +233,14 @@ export default function SharedSession({ semester, subject, original, draft, teac
             {days.map(day => <option key={day}>{day}</option>)}
           </select></label>
           <label>Start time<input type="time" required value={form.start_time} onChange={e => edit({ start_time: e.target.value })} /></label>
-          <label>Duration in minutes<input type="number" min="1" required value={form.duration_minutes}
+          <label>Duration in minutes<input type="number" min={minimumMinutes} step="1" required value={form.duration_minutes}
             onChange={e => edit({ duration_minutes: e.target.value })} /></label>
         </div>
         <div className="meeting-summary">
           <strong>{sessionLabels[type]} · {form.start_time}–{clock(minutes(form.start_time) + Number(form.duration_minutes))}</strong>
           <span>Full time per section · Instructor workload {formatMinutes(Number(form.duration_minutes))}</span>
         </div>
+        {!validLength && <p role="alert">Enter at least {minimumMinutes} whole minutes.</p>}
         {original && !sessionId && <p>Keep the original meeting’s instructor, room, component and interval to convert it.</p>}
         <h3>Participating sections</h3>
         {members.map((p, i) => <Participant key={i} entry={p} form={form} type={type} initial={initial}
@@ -248,7 +250,7 @@ export default function SharedSession({ semester, subject, original, draft, teac
         <button type="button" onClick={() => { setActive(members.length); setMembers([...members, member(0, 0)]) }}>+ Add section</button>
         {members.length === 1 && <p role="note">The remaining section will keep its meeting as an independent class.</p>}
         <div className="meeting-actions">
-          <button type="submit">Review shared schedule</button>
+          <button type="submit" disabled={!validLength}>Review shared schedule</button>
           <button type="button" onClick={onCancel}>Cancel</button>
           {sessionId && <button className="delete-meeting" type="button"
             onClick={() => setReview({ session_id: sessionId, delete: true })}>Delete Shared Session</button>}

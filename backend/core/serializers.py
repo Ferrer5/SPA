@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from .models import (
+    MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
     ClassType,
     Curriculum,
     CurriculumSubject,
@@ -81,9 +82,11 @@ class SchoolSettingsSerializer(serializers.ModelSerializer):
 
 
 class PublicCurriculumSerializer(serializers.ModelSerializer):
+    class_type_name = serializers.CharField(source='class_type.name', read_only=True)
+
     class Meta:
         model = Curriculum
-        fields = ['id', 'name', 'major', 'student_count', 'assignment', 'status', 'class_type', 'semester']
+        fields = ['id', 'name', 'major', 'student_count', 'assignment', 'status', 'class_type', 'class_type_name', 'semester']
 
 
 class CurriculumSubjectSerializer(serializers.ModelSerializer):
@@ -215,7 +218,9 @@ class SharedSessionInput(serializers.Serializer):
     component = serializers.ChoiceField(choices=Meeting.COMPONENT_CHOICES)
     day = serializers.ChoiceField(choices=Meeting.DAY_CHOICES)
     start_time = serializers.TimeField(input_formats=['%H:%M', '%H:%M:%S'])
-    duration_minutes = serializers.IntegerField(min_value=1)
+    duration_minutes = serializers.IntegerField(
+        min_value=MIN_MEETING_MINUTES, error_messages={'min_value': MIN_DURATION_ERROR},
+    )
     participants = ParticipantInput(many=True, allow_empty=False)
 
     def validate_start_time(self, value):

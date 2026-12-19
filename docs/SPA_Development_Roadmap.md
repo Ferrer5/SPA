@@ -70,7 +70,7 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 | DEC-06 | Contact hours and teachers | Approved: 1 LEC unit = 1 hour per week, 1 LAB unit = 3 hours per week. LEC and LAB may have different instructors. |
 | DEC-07 | Public visibility | Approved for authorized LAN use: visitors may view Published curriculum and teacher schedules without accounts. Drafts and management pages remain protected; LAN deployment requires school authorization. |
 | DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Use Legal portrait (8.5 x 14 inches). No copied signatures. |
-| DEC-09 | School policies | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Start times and positive durations use minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
+| DEC-09 | School policies | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
 | DEC-10 | Import | PE and PATHFit subjects are distinct with independent codes, titles, units and scheduling records. Only the `Subjectcodes` sheet is imported. Preserve all 98 original workbook records and do not invent missing PATHFit records. |
 | DEC-11 | Published edits | Edit in place. A save that causes a conflict is refused. If an edit leaves required hours missing, the curriculum returns to Draft and leaves the public view. Changes to a complete schedule show on the homepage at once (TC-31). |
 | DEC-12 | Stack | Owner chose Django, Django REST Framework, MySQL and React. React with TypeScript is optional; use what the team knows. Pin versions in P1-01 after checking the environment. |
@@ -120,7 +120,7 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 - Total units = LEC units + LAB units. Hours = LEC units x 1 + LAB units x 3. Hours are never typed.
 - No. of Preparations = number of selected subject codes in the curriculum. A code with both LEC and LAB counts once. It is read-only.
-- There is no additional fixed maximum per meeting. Start times and positive durations use minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. End must follow start.
+- There is no additional fixed maximum per meeting. Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. End must follow start.
 - LEC and LAB instructors are independent fields on `curriculum_subjects`. A meeting stores its actual instructor.
 - Two independent meetings clash when they are in the same semester and on the same day, `new_start < old_end` and `new_end > old_start`, and they share a teacher, a curriculum or a room. Authorized participants in the same shared teaching session are not independent overlaps. Touching times (one ends at 10:00, the next starts at 10:00) are allowed.
 - Each shared session has one instructor, semester, component, day and exact interval. Combined classes use one room. Rotations reserve each participant's classroom for the full interval. Every participating section receives all minutes. Instructor workload includes the interval once.
@@ -157,6 +157,8 @@ If the school later wants program names separate from class sections (BIT-CT and
 | E | CR-06 | Confirm, convert and manage combined classes and rotating instructors, preserve authorization history and count shared teaching once | Accepted. Core 0007 verified on spa_dev and spa_test. |
 | F | CR-08 | Admin labels, columns, search, filters and read-only role and authorization history | [CR-T14 passed](testing/Test_Matrix.md#stage-f-admin-usability). Owner accepted. |
 | G | CR-09 | [Reference and signatory reconciliation](P0_Review.md) and [pre-deployment checklist](Pre_Deployment.md) | Owner accepted. |
+
+**Owner-authorized final release correction.** DEC-09 now requires at least 30 minutes. [Print verification](testing/Test_Matrix.md) covers complete one-page output and explicit refusal. Both roadmaps remain closed at 100%.
 
 **Final release review.** Local pagination verified. Physical print confirmation remains open for [large-group teacher PDF pagination](design/PDF_Output.md#final-release-review) using combined and rotating classes. Metadata-only 0008 is verified on spa_dev.
 

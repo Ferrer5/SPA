@@ -91,6 +91,9 @@ class MeetingEditorFixture(SimpleTestCase):
 
 
 class MeetingEditorBrowser(MeetingEditorFixture):
+    def test_release_minimum(self):
+        self.browser('minimum')
+
     def test_cr_t09_reopen(self):
         before = list(Meeting.objects.order_by('pk').values())
         self.browser('09')

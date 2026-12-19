@@ -1,5 +1,10 @@
 import { minutes } from './availability'
 
+export const minimumMinutes = 30
+export function validDuration(value) {
+  return Number.isInteger(Number(value)) && Number(value) >= minimumMinutes
+}
+
 export const sessionLabels = { combined: 'Combined Class', rotating: 'Rotating Instructor' }
 
 export function member(subject, room, meeting) {

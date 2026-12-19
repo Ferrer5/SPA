@@ -35,6 +35,12 @@ The [shared editor](../testing/stage-e/edit-rotation.png) supports section selec
 - Keep Log in as a management entry point.
 - Do not display management controls or drafts.
 
+The shared header identifies CTU Ginatilan. Log in is the first keyboard stop and has a gold focus outline. The page uses Public Sans if installed locally, then the system UI font. No internet font request is needed.
+
+Published Schedules shows the first published semester returned by the server, newest first. The Curriculum and Teachers switch replaces the two folders. Search ignores case and surrounding spaces and matches names and curriculum majors. Changing semester keeps the search. Changing schedule type clears it. Both changes close open details. Selecting the active type again preserves the search and open detail.
+
+The curriculum table shows the name, major and Shift badge. Day and Night have distinct colors. Other shifts retain their labels and a missing value reads “Not set”. The teacher table omits Shift. View opens one detail row at a time. Hide closes it. Print / Save PDF opens the selected schedule and semester in a new tab. At 720 pixels and below the rows stack as cards and the search moves below the switch.
+
 ## P7 semester selection
 
 Directors choose a school year and semester before creating a curriculum. Visitors see only terms containing published sections and can switch between searchable curriculum and teacher lists. Changing terms closes any open detail. Each row links to a print view scoped to the selected term.

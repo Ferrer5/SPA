@@ -81,6 +81,44 @@ class SharedAPI(TestCase):
         self.assertEqual(response.status_code, status, response.data)
         return response.data
 
+    def test_minimum_individual_and_conversion(self):
+        url = f'/api/management/curriculum-subjects/{self.items[0].pk}/meetings/'
+        data = dict(instructor=self.teacher.pk, room=self.rooms[0].pk, component='LEC',
+                    day='Monday', start_time='07:40')
+        for change in ({'duration_minutes': 29}, {'length_hours': 0.25}):
+            result = self.client.post(url, dict(data, **change))
+            self.assertEqual(result.status_code, 400)
+            self.assertIn('30 minutes', result.data['detail'])
+        self.assertEqual(self.client.post(url, dict(data, duration_minutes=30)).status_code, 201)
+        source = Meeting.objects.get()
+        detail = f'/api/management/meetings/{source.pk}/'
+        self.assertEqual(self.client.patch(detail, {'duration_minutes': 29}).status_code, 400)
+        source.refresh_from_db()
+        self.assertEqual(str(source.end_time), '08:10:00')
+        for length in (31, 30):
+            self.assertEqual(self.client.patch(detail, {'duration_minutes': length}).status_code, 200)
+        self.data['participants'][0]['meeting'] = source.pk
+        request = dict(self.data, start_time='07:40', duration_minutes=30)
+        self.preview(dict(request, duration_minutes=29), 400)
+        self.assertFalse(SharedTeachingSession.objects.exists())
+        sid = self.confirm(self.preview(request), status=201)['id']
+        source.refresh_from_db()
+        self.assertEqual(source.shared_session_id, sid)
+
+    def test_minimum_shared_create_and_edit(self):
+        for kind, day in [('combined', 'Monday'), ('rotating', 'Tuesday')]:
+            request = dict(self.data, session_type=kind, day=day, start_time='07:40', duration_minutes=30)
+            if kind == 'combined':
+                request.update(room=self.rooms[0].pk, participants=[
+                    dict(p, room=self.rooms[0].pk) for p in self.data['participants']])
+            self.preview(dict(request, duration_minutes=29), 400)
+            sid = self.confirm(self.preview(request), status=201)['id']
+            change = dict(request, session_id=sid)
+            self.preview(dict(change, duration_minutes=29), 400)
+            self.assertEqual(Meeting.objects.filter(shared_session_id=sid, end_time='08:10').count(), 3)
+            self.confirm(self.preview(dict(change, start_time='07:41')), sid)
+            self.assertEqual(Meeting.objects.filter(shared_session_id=sid, end_time='08:11').count(), 3)
+
     def test_cr_t15_rotation_workload_and_print(self):
         sid = self.confirm(self.preview(self.data), status=201)['id']
         meetings = list(Meeting.objects.order_by('pk'))
@@ -93,7 +131,7 @@ class SharedAPI(TestCase):
                 response = getattr(self.client, verb)(f'/api/management/meetings/{meeting.pk}/', {}, format='json')
                 self.assertEqual(response.status_code, 409)
             clash = dict(instructor=self.other.pk, room=room.pk, component='LEC', day='Monday',
-                         start_time='11:29', duration_minutes=1)
+                         start_time='11:29', duration_minutes=30)
             response = self.client.post(f'/api/management/curriculum-subjects/{self.items[3].pk}/meetings/', clash)
             self.assertEqual(response.status_code, 400)
             self.assertIn('Room conflict', response.data['detail'])

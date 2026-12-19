@@ -18,4 +18,8 @@ The heading identifies the teacher, semester and school year. The weekly table i
 
 ## Output review
 
-Check the year, term and identity, printed meeting times, component labels, room assignments, legibility, page breaks and complete footer. Resolve overflow warnings before final printing. The reviewed samples each fit one Legal page.
+Check the year, term and identity, printed meeting times, component labels, room assignments, legibility, page breaks and complete footer. Resolve overflow warnings before final printing. The teacher stress sample used three Legal pages. The corrected one-hour Day sample fits one page.
+
+## Final section print rule
+
+Program by Section must fit one Legal portrait page. Keep the full instructor name, subject code, LEC/LAB label and assigned classroom. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.

@@ -25,6 +25,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
+    MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
     LUNCH_ERROR,
     overlaps_lunch,
     ClassType,
@@ -1365,8 +1366,8 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
         start_minutes = _time_to_minutes(str(start_value))
     except (TypeError, ValueError):
         return None, 'duration_minutes and start_time must be valid.'
-    if duration_minutes <= 0:
-        return None, 'duration_minutes must be positive.'
+    if duration_minutes < MIN_MEETING_MINUTES:
+        return None, MIN_DURATION_ERROR
     start_time = datetime.strptime(str(start_value), '%H:%M').time()
     end_minutes = start_minutes + duration_minutes
     if end_minutes >= 1440:

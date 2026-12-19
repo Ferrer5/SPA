@@ -28,3 +28,7 @@
   font-size: inherit;
 }
 .print-error { padding: 24pt; overflow-wrap: anywhere; }
+@media print {
+  /* A refusal is a single diagnostic, never an extra sheet of the timetable. */
+  .print-error .print-issue ~ .print-issue { display: none; }
+}

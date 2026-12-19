@@ -47,7 +47,7 @@ The [version 1 review](../P0_Review.md) records the owner-approved baseline. See
 - Touching meetings are allowed.
 - DEC-04 permits Combined Class and Rotating Instructor through explicit confirmation of a single shared teaching session. A shared room or teacher alone never authorizes an overlap.
 - The server is authoritative. A direct API request must not bypass remaining-hours, range or conflict rules.
-- Five consecutive teaching hours are permitted. There is no additional fixed maximum per meeting. Start times and positive durations use minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules.
+- Five consecutive teaching hours are permitted. There is no additional fixed maximum per meeting. Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules.
 - There is no midyear semester. Room capacity remains flexible.
 
 ## Publication and public access
@@ -124,3 +124,7 @@ UC-01 and UC-02 use an account-free semester list derived from Published curricu
 UC-08 requires an explicit semester on the director form. The selected semester in the URL controls the saved curriculum. All copied schedule data remains scoped to that curriculum. LEC and LAB remaining time uses minute differences for partial hours.
 
 The owner approved both the teacher print and Program by Section layouts. The approved Program by Section renderer, page geometry and assets remain unchanged. See [print details](../design/PDF_Output.md).
+
+## Final section print rule
+
+Program by Section must fit one Legal portrait page. Keep the full instructor name, subject code, LEC/LAB label and assigned classroom. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.

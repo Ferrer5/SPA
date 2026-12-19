@@ -490,12 +490,33 @@ function App() {
   return (
     <main className="app-shell">
       <header className="app-header">
-        {view !== 'public' && view !== 'login' ? (
-          <button type="button" className="login-action" onClick={submitLogout}>Log out</button>
-        ) : (
-          <button type="button" className="login-action" onClick={() => setView('login')}>Log in</button>
-        )}
-        <div className="school-header"><strong>SPA Scheduling System</strong></div>
+        <div className="app-header-inner">
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round">
+              <rect x="3" y="5" width="18" height="16" rx="3" />
+              <path d="M3 10h18M8 3v4M16 3v4" />
+            </svg>
+          </span>
+          <div className="brand-text">
+            <strong>SPA Scheduling System</strong>
+            <span>CTU Ginatilan · Class and teacher schedules</span>
+          </div>
+          {view !== 'public' && view !== 'login' ? (
+            <button type="button" className="login-action" onClick={submitLogout}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+              </svg>
+              Log out
+            </button>
+          ) : (
+            <button type="button" className="login-action" onClick={() => setView('login')}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
+              </svg>
+              Log in
+            </button>
+          )}
+        </div>
       </header>
 
       {view === 'public' && <PublishedSchedules />}

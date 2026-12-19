@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import AvailabilityGrid, { ConflictNotice } from './AvailabilityGrid'
 import SharedSession, { SharedReview } from './SharedSession'
-import { invitation, sessionLabels } from './sharedProposal'
+import { invitation, minimumMinutes, sessionLabels, validDuration } from './sharedProposal'
 import { clock, days, findConflicts, minutes, useAvailability } from './availability'
 
 function duration(meeting) {
@@ -71,7 +71,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
 
   const available = component => balance(subject, rows, component, original?.id)
   const length = Number(form.duration_minutes)
-  const validLength = Number.isInteger(length) && length > 0
+  const validLength = validDuration(length)
   const conflicts = findConflicts(availability.data, form)
   const offer = !shared && validLength && length <= available(form.component)
     ? invitation(subject, form, conflicts, availability.data?.section, original?.id) : null
@@ -203,9 +203,10 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
             <input type="time" aria-label="Start time" required step="60" value={form.start_time} onChange={e => change('start_time', e.target.value)} />
           </label>
           <label>Duration in minutes
-            <input type="number" aria-label="Duration in minutes" required min="1" step="1" value={form.duration_minutes} onChange={e => change('duration_minutes', e.target.value)} />
+            <input type="number" aria-label="Duration in minutes" required min={minimumMinutes} step="1" value={form.duration_minutes} onChange={e => change('duration_minutes', e.target.value)} />
           </label>
         </fieldset>
+        {!validLength && <p role="alert">Enter at least {minimumMinutes} whole minutes.</p>}
         <div className="meeting-summary" aria-live="polite">
           <strong>End time {end}</strong>
           <span>{shared ? 'Remaining' : 'Remaining after save'} · LEC {hours(after('LEC'))} · LAB {hours(after('LAB'))}</span>

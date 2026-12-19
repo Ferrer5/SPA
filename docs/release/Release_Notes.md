@@ -2,9 +2,15 @@
 
 19 December 2026. The owner accepted 34/34 development tasks and 9/9 corrective tasks. This archive awaits release review. Institutional installation, printing and distribution have no authorization here.
 
-## Known Day printing defect
+## Authorized final release correction
 
-Hold official use pending review. In a synthetic Day section with a 55-character instructor name and six 60-minute LEC meetings, Chrome printed a separate warning page and clipped the instructor and room in all six timetable blocks. Do not issue a print with fit warnings or incomplete cells. A correction requires owner authorization and a focused recheck on Legal portrait. The approved layouts are unchanged.
+Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. There is no extra maximum. Weekly LEC/LAB balances remain independent. No migration is needed.
+
+The 55-character instructor name now fits all six one-hour Day blocks with rooms visible. Program by Section must fit one Legal portrait page. Keep the full instructor name, subject code, LEC/LAB label and assigned classroom. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.
+
+In Chrome, a 30-minute Day block fit a normal name at 07:40. The 55-character name required refusal in that shorter Day block. Very long codes, room labels and names may also exceed a block. Fit depends on glyphs, browser fonts and the time interval. Scheduling validity does not guarantee print fit.
+
+Eight targeted API tests and one browser case passed. Of 24 synthetic section PDFs, 17 were complete schedules and seven were expected refusals. All had one Legal page. Teacher pagination remained three pages.
 
 ## Local verification
 

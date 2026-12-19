@@ -153,25 +153,35 @@ def overlaps_lunch(start, end):
     return start < time(13) and end > time(12)
 
 
-class LunchBreakMixin:
+MIN_MEETING_MINUTES = 30
+MIN_DURATION_ERROR = f'Meetings must last at least {MIN_MEETING_MINUTES} minutes.'
+
+
+class MeetingIntervalMixin:
     """Protect admin forms and direct model saves as well as scheduling requests."""
 
-    def _validate_lunch(self):
+    def _validate_interval(self):
         start = self._meta.get_field('start_time').to_python(self.start_time)
         end = self._meta.get_field('end_time').to_python(self.end_time)
-        if start is not None and end is not None and overlaps_lunch(start, end):
+        if start is None or end is None:
+            return
+        if overlaps_lunch(start, end):
             raise ValidationError(LUNCH_ERROR)
+        seconds = ((end.hour - start.hour) * 3600 + (end.minute - start.minute) * 60
+                   + end.second - start.second)
+        if seconds < MIN_MEETING_MINUTES * 60:
+            raise ValidationError(MIN_DURATION_ERROR)
 
     def clean(self):
         super().clean()
-        self._validate_lunch()
+        self._validate_interval()
 
     def save(self, *args, **kwargs):
-        self._validate_lunch()
+        self._validate_interval()
         return super().save(*args, **kwargs)
 
 
-class Meeting(LunchBreakMixin, models.Model):
+class Meeting(MeetingIntervalMixin, models.Model):
     COMPONENT_CHOICES = [('LEC', 'LEC'), ('LAB', 'LAB')]
     DAY_CHOICES = [
         ('Monday', 'Monday'),
@@ -311,7 +321,7 @@ class SchoolSettings(models.Model):
         return cls.objects.first() or cls()
 
 
-class SharedTeachingSession(LunchBreakMixin, models.Model):
+class SharedTeachingSession(MeetingIntervalMixin, models.Model):
     TYPES = [('combined', 'Combined Class'), ('rotating', 'Rotating Instructor')]
     session_type = models.CharField(max_length=12, choices=TYPES, default='combined')
     instructor = models.ForeignKey(Teacher, on_delete=models.PROTECT)

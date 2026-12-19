@@ -13,7 +13,16 @@ function renderSectionPrint(data) {
         rect.bottom <= box.bottom);
   }
 
+  // Use the renderer's chronological order within each weekday.
+  const byDay = new Map();
+  for (const meeting of data.meetings) {
+    if (!byDay.has(meeting.day)) byDay.set(meeting.day, []);
+    byDay.get(meeting.day).push(meeting);
+  }
+  for (const list of byDay.values()) list.sort((a, b) => a.start.localeCompare(b.start));
   for (const block of document.querySelectorAll('.meeting-block')) {
+    const day = block.parentElement.previousElementSibling.textContent;
+    const meeting = byDay.get(day).shift();
     if (fits(block)) continue;
     // Replace only this cell's original warning, retaining any summary,
     // signatory, missing-room or other errors from the reference renderer.
@@ -26,9 +35,10 @@ function renderSectionPrint(data) {
       block.style.setProperty('--meeting-size', size + 'pt');
       if (fits(block)) break;
     }
+    if (!fits(block)) block.style.paddingBlock = '0';
     if (!fits(block)) {
-      const day = block.parentElement.previousElementSibling.textContent;
-      failed.push(day + ': ' + [...block.children].map(el => el.textContent).join(' / '));
+      failed.push(day + ' ' + meeting.start + '–' + meeting.end + ' · ' +
+        meeting.code + ' (' + meeting.component + ') · ' + meeting.instructor + ' · ' + meeting.room);
     }
   }
   if (!failed.length && !issues.length) return;
@@ -41,11 +51,18 @@ function renderSectionPrint(data) {
   warning.append(heading);
   if (failed.length) {
     const message = document.createElement('p');
-    message.textContent = 'These meetings cannot fit readably in the approved timetable. Request a layout review.';
+    message.textContent = 'The full meeting details do not fit at the 6.5 pt minimum in the one-page timetable. No schedule was printed.';
     warning.append(message);
   }
-  for (const text of [...failed, ...issues]) {
+  const errors = [...failed, ...issues];
+  if (errors.length > 1) {
+    const count = document.createElement('p');
+    count.textContent = errors.length + ' issues. Review the full list on screen before printing.';
+    warning.append(count);
+  }
+  for (const text of errors) {
     const line = document.createElement('p');
+    line.className = 'print-issue';
     line.textContent = text;
     warning.append(line);
   }

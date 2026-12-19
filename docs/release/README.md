@@ -1,6 +1,6 @@
 # SPA v1.0.0 local release review
 
-Read [release notes and known Day print defect](Release_Notes.md) and the [pre-deployment checklist](Pre_Deployment.md) first.
+Read [release notes and section print limits](Release_Notes.md) and the [pre-deployment checklist](Pre_Deployment.md) first.
 
 This is a local review candidate for one school and one Campus Director. It is not an authorization to install, distribute or change school infrastructure.
 

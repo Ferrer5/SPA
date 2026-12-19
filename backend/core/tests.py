@@ -148,6 +148,7 @@ class P1FoundationTests(TestCase):
         response = APIClient().get('/api/public/curricula/')
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item['id'] for item in response.data], [published.id])
+        self.assertEqual(response.data[0]['class_type_name'], published.class_type.name)
 
 
 class P2MasterDataTests(TestCase):
@@ -703,8 +704,8 @@ class P4SchedulingTests(TestCase):
 
     def test_lunch_create(self):
         data = dict(instructor=self.teacher.id, room=self.room.id, component='LAB', day='Saturday')
-        for start, duration in [('11:59', 2), ('12:00', 60), ('12:15', 10),
-                                ('12:59', 2), ('11:30', 120)]:
+        for start, duration in [('11:59', 30), ('12:00', 60), ('12:15', 30),
+                                ('12:59', 30), ('11:30', 120)]:
             with self.subTest(start=start, duration=duration):
                 response = self.post_meeting(dict(data, start_time=start, duration_minutes=duration))
                 self.assertEqual(response.status_code, 400)
@@ -737,14 +738,14 @@ class P4SchedulingTests(TestCase):
         item = CurriculumSubject.objects.create(curriculum=other, subject=self.subject, copied_lec_hours=2)
         data = dict(instructor=self.teacher.id, room=self.room.id, component='LEC', day='Wednesday',
                     participants=[{'curriculum_subject': row.pk} for row in (self.curriculum_subject, item)])
-        for start, duration in [('11:30', 120), ('12:00', 1), ('12:59', 2)]:
+        for start, duration in [('11:30', 120), ('12:00', 30), ('12:59', 30)]:
             response = self._review_and_confirm(dict(data, start_time=start, duration_minutes=duration))
             self.assertEqual(response.status_code, 400)
             self.assertIn('12:00-13:00', response.data['detail'])
         for model in (SharedTeachingSession, SharedTeachingSessionParticipant, Meeting):
             self.assertFalse(model.objects.exists())
         for start in ('11:00', '13:00'):
-            response = self.client.post(url, dict(data, start_time=start, duration_minutes=60), format='json')
+            response = self._review_and_confirm(dict(data, start_time=start, duration_minutes=60))
             self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(SharedTeachingSession.objects.count(), 2)
         self.assertEqual(SharedTeachingSessionParticipant.objects.count(), 4)
@@ -772,10 +773,10 @@ class P4SchedulingTests(TestCase):
     def test_component_minute_limits_create_edit(self):
         for component, day, limit in [('LEC', 'Monday', 120), ('LAB', 'Tuesday', 180)]:
             data = dict(instructor=self.teacher.id, room=self.room.id, day=day,
-                        start_time='07:00', component=component, duration_minutes=limit - 1)
+                        start_time='07:00', component=component, duration_minutes=limit - 29)
             first = self.post_meeting(data)
             self.assertEqual(first.status_code, 201, first.data)
-            data.update(start_time='13:00', duration_minutes=2)
+            data.update(start_time='13:00', duration_minutes=30)
             excess = self.post_meeting(data)
             self.assertEqual(excess.status_code, 400)
             self.assertIn('remaining ' + component, excess.data['detail'])

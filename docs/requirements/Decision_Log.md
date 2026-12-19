@@ -15,7 +15,7 @@ Status vocabulary:
 | DEC-06 | Contact hours and teachers | **Confirmed** | 1 LEC unit = 1 hour per week and 1 LAB unit = 3 hours per week. LEC and LAB of the same subject may be handled by different instructors. |
 | DEC-07 | Public visibility | **Confirmed** | LAN visitors may view published curriculum and teacher schedules without accounts. Management and draft pages remain protected; school authorization remains required before LAN deployment. |
 | DEC-08 | Official output | **Confirmed** | The teacher-approved Program by Section reference is `docs/references/BIT-CompTech-1A.pdf`. Output is Legal 8.5 x 14 inches in portrait, with CTU and Bagong Pilipinas marks, LEC/LAB labels, merged schedule meetings, right signatory rail, subject summary and footer. The owner approved the PDF designs at P7 closure. No separate physical sign-off is recorded. |
-| DEC-09 | School policies | **Confirmed** | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Start times and positive durations use minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
+| DEC-09 | School policies | **Confirmed** | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
 | DEC-10 | Import | **Confirmed** | PE and PATHFit subjects are distinct subjects with independent codes, titles, units and scheduling records. Import remains limited to the `Subjectcodes` sheet. Existing 98 workbook records are preserved; no missing PATHFit records are invented. |
 | DEC-11 | Published edits | **Confirmed** | Edit in place. A save that causes a conflict is refused. An incomplete edit returns a curriculum to Draft and removes it from the public view. Complete edits show on the homepage at once. |
 | DEC-12 | Stack | **Confirmed** | Django, Django REST Framework, MySQL and React. React with TypeScript is optional. P1-01 will check and pin versions. |
@@ -109,6 +109,14 @@ Stage E is closed. See [CR-T15](../testing/Test_Matrix.md#stage-e-shared-teachin
 All 17 SPA models have dedicated list views or shared configurations. Scheduling, legacy signatory, three role histories and authorization events remain view-only even for superusers. The authorization detail renders only selected assignment fields. School settings use the existing institution and campus heading convention. The admin form exposes the heading and branding uploads, excluding raw configuration JSON. No database grants changed.
 
 The owner accepted CR-08 after [CR-T14](../testing/Test_Matrix.md#stage-f-admin-usability) and separately authorized metadata-only 0008_admin_plural_labels on spa_dev. The two plural labels emitted no executable SQL. Migration status and unchanged application tables were verified. This authorization excluded spa_test.
+
+## Final release correction, 19 December 2026
+
+The owner revised DEC-09 after acceptance. Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. No extra maximum or new scheduling increment applies. Existing lunch, operating hours, conflicts, component balances and group authorization remain binding. The read-only development audit found no short historical rows. No migration or data correction is required.
+
+Program by Section must fit one Legal portrait page. Keep the full instructor name, subject code, LEC/LAB label and assigned classroom. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.
+
+Roadmaps remain at 34/34 and 9/9. This authorizes a local candidate only.
 
 ## Stage G signatory and reference decision
 

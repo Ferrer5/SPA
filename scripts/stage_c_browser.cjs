@@ -39,6 +39,27 @@ async function run(browser, port, test) {
     else await button('Save Meeting').waitFor()
   }
 
+  if (test === 'minimum') {
+    await start.fill('07:40')
+    await length.fill('29')
+    assert.ok(await button('Save Changes').isDisabled())
+    await length.fill('30')
+    await summary.getByText('End time 08:10').waitFor()
+    await page.waitForSelector('.meeting-actions button[type=submit]:enabled')
+    await button('Create Shared Session').click()
+    const group = page.locator('.share-editor')
+    const input = group.getByLabel('Duration in minutes')
+    for (const kind of ['combined', 'rotating']) {
+      await group.getByLabel('Shared-session type').selectOption(kind)
+      await input.fill('29')
+      assert.ok(await button('Review shared schedule').isDisabled())
+      await input.fill('30')
+      assert.ok(await button('Review shared schedule').isEnabled())
+    }
+    assert.equal(mutations.length, 0)
+    return
+  }
+
   if (test === '09') {
     assert.equal(await field('instructor').locator('option:checked').innerText(), 'Test One')
     assert.equal(await field('room').locator('option:checked').innerText(), 'Room A')

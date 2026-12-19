@@ -29,7 +29,7 @@ The [SRS](requirements/SRS.md) preserves UC-01 through UC-10. The [Test Matrix](
 
 Day runs 07:00–19:00 and Night 16:00–21:00 Monday through Sunday. Lunch excludes any overlap with 12:00–13:00, allowing exact contact at either endpoint. Five consecutive teaching hours are permitted. There is no extra fixed limit per meeting, midyear semester or fixed room capacity requirement.
 
-Each LEC unit provides 60 weekly minutes and each LAB unit 180. Instructors may differ. Positive minute durations can vary across days. For example, a 120-minute LEC allowance can be divided into 45 and 75 minutes on different days if each interval passes all checks. Edits exclude the original meeting from the balance. Draft and Published bookings in the same semester and day conflict on intersecting intervals sharing an instructor, room or curriculum. Touching intervals are permitted. An exemption requires the same authorized session ID, instructor, semester, component, day and exact interval. Each linked meeting must match its participant, section, subject and applicable room.
+Each LEC unit provides 60 weekly minutes and each LAB unit 180. Instructors may differ. Durations of at least 30 whole minutes can vary across days. For example, a 120-minute LEC allowance can be divided into 45 and 75 minutes on different days if each interval passes all checks. Edits exclude the original meeting from the balance. Draft and Published bookings in the same semester and day conflict on intersecting intervals sharing an instructor, room or curriculum. Touching intervals are permitted. An exemption requires the same authorized session ID, instructor, semester, component, day and exact interval. Each linked meeting must match its participant, section, subject and applicable room.
 
 ### Institutional references and printing
 
@@ -58,7 +58,7 @@ Manual entry supplies missing values. New schedules require all six valid values
 
 ## Reconciled differences
 
-**Corrective follow-up.** Stages A–G are accepted (9/9). Original progress is 34/34. The subsequent [local release review](release/Release_Notes.md) records a Day print defect.
+**Corrective follow-up.** Stages A–G are accepted (9/9). Original progress is 34/34. The subsequent [local release review](release/Release_Notes.md) records the Day print correction and fit limits.
 
 1. **Shared conflicts.** Stage A corrected the original independent membership checks. Stage E preserves common authorized identity and exact interval checks. Rotating participants must match their own assigned rooms. A combined group uses a single common classroom.
 2. **Scheduling interface.** Stages C and D cover individual edits, availability and conflict inspection. The owner accepted the Stage E shared editor and Director confirmation workflow. Classrooms remain occupied throughout. The teacher schedule counts each shared commitment once. Verify large-group teacher PDF pagination during final release review.

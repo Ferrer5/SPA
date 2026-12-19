@@ -1,6 +1,23 @@
 # SPA Test Matrix, version 1
 
-## Local v1.0.0 review, 19 December 2026
+## Authorized final correction, 19 December 2026
+
+Owner-approved development remains 34/34 and corrective work remains 9/9. This verification supersedes the earlier Day clipping result for the new candidate.
+
+| Target | Verified result |
+| --- | --- |
+| Historical audit | Read-only spa_dev inspection on spa-mysql84 found 4 meetings, minimum 120 minutes, 0 shared sessions and 0 intervals under 30 minutes. No records changed. |
+| Isolated scheduling checks | Eight spa_test cases passed. Individual creation and editing, conversion and both shared types enforce the 29/30 boundary. Confirmed 07:40–08:10, 31 minutes, atomic rejection, shared review, operating hours, conflict, lunch and independent LEC/LAB limits. |
+| Production frontend | Focused Chrome case passed on spa_test for 29/30, 07:40 end calculation and both shared review controls. Targeted lint and production build passed. |
+| Actual Chrome section PDFs | Verified text and dimensions of 24 synthetic cases, each 612 × 1008 pt, with rendered image inspection. 17 schedules and 7 explicit refusals. No extra pages. Both shifts fit normal 30-, 60- and 300-minute meetings. Six combined/rotating one-hour entries per shift retained the 55-character instructor and rooms. |
+| Readability boundary | At 30 minutes the 55-character name failed only on Day. The 212-character name and the 50-character code paired with a 100-character room each triggered refusal at 30 minutes on both shifts and at 60 minutes on Day. Both extremes fit five hours. Each refusal identified the interval, full details and 6.5 pt limit. |
+| Teacher | Existing synthetic shared fixture printed across three Legal pages. All 120 section occurrences, 66 classroom entries and intact footers verified. |
+
+[Day at 07:40](final-correction/Day-half.pdf) · [Night at 16:40](final-correction/Night-half.pdf) · [Day refusal](final-correction/Day-half55.pdf) · [Corrected Day](final-correction/Day-reported.pdf) · [Teacher](final-correction/Teacher.pdf)
+
+Isolated extraction verified 72 payload files plus MANIFEST.sha256, eight migrations, configuration template, print assets, frontend references, lockfile and external digest. The prior ZIP and checksum are preserved under release/before-final-correction. The replacement SPA-v1.0.0.zip is 1,024,715 bytes with SHA-256 2ea6750668b037a3f7dd59702e051bdc3c1040ad7e0115f1fa12f65caf722495.
+
+## Earlier local v1.0.0 review, 19 December 2026
 
 The owner closed CR-09, P0-02 and P0-03. The [release notes](../release/Release_Notes.md) describe the subsequent Day print failure. No layout changes or full regression runs were made.
 

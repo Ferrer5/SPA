@@ -2,13 +2,13 @@
 
 ## Final release review
 
-**Local pagination passed. Physical printing pending.** See the [Day clipping finding and teacher pagination evidence](../release/Release_Notes.md). Use representative combined classes and rotations with many sections, long room and section labels and enough rows to cross a Legal portrait page boundary. Inspect the saved PDF and physical output at the approved scale. Verify complete section and classroom mapping, one workload interval per shared commitment, readable wrapped labels, repeated headings, intact footers and no clipping, overlap or missing rows. Stage E verified output data and HTML. Stage F did not change or retest the layouts.
+**Local pagination passed. Physical printing pending.** See the [Day correction and teacher pagination evidence](../release/Release_Notes.md). Use representative combined classes and rotations with many sections, long room and section labels and enough rows to cross a Legal portrait page boundary. Inspect the saved PDF and physical output at the approved scale. Verify complete section and classroom mapping, one workload interval per shared commitment, readable wrapped labels, repeated headings, intact footers and no clipping, overlap or missing rows. Stage E verified output data and HTML. Stage F did not change or retest the layouts.
 
 Stage E preserves both layouts. The section renderer continues to read each meeting's assigned classroom and full interval. The teacher renderer receives one row per verified shared interval, labeled Combined Class or Rotating Instructor in the existing subject cell. Sections and rotating rooms follow the same order. Only published participants appear. Longer lists wrap in the existing columns. Large-group pagination remains a physical print review item.
 
 ## Program by Section
 
-The P5 design uses Legal portrait at 612 by 1008 pt, campus branding, a Day or Night timetable with actual time intervals, saved role snapshots, section totals and footer. The browser renderer uses the three program-by-section files under docs/references/pdf-design plus backend/core/program-print.css. These were preserved for P7. [Rehearsal sample](../testing/pdf-samples/section-p7.pdf).
+The P5 design uses Legal portrait at 612 by 1008 pt, campus branding, a Day or Night timetable with actual time intervals, saved role snapshots, section totals and footer. The browser renderer uses the three program-by-section files under docs/references/pdf-design plus backend/core/program-print.css and backend/core/program-fit.js. The original reference files remain unchanged. [Rehearsal sample](../testing/pdf-samples/section-p7.pdf).
 
 ## Teacher schedule
 
@@ -17,3 +17,7 @@ The P5 design uses Legal portrait at 612 by 1008 pt, campus branding, a Day or N
 The template uses the existing CTU seal, Bagong Pilipinas and institutional footer. Legal portrait, 100% scale, browser headers off and CSS margins are recommended. A repeating table header and reserved footer area allow longer tables to flow. The eight-row review sample fit one page. Larger real-world schedules require print review.
 
 Check semester, teacher, sections, time order, rooms, legibility and page breaks before approval. The owner approved both the teacher and Program by Section layouts. Final physical output remains subject to institutional sign-off.
+
+## Final section print rule
+
+Program by Section must fit one Legal portrait page. Keep the full instructor name, subject code, LEC/LAB label and assigned classroom. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.
