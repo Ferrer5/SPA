@@ -109,19 +109,19 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
             'lab_remaining',
         ]
 
-    def get_lec_remaining(self, obj):
+    @staticmethod
+    def _remaining_hours(obj, component, required_hours):
         scheduled = sum(
-            meeting.end_time.hour - meeting.start_time.hour
-            for meeting in obj.meetings.filter(component='LEC')
+            (m.end_time.hour - m.start_time.hour) * 60 + m.end_time.minute - m.start_time.minute
+            for m in obj.meetings.all() if m.component == component
         )
-        return max(obj.copied_lec_hours - scheduled, 0)
+        return max(required_hours * 60 - scheduled, 0) / 60
+
+    def get_lec_remaining(self, obj):
+        return self._remaining_hours(obj, 'LEC', obj.copied_lec_hours)
 
     def get_lab_remaining(self, obj):
-        scheduled = sum(
-            meeting.end_time.hour - meeting.start_time.hour
-            for meeting in obj.meetings.filter(component='LAB')
-        )
-        return max(obj.copied_lab_hours - scheduled, 0)
+        return self._remaining_hours(obj, 'LAB', obj.copied_lab_hours)
 
 
 class CurriculumSerializer(serializers.ModelSerializer):
@@ -144,10 +144,31 @@ class CurriculumSerializer(serializers.ModelSerializer):
             'student_count',
             'assignment',
             'status',
+            'maker',
+            'checker',
+            'approver',
+            'maker_full_name',
+            'maker_position',
+            'checker_full_name',
+            'checker_position',
+            'approver_full_name',
+            'approver_position',
             'curriculum_subjects',
             'total_units',
             'hours_per_week',
             'preparations',
+        ]
+        read_only_fields = [
+            'status',
+            'maker',
+            'checker',
+            'approver',
+            'maker_full_name',
+            'maker_position',
+            'checker_full_name',
+            'checker_position',
+            'approver_full_name',
+            'approver_position',
         ]
 
     def get_total_units(self, obj):
@@ -199,3 +220,8 @@ class SharedTeachingSessionSerializer(serializers.ModelSerializer):
             'authorization_status',
             'participants',
         ]
+
+
+class CurriculumCreateSerializer(CurriculumSerializer):
+    class Meta(CurriculumSerializer.Meta):
+        read_only_fields = ['status', 'maker', 'checker', 'approver']

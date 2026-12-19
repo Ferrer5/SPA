@@ -4,6 +4,23 @@ SPA is a LAN-based academic scheduling application for Cebu Technological Univer
 
 See `docs/SPA_Development_Roadmap.md` for the approved planning baseline and execution gates.
 
+## P7 local review
+
+Open the [release guides](docs/release/README.md), [teacher sample](docs/testing/pdf-samples/teacher-p7.pdf), [section sample](docs/testing/pdf-samples/section-p7.pdf) and [acceptance record](docs/release/Acceptance.md). The review ZIP is local and ignored by Git. It contains only runtime files, a blank configuration example and selected documentation. It excludes workbooks, private PDFs, sample outputs and local test tools.
+
+To reproduce the candidate with the existing dependencies and approved local artwork, build into an empty staging folder and run the allowlist packager from the project root. This replaces the local review ZIP and checksum. Preserve a prior approved copy separately first.
+
+```powershell
+Push-Location frontend
+try {
+    .\node_modules\.bin\vite.cmd build --outDir ../backend/.venv/p7-release
+    if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+} finally {
+    Pop-Location
+}
+.\backend\.venv\Scripts\python.exe scripts\package_review.py
+```
+
 ## P1 local setup
 
 Backend:
@@ -56,6 +73,8 @@ The approved SPA MySQL 8.4 environment runs as the `spa-mysql84` Docker containe
 .\scripts\shutdown-spa-mysql.ps1
 .\scripts\backup-spa-mysql.ps1
 ```
+
+The backup script now captures only spa_dev. See [P6 backup verification, LAN preparation and rollback](docs/P6_Operations.md) before running recovery.
 
 ### P2 management API
 

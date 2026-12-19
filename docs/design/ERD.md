@@ -16,7 +16,7 @@
 - `curriculum_subjects` copy subject LEC/LAB units and calculated hours and independently store `lec_instructor_id` and `lab_instructor_id`.
 - `meetings` belong to a `curriculum_subject`, with one `instructor`, `room`, component, day and start/end time.
 - `teachers` may be assigned independently to LEC and LAB components.
-- `signatories` and `school_settings` provide PDF header and signature data.
+- SchoolSettings provides the print header. Signatory remains a legacy table. The schedule supplies printed signatory values.
 
 ## Combined-class reconciliation
 
@@ -54,3 +54,15 @@ For each meeting, conflicts are evaluated within the same semester and day again
 - the same room.
 
 Authorized shared-session participants are excluded from independent conflict interpretation only for the participants and physical session explicitly linked together.
+
+## P5-S schema applied in core 0005
+
+Maker, Checker and Approver are separate tables. Each stores id, full_name, position, nullable status, created_at, updated_at, normalized_full_name and normalized_position. A unique pair of normalized fields prevents duplicates within each role. The application collapses whitespace and case-folds values. A case-sensitive CHECK permits NULL or latest. Unique status permits multiple NULL values and at most one latest.
+
+| Role table | Nullable protected Curriculum FK | Copied Curriculum columns |
+| --- | --- | --- |
+| Maker | maker_id | maker_full_name, maker_position |
+| Checker | checker_id | checker_full_name, checker_position |
+| Approver | approver_id | approver_full_name, approver_position |
+
+Each person may be referenced by many curricula. Print reads the copied columns only. The migration leaves all earlier references NULL and display fields empty. Legacy Signatory rows have no inferred relationship to curricula.

@@ -21,3 +21,7 @@ The original wireframes remain required: director folder list, curriculum subjec
 - Show only Published curriculum and teacher schedules.
 - Keep Log in as a management entry point.
 - Do not display management controls or drafts.
+
+## P7 semester selection
+
+Directors choose a school year and semester before creating a curriculum. Visitors see only terms containing published sections and can switch between searchable curriculum and teacher lists. Changing terms closes any open detail. Each row links to a print view scoped to the selected term.

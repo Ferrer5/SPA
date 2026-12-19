@@ -302,3 +302,60 @@
     margin: 16px;
   }
 }
+
+.schedule-signatory {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  min-width: 0;
+}
+
+.schedule-signatory label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.schedule-signatory input {
+  min-width: 0;
+}
+
+.app-shell :focus-visible {
+  outline: 3px solid #174b80;
+  outline-offset: 2px;
+}
+
+.app-shell input::placeholder {
+  color: #475569;
+  opacity: 1;
+}
+
+.term-picker {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.term-picker select {
+  padding: 10px;
+  background: white;
+  color: #1f2937;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.public-card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.public-card button, .public-card a { overflow-wrap: anywhere; }
+.public-detail { grid-column: 1 / -1; }
+.public-detail p { margin: 4px 0; overflow-wrap: anywhere; }
+.schedule-folders [aria-pressed="true"] { background: #174b80; color: white; }
+@media (max-width: 560px) {
+  .public-card { grid-template-columns: 1fr; }
+  .schedule-folders { flex-wrap: wrap; }
+  .public-search select, .public-search input { max-width: 100%; }
+}

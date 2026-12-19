@@ -1,4 +1,4 @@
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, login, logout, get_user_model
 from django.core.cache import cache
 from django.db import transaction, IntegrityError
 from django.db.models import Q
@@ -13,12 +13,16 @@ import re
 import csv
 import io
 import base64
+import json
 from pathlib import Path
 from html import escape
 from openpyxl import load_workbook
 from openpyxl import Workbook as ExcelWorkbook
 from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, render
+from rest_framework.exceptions import NotFound, ValidationError
 
+from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
     ClassType,
     Curriculum,
@@ -41,6 +45,7 @@ from .serializers import (
     SchoolSettingsSerializer,
     SignatorySerializer,
     SubjectSerializer,
+    CurriculumCreateSerializer,
     CurriculumSerializer,
     CurriculumSubjectSerializer,
     MeetingSerializer,
@@ -142,10 +147,27 @@ def semester_list_create(request):
     return Response(SemesterSerializer(Semester.objects.select_related('school_year'), many=True).data)
 
 
+def _semester_filter(request, *, required=False):
+    value = request.query_params.get('semester')
+    if value is None and not required:
+        return {}
+    if not value or not re.fullmatch(r'[0-9]{1,19}', value) or not 0 < int(value) < 2**63:
+        raise ValidationError({'detail': 'Select a valid semester.'})
+    return {'semester_id': int(value)}
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_semesters(request):
+    terms = Semester.objects.filter(curricula__status='Published').select_related(
+        'school_year',
+    ).distinct().order_by('-school_year__name', '-term')
+    return Response([{'id': term.pk, 'label': str(term)} for term in terms])
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def public_curriculum_list(request):
-    semester_id = request.query_params.get('semester')
     search = request.query_params.get('search', '').strip()
     curricula = Curriculum.objects.filter(status='Published').select_related(
         'class_type',
@@ -155,8 +177,7 @@ def public_curriculum_list(request):
         'curriculum_subjects',
         'curriculum_subjects__meetings',
     )
-    if semester_id:
-        curricula = curricula.filter(semester_id=semester_id)
+    curricula = curricula.filter(**_semester_filter(request))
     if search:
         curricula = curricula.filter(Q(name__icontains=search) | Q(major__icontains=search))
     return Response(PublicCurriculumSerializer(curricula, many=True).data)
@@ -166,6 +187,9 @@ def public_curriculum_list(request):
 @permission_classes([AllowAny])
 def public_teacher_list(request):
     teachers = Teacher.objects.filter(is_active=True).order_by('last_name', 'first_name')
+    filters = _semester_filter(request)
+    if filters:
+        teachers = teachers.filter(meeting__in=_published_meetings(filters)).distinct()
     return Response(TeacherSerializer(teachers, many=True).data)
 
 
@@ -183,7 +207,7 @@ def public_curriculum_detail(request, curriculum_id):
             'curriculum_subjects__meetings',
             'curriculum_subjects__meetings__instructor',
             'curriculum_subjects__meetings__room',
-        ).get(pk=curriculum_id, status='Published')
+        ).get(pk=curriculum_id, status='Published', **_semester_filter(request))
     except Curriculum.DoesNotExist:
         return Response({'detail': 'Published curriculum not found.'}, status=404)
     data = CurriculumSerializer(curriculum).data
@@ -204,24 +228,48 @@ def public_curriculum_detail(request, curriculum_id):
     return Response(data)
 
 
+def _published_meetings(filters):
+    published = Curriculum.objects.filter(status='Published', **filters)
+    return Meeting.objects.filter(curriculum_subject__curriculum__in=published)
+
+
+def _teacher_rows(request, teacher_id, *, printing=False):
+    filters = _semester_filter(request, required=printing)
+    teacher = get_object_or_404(Teacher, pk=teacher_id, is_active=True)
+    meetings = _published_meetings(filters).filter(instructor=teacher).select_related(
+        'curriculum_subject__curriculum__semester__school_year', 'room',
+    )
+    weekdays = dict((name, index) for index, (name, _) in enumerate(Meeting.DAY_CHOICES))
+    rows = sorted(meetings, key=lambda m: (weekdays.get(m.day, 7), m.start_time, m.pk))
+    if filters and not rows:
+        raise NotFound('No published meetings for this teacher and semester.')
+    return teacher, rows
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def public_teacher_schedule(request, teacher_id):
-    try:
-        teacher = Teacher.objects.get(pk=teacher_id, is_active=True)
-    except Teacher.DoesNotExist:
-        return Response({'detail': 'Active teacher not found.'}, status=404)
-    meetings = Meeting.objects.filter(
-        instructor=teacher,
-        curriculum_subject__curriculum__status='Published',
-    ).select_related(
-        'curriculum_subject',
-        'curriculum_subject__curriculum',
-        'room',
-    ).order_by('day', 'start_time')
-    return Response({
-        'teacher': TeacherSerializer(teacher).data,
-        'meetings': MeetingSerializer(meetings, many=True).data,
+    teacher, meetings = _teacher_rows(request, teacher_id)
+    rows = MeetingSerializer(meetings, many=True).data
+    for row, meeting in zip(rows, meetings):
+        item = meeting.curriculum_subject
+        row.update(section=item.curriculum.name, code=item.copied_subject_code,
+                   room_name=meeting.room.name, semester=item.curriculum.semester_id)
+    return Response({'teacher': TeacherSerializer(teacher).data, 'meetings': rows})
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_teacher_print(request, teacher_id):
+    teacher, meetings = _teacher_rows(request, teacher_id, printing=True)
+    return render(request, 'core/teacher_schedule.html', {
+        'teacher': teacher,
+        'term': meetings[0].curriculum_subject.curriculum.semester,
+        'meetings': meetings,
+        'campus': SchoolSettings.load().header_text or 'ARGAO CAMPUS- GINATILAN EXTENSION',
+        'ctu': _print_asset_data_uri('ctu_logo.png'),
+        'bagong': _print_asset_data_uri('Bagong_Pilipinas.png'),
+        'footer': _print_asset_data_uri('report_footer.png'),
     })
 
 
@@ -531,8 +579,8 @@ def subjectcodes_preview(request):
             mapping = None
     try:
         result = _parse_subjectcodes(upload, worksheet=worksheet, mapping=mapping)
-    except Exception as error:
-        return Response({'detail': f'Workbook could not be read: {error}'}, status=400)
+    except Exception:
+        return Response({'detail': 'Workbook could not be read. Check the file, worksheet and column mapping.'}, status=400)
     return Response({
         'sheet': worksheet,
         'worksheets': result['worksheets'],
@@ -555,8 +603,8 @@ def subjectcodes_analyze(request):
         return Response({'detail': 'A .xlsx or .csv file is required.'}, status=400)
     try:
         result = _parse_subjectcodes(upload, worksheet=request.data.get('worksheet') or None, mapping=None)
-    except Exception as error:
-        return Response({'detail': f'Workbook could not be read: {error}'}, status=400)
+    except Exception:
+        return Response({'detail': 'Workbook could not be read. Check the file, worksheet and column mapping.'}, status=400)
     return Response({
         'worksheets': result['worksheets'],
         'format': result['format'],
@@ -599,8 +647,8 @@ def subjectcodes_confirm(request):
             mapping = None
     try:
         result = _parse_subjectcodes(upload, worksheet=worksheet, mapping=mapping)
-    except Exception as error:
-        return Response({'detail': f'Workbook could not be read: {error}'}, status=400)
+    except Exception:
+        return Response({'detail': 'Workbook could not be read. Check the file, worksheet and column mapping.'}, status=400)
     rows = result['rows']
     errors = result['errors']
     if errors:
@@ -609,7 +657,7 @@ def subjectcodes_confirm(request):
         with transaction.atomic():
             for row in rows:
                 if Subject.objects.filter(code=row['code']).exists():
-                    raise ValueError(f"Code {row['code']} already exists.")
+                    raise IntegrityError('Duplicate subject code')
                 Subject.objects.create(
                     code=row['code'],
                     title=row['title'],
@@ -617,9 +665,17 @@ def subjectcodes_confirm(request):
                     lab_units=row['lab_units'],
                     is_active=True,
                 )
-    except Exception as error:
-        return Response({'detail': str(error), 'confirmed': False}, status=400)
+    except IntegrityError:
+        return Response({'detail': 'Import conflict. Check for duplicate codes.', 'confirmed': False}, status=400)
+    except Exception:
+        return Response({'detail': 'Import failed. No rows were saved.', 'confirmed': False}, status=400)
     return Response({'confirmed': True, 'imported_count': len(rows)})
+
+
+@api_view(['GET'])
+@permission_classes([IsCampusDirector])
+def signatory_defaults(request):
+    return Response(defaults_for(request.user))
 
 
 @api_view(['GET', 'POST'])
@@ -632,18 +688,21 @@ def semester_curriculum_list_create(request, semester_id):
     if request.method == 'GET':
         curricula = Curriculum.objects.filter(semester=semester).select_related('class_type', 'adviser')
         return Response(CurriculumSerializer(curricula, many=True).data)
-    serializer = CurriculumSerializer(data=request.data)
-    serializer.is_valid(raise_exception=True)
-    if int(request.data.get('student_count', 0)) < 0:
-        return Response({'student_count': ['Cannot be negative.']}, status=400)
-    name = str(request.data.get('name', '')).strip()
-    if Curriculum.objects.filter(semester=semester, name=name).exists():
-        return Response({'name': ['A curriculum with this name already exists in the semester.']}, status=400)
-    with transaction.atomic():
-        try:
-            curriculum = serializer.save(semester=semester)
-        except IntegrityError:
-            return Response({'name': ['A curriculum with this name already exists in the semester.']}, status=400)
+    try:
+        with transaction.atomic():
+            # Serialize the single director's submissions even with empty history.
+            director = get_user_model().objects.select_for_update().get(pk=request.user.pk)
+            data = request.data.copy()
+            for field, value in defaults_for(director).items():
+                data.setdefault(field, value)
+            serializer = CurriculumCreateSerializer(data=data)
+            serializer.is_valid(raise_exception=True)
+            if Curriculum.objects.filter(semester=semester, name=serializer.validated_data['name']).exists():
+                return Response({'name': ['A curriculum with this name already exists in the semester.']}, status=400)
+            selected = select_signatories(serializer.validated_data)
+            curriculum = serializer.save(semester=semester, **selected)
+    except IntegrityError:
+        return Response({'detail': 'Schedule could not be saved. Check for duplicates and retry.'}, status=409)
     return Response(CurriculumSerializer(curriculum).data, status=201)
 
 
@@ -692,14 +751,21 @@ def _print_asset_data_uri(filename):
     asset = Path(__file__).resolve().parent.parent.parent / 'docs' / 'references' / 'images' / filename
     if not asset.exists():
         return ''
-    encoded = base64.b64encode(asset.read_bytes()).decode('ascii')
-    mime = 'image/png' if asset.suffix.lower() == '.png' else 'image/jpeg'
+    data = asset.read_bytes()
+    encoded = base64.b64encode(data).decode('ascii')
+    if data[:4] == b'\x89PNG':
+        mime = 'image/png'
+    elif data[:3] == b'\xff\xd8\xff':
+        mime = 'image/jpeg'
+    else:
+        mime = 'application/octet-stream'
     return f'data:{mime};base64,{encoded}'
 
 
-def _curriculum_print_html(curriculum):
+def _legacy_curriculum_print_html(curriculum):
     settings = SchoolSettings.load()
-    signatories = list(Signatory.objects.all().order_by('id')[:3])
+    signatories = [Signatory(role=role, full_name=item['name'], position=item['position'])
+                   for role, item in snapshots(curriculum).items()]
     meetings = list(Meeting.objects.filter(
         curriculum_subject__curriculum=curriculum,
     ).select_related(
@@ -915,6 +981,103 @@ def _curriculum_print_html(curriculum):
     return html
 
 
+def _supplied_curriculum_print_html(curriculum):
+    settings = SchoolSettings.load()
+    signatories = snapshots(curriculum)
+    meetings = Meeting.objects.filter(
+        curriculum_subject__curriculum=curriculum,
+    ).select_related(
+        'curriculum_subject',
+        'instructor',
+        'room',
+    ).order_by('day', 'start_time')
+
+    subjects = []
+    total_units = 0
+    hours_per_week = 0
+    preparations = set()
+    for item in curriculum.curriculum_subjects.select_related('subject').all():
+        preparations.add(item.subject_id)
+        lec_units = item.copied_lec_units
+        lab_units = item.copied_lab_units
+        units = lec_units + lab_units
+        total_units += units
+        hours_per_week += item.copied_lec_hours + item.copied_lab_hours
+        subjects.append({
+            'code': item.copied_subject_code,
+            'title': item.copied_subject_title,
+            'lecUnits': lec_units,
+            'labUnits': lab_units,
+            'units': units,
+        })
+
+    term_names = {'1': '1st Semester', '2': '2nd Semester'}
+    dto = {
+        'campus': settings.header_text or 'ARGAO CAMPUS- GINATILAN EXTENSION',
+        'location': 'Ginatilan, Cebu',
+        'classType': curriculum.class_type.name,
+        'semester': term_names.get(str(curriculum.semester.term), f'{curriculum.semester.term} Semester'),
+        'schoolYear': curriculum.semester.school_year.name,
+        'curriculum': curriculum.name,
+        'major': curriculum.major,
+        'students': curriculum.student_count,
+        'adviser': str(curriculum.adviser),
+        'assignment': curriculum.assignment,
+        'subjects': subjects,
+        'meetings': [
+            {
+                'day': meeting.day,
+                'start': meeting.start_time.strftime('%H:%M'),
+                'end': meeting.end_time.strftime('%H:%M'),
+                'code': meeting.curriculum_subject.copied_subject_code,
+                'component': meeting.component,
+                'instructor': str(meeting.instructor),
+                'room': str(meeting.room),
+            }
+            for meeting in meetings
+        ],
+        'signatories': signatories,
+        'totalUnits': total_units,
+        'hoursPerWeek': hours_per_week,
+        'preparations': len(preparations),
+        'assets': {
+            'ctu': _print_asset_data_uri('ctu_logo.png'),
+            'bagong': _print_asset_data_uri('Bagong_Pilipinas.png'),
+            'footer': _print_asset_data_uri('report_footer.png'),
+        },
+    }
+    json_data = (
+        json.dumps(dto, ensure_ascii=False)
+        .replace('<', '\\u003C')
+        .replace('>', '\\u003E')
+        .replace('&', '\\u0026')
+    )
+
+    project_root = Path(__file__).resolve().parent.parent.parent
+    design_root = project_root / 'docs' / 'references' / 'pdf-design'
+    css = (design_root / 'program-by-section.css').read_text(encoding='utf-8')
+    css += (Path(__file__).with_name('program-print.css')).read_text(encoding='utf-8')
+    js = (design_root / 'program-by-section.js').read_text(encoding='utf-8')
+    js = js.split('// Illustrative fixtures for layout only.', 1)[0]
+    html_template = (design_root / 'program-by-section.html').read_text(encoding='utf-8')
+    html_template = re.sub(r'<link[^>]+>', '', html_template)
+    html_template = re.sub(r'<script[^>]*>', '', html_template)
+    html_template = re.sub(r'</script>', '', html_template)
+    html_template = re.sub(r'<div class="preview-controls"[\s\S]*?</div>\s*', '', html_template, count=1)
+    html_template = html_template.replace('src="assets/ctu_logo.png"', 'src=""')
+    html_template = html_template.replace('src="assets/Bagong_Pilipinas.png"', 'src=""')
+    html_template = html_template.replace('src="assets/report_footer.png"', 'src=""')
+    html_template = html_template.replace('</head>', f'<style>{css}</style></head>')
+    html_template = html_template.replace(
+        '</body>',
+        f'<script id="spa-print-data" type="application/json">{json_data}</script>'
+        f'<script>{js}</script>'
+        '<script>const printData=JSON.parse(document.getElementById("spa-print-data").textContent);'
+        'const issues=window.renderProgram(printData);if(issues.length){const warning=document.createElement("p");warning.textContent=issues.join(" | ");document.body.prepend(warning);}</script></body>',
+    )
+    return html_template
+
+
 @api_view(['GET'])
 @permission_classes([IsCampusDirector])
 def curriculum_print(request, curriculum_id):
@@ -924,10 +1087,10 @@ def curriculum_print(request, curriculum_id):
             'semester__school_year',
             'class_type',
             'adviser',
-        ).prefetch_related('curriculum_subjects').get(pk=curriculum_id)
+        ).prefetch_related('curriculum_subjects').get(pk=curriculum_id, **_semester_filter(request))
     except Curriculum.DoesNotExist:
         return HttpResponse('Curriculum not found.', status=404, content_type='text/plain')
-    return HttpResponse(_curriculum_print_html(curriculum), content_type='text/html')
+    return HttpResponse(_supplied_curriculum_print_html(curriculum), content_type='text/html')
 
 
 @api_view(['GET'])
@@ -939,10 +1102,10 @@ def public_curriculum_print(request, curriculum_id):
             'semester__school_year',
             'class_type',
             'adviser',
-        ).prefetch_related('curriculum_subjects').get(pk=curriculum_id, status='Published')
+        ).prefetch_related('curriculum_subjects').get(pk=curriculum_id, status='Published', **_semester_filter(request))
     except Curriculum.DoesNotExist:
         return HttpResponse('Published curriculum not found.', status=404, content_type='text/plain')
-    return HttpResponse(_curriculum_print_html(curriculum), content_type='text/html')
+    return HttpResponse(_supplied_curriculum_print_html(curriculum), content_type='text/html')
 
 
 @api_view(['GET', 'POST'])
@@ -1132,7 +1295,10 @@ def _parse_meeting_payload(request, curriculum_subject, meeting=None):
             None,
         )
         if length_hours is not None:
-            duration_minutes = int(float(length_hours) * 60)
+            try:
+                duration_minutes = int(float(length_hours) * 60)
+            except (ValueError, TypeError, OverflowError):
+                return None, 'length_hours must be valid.'
     if duration_minutes is None and meeting:
         duration_minutes = (
             _time_to_minutes(meeting.end_time)
@@ -1149,6 +1315,8 @@ def _parse_meeting_payload(request, curriculum_subject, meeting=None):
         return None, 'duration_minutes must be positive.'
     start_time = datetime.strptime(str(start_value), '%H:%M').time()
     end_minutes = start_minutes + duration_minutes
+    if end_minutes >= 1440:
+        return None, 'Meeting must end within the same day.'
     end_time = datetime.strptime(_minutes_to_time(end_minutes), '%H:%M:%S').time()
     try:
         room = Room.objects.select_for_update().get(pk=room_id, is_active=True)
@@ -1281,6 +1449,8 @@ def shared_teaching_session_list_create(request):
         return Response({'detail': 'duration_minutes and start_time must be valid.'}, status=400)
     if duration_minutes <= 0:
         return Response({'detail': 'duration_minutes must be positive.'}, status=400)
+    if end_minutes >= 1440:
+        return Response({'detail': 'Meeting must end within the same day.'}, status=400)
     end_time = datetime.strptime(_minutes_to_time(end_minutes), '%H:%M:%S').time()
     start_time = datetime.strptime(str(start_value), '%H:%M').time()
     with transaction.atomic():

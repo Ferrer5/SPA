@@ -54,41 +54,22 @@ Missing or noteworthy:
 - `mysql` is not available on `PATH`, although MySQL 8.4.13 is installed at `C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe`.
 - `mysql-connector-python` is not installed.
 
-## P0-01 Outstanding Questions
+## P0 reconciliation at P7 review
 
-The following questions remain outstanding for the professor:
+| Task | Confirmed evidence | Still open |
+| --- | --- | --- |
+| P0-01 | DEC-05 Day 07:00-19:00 and Night 16:00-21:00, DEC-08 Legal portrait, DEC-10 independent PE and PATHFit records, DEC-13 browser print. | Weekend hours, exact deadline before second semester, any official expansion of SPA and final DEC-09 confirmation. |
+| P0-02 | The reconciled SRS, ERD and test matrix preserve UC-01 to UC-10 and TC-01 to TC-57. The protected original is the 17 December draft. | Apply the final answers to the analysis and obtain version 1 approval. The source has not been overwritten. |
+| P0-03 | The protected BIT-CompTech-1A reference, corrected print files, CTU and Bagong Pilipinas marks, footer and Subjectcodes workbook were located. The authorized sheet contains 98 data rows. | Confirm current authorized individuals and positions for Prepared by, Certified True & Correct and Approved. Sample names and signatures are not authority. |
 
-1. What are the approved weekend-specific class hours?
-3. What paper size must the official PDF use?
-4. What is the exact project completion date before the start of the second semester?
-5. What does SPA stand for, if anything?
-6. May the provisional DEC-09 answers become final: 12:00 to 13:00 lunch break, five consecutive teaching hours allowed, no midyear term, and flexible room capacity within safe occupancy limits? No maximum individual class duration has been confirmed.
+### Questions for institutional confirmation
 
-## P0 Blocking and Non-Blocking Requirements
+1. What hours apply on Saturdays and Sundays for each class type?
+2. Confirm or correct the proposed noon to 13:00 lunch break, allowance for five consecutive teaching hours, no midyear term and occupancy-based room limits. Is there a maximum duration for one meeting?
+3. What is the exact deadline before the second semester? Does SPA have an official expansion?
+4. Which names and titles are currently authorized for each role, or who maintains that information privately?
 
-Blocking P0-03/P0 gate requirements:
-- Latest approved official Program by Section PDF.
-- Signatory names and positions.
-- Weekend-specific approved hours.
-- Final DEC-09 written confirmation.
-- Official PDF paper size.
-- Exact project completion date.
-
-Non-blocking requirements:
-- PDF engine selection is deferred to P5-03.
-- Weekend-specific hours are deferred to P4 scheduling implementation.
-- Final DEC-09 policy confirmation is deferred until P4/P5 policy implementation as applicable.
-- Official PDF paper size and latest official template/signatory details are deferred to P5 and P7.
-- The meaning of SPA does not affect implementation.
-- School authorization for public LAN deployment is a release and infrastructure requirement, not an application-code blocker.
-
-## P0 Gate Status
-
-P0-01 remains open only for final policy answers deferred under owner authorization.
-P0-02 is reconciled for the approved and provisional decisions while preserving UC-01 to UC-10 and TC-01 to TC-57.
-P0-03 is partially satisfied: the available university logos and footer image are collected and verified. The latest official PDF and signatory names/positions remain unverified and deferred.
-
-No unresolved policy or reference item is recorded as satisfied merely by deferral.
+No complete P0 task was closed solely on partial evidence. Paper size and the browser print engine require no further decision.
 
 ## P1 Preparation Readiness
 
@@ -188,3 +169,39 @@ P2 verified test count: 7 P2 tests; 16 P1+P2 tests total.
 - P5-04: Passed synthetic visual verification for one Day and one Night one-page sample. Final institutional printed sign-off remains reserved for P7.
 - PDF-01/PDF-02 targeted acceptance: 2 PDF tests passed.
 - P3 frontend test/lint/build: passed.
+
+## P5-S checkpoint, 19 December 2026
+
+The owner approved creation and retention of spa_test on spa-mysql84 and application of core 0005 to spa_dev after focused tests passed. The pending migration was reconciled with MySQL's case-insensitive default by using utf8mb4_bin for status. All nine tests passed before migration. Both existing curricula retained blank signatory snapshots. Legacy Signatory, Meeting and CurriculumSubject rows were compared before and after and were identical.
+
+Use separate Maker, Checker and Approver history and editable defaults. Serialize creation on the single director row. Keep schedule display values independent of future selections and legacy settings. The corrected design and existing project logos remain in use. On 19 December 2026 the owner approved both revised samples, P5-S08 and the full P5 phase. No additional P5 tests are required.
+
+Published curricula 5 and 6 exceed copied LEC allowances. Direct ORM inserts bypass API validation, but the available records do not establish the insertion path. No historical correction was authorized or made.
+
+## P6 implementation authorization and review, 19 December 2026
+
+The owner approved P6-01 through P6-03, development benchmarks of 2 seconds each for public home, director dashboard and curriculum load, 1 second for a meeting write and 5 seconds for PDF preparation, and creation of spa_restore_test on spa-mysql84. Each full regression suite ran once. Only the affected browser test was repeated after fixing its Enter event.
+
+The recovery destination is fixed. The original development data, existing grants and historical overages were preserved. The temporary fixture comparison covers histories that are absent from spa_dev. The populated recovery database remains isolated. See [operations](../P6_Operations.md) and [measurements](../testing/Test_Matrix.md).
+
+Security changes require a configured Django secret, default debug off, make HTTPS settings configurable, restrict import error details and validate malformed filters and meeting durations. The current workstation remains in local development mode. The owner has not authorized school installation. HSTS remains deferred until HTTPS readiness is established. Report sign-in latency separately from authenticated dashboard loading.
+
+P6 closure alone did not authorize P7 or deployment.
+
+### Python dependency review
+
+The initial PyPI version checks reported 11 Django entries for 6.1.2 and two aliases for one python-dotenv issue in 1.2.1. This is a package-level finding. The review did not attempt exploitation or establish that each advisory affects SPA. Relevant review areas include multipart uploads, cache behavior and the Django admin. See the [Django 6.1.3](https://docs.djangoproject.com/en/6.1/releases/6.1.3/) and [6.1.4 changes](https://docs.djangoproject.com/en/6.1/releases/6.1.4/) and the [python-dotenv advisory](https://github.com/theskumar/python-dotenv/security/advisories/GHSA-mf9w-mj56-hr94).
+
+The owner authorized local updates to Django 6.1.4 and python-dotenv 1.2.4. Only those two packages changed in backend/.venv and backend/requirements.txt. The repeat advisories scan was clear and the dependency finding is closed. HSTS remains deferred until administrator confirmation of HTTPS.
+
+### P6 owner acceptance, 19 December 2026
+
+The owner approved and closed P6-01, P6-02 and P6-03 using existing results. No additional P6 testing was required. The owner accepted the deferral of HSTS (Django security.W004) until the school administrator confirms HTTPS readiness. No HSTS setting was changed. This closes P6 only. P7 planning is authorized, with implementation and release decisions remaining separate.
+
+## P7 local acceptance candidate, 19 December 2026
+
+The owner authorized P7-01, P7-02, a single rehearsal on existing spa_test, explicit semester selection, a separate teacher print design, local ZIP packaging and P0 reconciliation. No approval for deployment, external distribution, Git commit or push was given.
+
+The public selector starts with the most recent published year and term. The Campus Director must select a term explicitly. The teacher proposal uses a chronological Legal portrait table with the existing campus header, images and footer. It has no copied signature or new approval chain. No section design file was changed.
+
+See [evidence](../release/Acceptance.md). Local automation does not constitute a director signature, institutional print approval or LAN validation. Keep P7 open pending those applicable human decisions. HSTS remains deferred. Historical LEC overages remain unchanged.

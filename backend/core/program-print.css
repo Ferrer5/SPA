@@ -1,0 +1,14 @@
+
+/* The local PNG has transparent margins. Match the visible mark on the Legal page. */
+.bagong-logo {
+  left: 384.75pt;
+  top: 18.75pt;
+  width: 101.25pt;
+  height: 96pt;
+  object-fit: fill;
+}
+
+.schedule { border-width: 1.5pt; }
+.schedule-column:not(:first-child) { border-left-width: 1.5pt; }
+.column-title { border-bottom-width: 1.5pt; }
+.column-body > :not(:first-child) { border-top-width: 1.5pt; }

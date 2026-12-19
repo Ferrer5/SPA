@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react'
 import './App.css'
+import PublishedSchedules from './PublishedSchedules'
+
+function remainingHours(hours) {
+  const minutes = Math.round(hours * 60)
+  if (minutes % 60 === 0) return String(hours)
+  return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'
+}
 
 function App() {
   const [view, setView] = useState('public')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [curricula, setCurricula] = useState([])
+  const [semesterId, setSemesterId] = useState('')
   const [managementTeachers, setManagementTeachers] = useState([])
   const [schoolYears, setSchoolYears] = useState([])
   const [semesters, setSemesters] = useState([])
   const [schoolYearName, setSchoolYearName] = useState('')
   const [statusMessage, setStatusMessage] = useState('')
-  const [teachers, setTeachers] = useState([])
   const [rooms, setRooms] = useState([])
   const [subjects, setSubjects] = useState([])
   const [classTypes, setClassTypes] = useState([])
+  const [signatoryDefaults, setSignatoryDefaults] = useState({})
   const [signatories, setSignatories] = useState([])
   const [settings, setSettings] = useState({ header_text: '', logo_files: [], footer_logo_files: [], print_options: {} })
   const [teacherForm, setTeacherForm] = useState({ first_name: '', middle_initial: '', last_name: '' })
@@ -44,10 +51,6 @@ function App() {
     adviser: '',
   })
   const [selectedSubjectId, setSelectedSubjectId] = useState(null)
-  const [publicSearch, setPublicSearch] = useState('')
-  const [publicSemesterId, setPublicSemesterId] = useState('')
-  const [selectedPublicCurriculum, setSelectedPublicCurriculum] = useState(null)
-  const [selectedPublicTeacher, setSelectedPublicTeacher] = useState(null)
   const [curriculumMeetings, setCurriculumMeetings] = useState([])
   const [meetingForm, setMeetingForm] = useState({
     instructor: '',
@@ -57,28 +60,6 @@ function App() {
     start_time: '07:00',
     duration_minutes: 60,
   })
-
-  const loadPublicData = async () => {
-    setStatusMessage('')
-    try {
-      const query = new URLSearchParams()
-      if (publicSemesterId) query.set('semester', publicSemesterId)
-      if (publicSearch.trim()) query.set('search', publicSearch.trim())
-      const queryString = query.toString()
-      const publicPath = `/api/public/curricula/${queryString ? `?${queryString}` : ''}`
-      const [curriculumResponse, teacherResponse] = await Promise.all([
-        fetch(publicPath, { credentials: 'include' }),
-        fetch('/api/public/teachers/', { credentials: 'include' }),
-      ])
-      if (!curriculumResponse.ok || !teacherResponse.ok) {
-        throw new Error('Public schedule data could not be loaded.')
-      }
-      setCurricula(await curriculumResponse.json())
-      setTeachers(await teacherResponse.json())
-    } catch (error) {
-      setStatusMessage(error.message)
-    }
-  }
 
   const loadManagementData = async () => {
     const [yearResponse, semesterResponse] = await Promise.all([
@@ -93,6 +74,11 @@ function App() {
     setSchoolYears(yearData)
     setSemesters(semesterData)
     return semesterData
+  }
+
+  const loadSignatoryDefaults = async () => {
+    const response = await fetch('/api/management/signatory-defaults/', { credentials: 'include' })
+    if (response.ok) setSignatoryDefaults(await response.json())
   }
 
   const loadP2Data = async () => {
@@ -111,35 +97,28 @@ function App() {
     if (settingsResponse.ok) setSettings(await settingsResponse.json())
   }
 
-  const loadCurriculums = async (semesterId) => {
-    if (!semesterId) return
-    const response = await fetch(`/api/management/semesters/${semesterId}/curricula/`, { credentials: 'include' })
-    if (response.ok) setCurriculums(await response.json())
-  }
+  useEffect(() => {
+    if (!semesterId || view !== 'curriculums') return
+    let active = true
+    fetch(`/api/management/semesters/${semesterId}/curricula/`, { credentials: 'include' })
+      .then(response => {
+        if (!response.ok) throw new Error('Could not load this semester.')
+        return response.json()
+      })
+      .then(rows => { if (active) setCurriculums(rows) })
+      .catch(error => { if (active) setStatusMessage(error.message) })
+    return () => { active = false }
+  }, [semesterId, view])
 
   const loadCurriculumDetail = async (curriculumId) => {
     const response = await fetch(`/api/management/curricula/${curriculumId}/`, { credentials: 'include' })
-    if (response.ok) setSelectedCurriculum(await response.json())
-  }
-
-  useEffect(() => {
-    const loadInitialPublicData = async () => {
-      try {
-        const [curriculumResponse, teacherResponse] = await Promise.all([
-          fetch('/api/public/curricula/', { credentials: 'include' }),
-          fetch('/api/public/teachers/', { credentials: 'include' }),
-        ])
-        if (!curriculumResponse.ok || !teacherResponse.ok) {
-          throw new Error('Public schedule data could not be loaded.')
-        }
-        setCurricula(await curriculumResponse.json())
-        setTeachers(await teacherResponse.json())
-      } catch (error) {
-        setStatusMessage(error.message)
-      }
+    if (!response.ok) {
+      setStatusMessage('Curriculum unavailable. Refresh the semester list.')
+      return false
     }
-    void loadInitialPublicData()
-  }, [])
+    setSelectedCurriculum(await response.json())
+    return true
+  }
 
   const getCsrfToken = () => {
     const csrfCookie = document.cookie
@@ -164,9 +143,8 @@ function App() {
       })
       const body = await response.json()
       if (!response.ok) throw new Error(body.detail || 'Login failed.')
-      const semesterData = await loadManagementData()
-      await loadP2Data()
-      if (semesterData?.[0]) await loadCurriculums(semesterData[0].id)
+      await loadManagementData()
+      await Promise.all([loadP2Data(), loadSignatoryDefaults()])
       setPassword('')
       setView('director')
     } catch (error) {
@@ -176,12 +154,23 @@ function App() {
 
   const submitLogout = async () => {
     await fetch('/api/csrf/', { credentials: 'include' })
-    await fetch('/api/management/auth/logout/', {
+    const response = await fetch('/api/management/auth/logout/', {
       method: 'POST',
       credentials: 'include',
       headers: { 'X-CSRFToken': getCsrfToken() },
     })
+    if (!response.ok) {
+      setStatusMessage('Log out failed. Please retry.')
+      return
+    }
+    setSelectedCurriculum(null)
+    setSelectedSubjectId(null)
+    setCurriculumMeetings([])
+    setSemesterId('')
+    setCurriculums([])
     setView('public')
+    setSignatoryDefaults({})
+    setCurriculumForm({ name: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
     setUsername('')
     setPassword('')
     setStatusMessage('')
@@ -212,7 +201,6 @@ function App() {
 
   const createCurriculum = async (event) => {
     event.preventDefault()
-    const semesterId = semesters[0]?.id
     if (!semesterId) return
     await fetch('/api/csrf/', { credentials: 'include' })
     const response = await fetch(`/api/management/semesters/${semesterId}/curricula/`, {
@@ -220,6 +208,7 @@ function App() {
       credentials: 'include',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
       body: JSON.stringify({
+        ...signatoryDefaults,
         ...curriculumForm,
         student_count: Number(curriculumForm.student_count),
       }),
@@ -228,7 +217,9 @@ function App() {
     if (!response.ok) setStatusMessage(body.detail || body.name?.[0] || 'Curriculum could not be created.')
     else {
       setCurriculumForm({ name: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
-      await loadCurriculums(semesterId)
+      await loadSignatoryDefaults()
+      setSelectedSubjectId(null)
+      setCurriculumMeetings([])
       setSelectedCurriculum(body)
       setView('curriculum')
     }
@@ -305,18 +296,7 @@ function App() {
     else {
       setStatusMessage('Curriculum published.')
       await loadCurriculumDetail(selectedCurriculum.id)
-      await loadPublicData()
     }
-  }
-
-  const openPublicCurriculum = async (curriculumId) => {
-    const response = await fetch(`/api/public/curricula/${curriculumId}/`, { credentials: 'include' })
-    if (response.ok) setSelectedPublicCurriculum(await response.json())
-  }
-
-  const openPublicTeacher = async (teacherId) => {
-    const response = await fetch(`/api/public/teachers/${teacherId}/schedule/`, { credentials: 'include' })
-    if (response.ok) setSelectedPublicTeacher(await response.json())
   }
 
   const submitTeacher = async (event) => {
@@ -527,7 +507,7 @@ function App() {
   return (
     <main className="app-shell">
       <header className="app-header">
-        {view === 'director' ? (
+        {view !== 'public' && view !== 'login' ? (
           <button type="button" className="login-action" onClick={submitLogout}>Log out</button>
         ) : (
           <button type="button" className="login-action" onClick={() => setView('login')}>Log in</button>
@@ -535,58 +515,7 @@ function App() {
         <div className="school-header"><strong>SPA Scheduling System</strong></div>
       </header>
 
-      {view === 'public' && (
-        <section className="public-shell">
-          <h1>Published Schedules</h1>
-          <div className="public-search">
-            <input
-              placeholder="Search curriculum"
-              value={publicSearch}
-              onChange={(event) => setPublicSearch(event.target.value)}
-            />
-            <select value={publicSemesterId} onChange={(event) => setPublicSemesterId(event.target.value)}>
-              <option value="">All terms</option>
-              {semesters.map((semester) => <option key={semester.id} value={semester.id}>{semester.term} Semester</option>)}
-            </select>
-            <button type="button" onClick={loadPublicData}>Search</button>
-          </div>
-          <div className="schedule-folders">
-            <button type="button" onClick={loadPublicData}>Curriculum Schedules</button>
-            <button type="button" onClick={loadPublicData}>Teacher Schedules</button>
-          </div>
-          {statusMessage && <p className="status-message">{statusMessage}</p>}
-          <div className="public-results">
-            {curricula.map((item) => (
-              <article key={item.id} className="public-card">
-                <button type="button" onClick={() => openPublicCurriculum(item.id)}>{item.name}</button>
-                <a href={`/api/public/curricula/${item.id}/print/`} target="_blank" rel="noreferrer">Print / Save PDF</a>
-              </article>
-            ))}
-            {teachers.map((item) => (
-              <article key={item.id} className="public-card">
-                <button type="button" onClick={() => openPublicTeacher(item.id)}>{item.first_name} {item.middle_initial} {item.last_name}</button>
-              </article>
-            ))}
-          </div>
-          {selectedPublicCurriculum && (
-            <div className="public-detail">
-              <h2>{selectedPublicCurriculum.name}</h2>
-              <p>{selectedPublicCurriculum.student_count} students | {selectedPublicCurriculum.class_type_name} | {selectedPublicCurriculum.school_year} Term {selectedPublicCurriculum.term}</p>
-              {(selectedPublicCurriculum.meetings || []).map((meeting) => (
-                <p key={meeting.id}>{meeting.day} {meeting.start_time}-{meeting.end_time} | {meeting.component}</p>
-              ))}
-            </div>
-          )}
-          {selectedPublicTeacher && (
-            <div className="public-detail">
-              <h2>{selectedPublicTeacher.teacher.first_name} {selectedPublicTeacher.teacher.middle_initial} {selectedPublicTeacher.teacher.last_name}</h2>
-              {(selectedPublicTeacher.meetings || []).map((meeting) => (
-                <p key={meeting.id}>{meeting.day} {meeting.start_time}-{meeting.end_time} | {meeting.component}</p>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+      {view === 'public' && <PublishedSchedules />}
 
       {view === 'login' && (
         <section className="login-shell">
@@ -698,25 +627,61 @@ function App() {
           <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => setView('director')}>Director</button> / Curriculums</nav>
           <h1>Curriculums</h1>
           <form className="p2-form" onSubmit={createCurriculum}>
+            <label className="term-picker">School year and semester
+              <select required value={semesterId} onChange={(event) => {
+                setCurriculums([])
+                setSemesterId(event.target.value)
+                setStatusMessage('')
+                setSelectedSubjectId(null)
+                setCurriculumMeetings([])
+              }}>
+                <option value="">Select a semester</option>
+                {semesters.map(term => (
+                  <option key={term.id} value={term.id}>
+                    {schoolYears.find(year => year.id === term.school_year)?.name} - {term.term === '1' ? '1st' : '2nd'} Semester
+                  </option>
+                ))}
+              </select>
+            </label>
             <input placeholder="Curriculum name" value={curriculumForm.name} onChange={(event) => setCurriculumForm({...curriculumForm, name: event.target.value})} />
             <input placeholder="Major" value={curriculumForm.major} onChange={(event) => setCurriculumForm({...curriculumForm, major: event.target.value})} />
             <input type="number" min="0" placeholder="Students" value={curriculumForm.student_count} onChange={(event) => setCurriculumForm({...curriculumForm, student_count: event.target.value})} />
             <input placeholder="Assignment" value={curriculumForm.assignment} onChange={(event) => setCurriculumForm({...curriculumForm, assignment: event.target.value})} />
-            <select value={curriculumForm.class_type} onChange={(event) => setCurriculumForm({...curriculumForm, class_type: event.target.value})}>
+            <select aria-label="class type" value={curriculumForm.class_type} onChange={(event) => setCurriculumForm({...curriculumForm, class_type: event.target.value})}>
               <option value="">Class type</option>
               {classTypes.map((classType) => <option key={classType.id} value={classType.id}>{classType.name}</option>)}
             </select>
-            <select value={curriculumForm.adviser} onChange={(event) => setCurriculumForm({...curriculumForm, adviser: event.target.value})}>
+            <select aria-label="adviser" value={curriculumForm.adviser} onChange={(event) => setCurriculumForm({...curriculumForm, adviser: event.target.value})}>
               <option value="">Adviser</option>
               {managementTeachers.filter((teacher) => teacher.is_active).map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.first_name} {teacher.last_name}</option>)}
             </select>
-            <button type="submit">New Curriculum</button>
+            {[
+              ['maker', 'Prepared by'],
+              ['checker', 'Certified True & Correct'],
+              ['approver', 'Approved'],
+            ].map(([role, label]) => (
+              <fieldset className="schedule-signatory" key={role}>
+                <legend>{label}</legend>
+                {['full_name', 'position'].map((field) => {
+                  const key = role + '_' + field
+                  return (
+                    <label key={key}>
+                      {field === 'full_name' ? 'Full name' : 'Position'}
+                      <input maxLength={200} name={key}
+                        value={curriculumForm[key] ?? signatoryDefaults[key] ?? ''}
+                        onChange={(event) => setCurriculumForm({ ...curriculumForm, [key]: event.target.value })} />
+                    </label>
+                  )
+                })}
+              </fieldset>
+            ))}
+            <button type="submit" disabled={!semesterId}>New Curriculum</button>
           </form>
           {statusMessage && <p className="status-message">{statusMessage}</p>}
           <div className="folder-list">
             {curriculums.map((curriculum) => (
               <article key={curriculum.id}>
-                <button type="button" onClick={() => { loadCurriculumDetail(curriculum.id); setView('curriculum') }}>{curriculum.name}</button>
+                <button type="button" onClick={async () => { setSelectedSubjectId(null); setCurriculumMeetings([]); if (await loadCurriculumDetail(curriculum.id)) setView('curriculum') }}>{curriculum.name}</button>
                 <span>{curriculum.status}</span>
               </article>
             ))}
@@ -732,7 +697,7 @@ function App() {
           <p><strong>{selectedCurriculum.total_units}</strong> units | <strong>{selectedCurriculum.hours_per_week}</strong> hours/week | <strong>{selectedCurriculum.preparations}</strong> preparations</p>
           <div className="curriculum-actions">
             <button type="button" onClick={publishCurriculum}>Publish</button>
-            <a href={`/api/management/curricula/${selectedCurriculum.id}/print/`} target="_blank" rel="noreferrer">Print / Save PDF</a>
+            <a href={`/api/management/curricula/${selectedCurriculum.id}/print/?semester=${selectedCurriculum.semester}`} target="_blank" rel="noreferrer">Print / Save PDF</a>
           </div>
           <input placeholder="Search subjects" value={subjectSearch} onChange={(event) => setSubjectSearch(event.target.value)} />
           <div className="master-list">
@@ -747,7 +712,7 @@ function App() {
           <div className="master-list">
             {(selectedCurriculum.curriculum_subjects || []).map((item) => (
               <article key={item.id}>
-                <span>{item.subject_code} - {item.subject_title}: LEC {item.lec_remaining}/{item.copied_lec_hours} remaining, LAB {item.lab_remaining}/{item.copied_lab_hours} remaining</span>
+                <span>{item.subject_code} - {item.subject_title}: LEC {remainingHours(item.lec_remaining)}/{item.copied_lec_hours} remaining, LAB {remainingHours(item.lab_remaining)}/{item.copied_lab_hours} remaining</span>
                 <button type="button" onClick={() => removeCurriculumSubject(item.id)}>Remove</button>
                 <button type="button" onClick={() => loadMeetings(item.id)}>Select the Teacher and Schedule</button>
               </article>
@@ -757,23 +722,23 @@ function App() {
             <div className="scheduling-panel">
               <h2>Monday-Sunday Scheduling</h2>
               <form className="p2-form" onSubmit={saveMeeting}>
-                <select value={meetingForm.instructor} onChange={(event) => setMeetingForm({...meetingForm, instructor: event.target.value})}>
+                <select aria-label="instructor" value={meetingForm.instructor} onChange={(event) => setMeetingForm({...meetingForm, instructor: event.target.value})}>
                   <option value="">Instructor</option>
                   {managementTeachers.filter((teacher) => teacher.is_active).map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.first_name} {teacher.last_name}</option>)}
                 </select>
-                <select value={meetingForm.room} onChange={(event) => setMeetingForm({...meetingForm, room: event.target.value})}>
+                <select aria-label="room" value={meetingForm.room} onChange={(event) => setMeetingForm({...meetingForm, room: event.target.value})}>
                   <option value="">Room</option>
                   {rooms.filter((room) => room.is_active).map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
                 </select>
-                <select value={meetingForm.component} onChange={(event) => setMeetingForm({...meetingForm, component: event.target.value})}>
+                <select aria-label="component" value={meetingForm.component} onChange={(event) => setMeetingForm({...meetingForm, component: event.target.value})}>
                   <option value="LEC">LEC</option>
                   <option value="LAB">LAB</option>
                 </select>
-                <select value={meetingForm.day} onChange={(event) => setMeetingForm({...meetingForm, day: event.target.value})}>
+                <select aria-label="day" value={meetingForm.day} onChange={(event) => setMeetingForm({...meetingForm, day: event.target.value})}>
                   {['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((day) => <option key={day} value={day}>{day}</option>)}
                 </select>
-                <input type="time" value={meetingForm.start_time} onChange={(event) => setMeetingForm({...meetingForm, start_time: event.target.value})} />
-                <input type="number" min="1" value={meetingForm.duration_minutes} onChange={(event) => setMeetingForm({...meetingForm, duration_minutes: Number(event.target.value)})} />
+                <input type="time" aria-label="Start time" value={meetingForm.start_time} onChange={(event) => setMeetingForm({...meetingForm, start_time: event.target.value})} />
+                <input type="number" aria-label="Duration in minutes" min="1" value={meetingForm.duration_minutes} onChange={(event) => setMeetingForm({...meetingForm, duration_minutes: Number(event.target.value)})} />
                 <button type="submit">Save Meeting</button>
               </form>
               {statusMessage && <p className="status-message">{statusMessage}</p>}
@@ -879,6 +844,8 @@ function App() {
           <div className="master-list">
             {classTypes.map((classType) => <article key={classType.id}><span>{classType.name}: {classType.starts_at}-{classType.ends_at}</span></article>)}
           </div>
+          <h3>Legacy signatories</h3>
+          <p>Set names and positions on the new curriculum form. These legacy records do not change schedule PDFs.</p>
           <form className="p2-form" onSubmit={submitSignatory}>
             <input placeholder="Role" value={signatoryForm.role} onChange={(event) => setSignatoryForm({...signatoryForm, role: event.target.value})} />
             <input placeholder="Full name (pending approval)" value={signatoryForm.full_name} onChange={(event) => setSignatoryForm({...signatoryForm, full_name: event.target.value})} />

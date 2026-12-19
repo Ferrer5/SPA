@@ -6,7 +6,7 @@
 **School:** Cebu Technological University, Argao Campus, Ginatilan Extension
 **Main reference:** SPA: System Analysis and Design (sections 1 to 8, UC-01 to UC-10, TC-01 to TC-57).
 **Stack (chosen by the owner):** Django with Django REST Framework, MySQL, React.
-**Deadline:** not known yet. Ask the professor (see DEC-14).
+**Deadline** is before the second semester. The exact date remains open (DEC-14).
 
 ## 0. Changes from version 0.1
 
@@ -69,15 +69,15 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 | DEC-05 | Day and night hours | Approved: Day 07:00 to 19:00, Night 16:00 to 21:00. Weekend-specific hours remain open. |
 | DEC-06 | Contact hours and teachers | Approved: 1 LEC unit = 1 hour per week, 1 LAB unit = 3 hours per week. LEC and LAB may have different instructors. |
 | DEC-07 | Public visibility | Approved for authorized LAN use: visitors may view Published curriculum and teacher schedules without accounts. Drafts and management pages remain protected; LAN deployment requires school authorization. |
-| DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Confirm paper size. No copied signatures. |
+| DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Use Legal portrait (8.5 x 14 inches). No copied signatures. |
 | DEC-09 | School policies | Provisional: lunch 12:00 to 13:00, no midyear term and room capacity within safe occupancy limits. Five consecutive teaching hours are allowed; no maximum individual class duration has been confirmed. Final written confirmation is pending. |
 | DEC-10 | Import | PE and PATHFit subjects are distinct with independent codes, titles, units and scheduling records. Only the `Subjectcodes` sheet is imported. Preserve all 98 original workbook records and do not invent missing PATHFit records. |
 | DEC-11 | Published edits | Edit in place. A save that causes a conflict is refused. If an edit leaves required hours missing, the curriculum returns to Draft and leaves the public view. Changes to a complete schedule show on the homepage at once (TC-31). |
 | DEC-12 | Stack | Owner chose Django, Django REST Framework, MySQL and React. React with TypeScript is optional; use what the team knows. Pin versions in P1-01 after checking the environment. |
-| DEC-13 | PDF engine | Open. Selection is deferred to P5-03 and tested on the real server operating system. |
+| DEC-13 | PDF engine | Confirmed browser HTML/CSS print and Save PDF. School host verification remains separate. |
 | DEC-14 | Deadline | Project completion is required before the start of the second semester. The exact date remains open. |
 
-**Phase 0 gate:** answers to unresolved DEC-05 weekend hours, DEC-08 paper size, DEC-09 final confirmation, DEC-10 canonical code, DEC-13 engine selection, DEC-14 exact date and P0-03 references block affected implementation. Approved work may proceed independently.
+**Phase 0 gate** tracks weekend hours, final DEC-09 policy decisions, the exact deadline, SPA terminology, original analysis finalization and current authorized signatory details. DEC-08 paper and design, DEC-10 import and DEC-13 engine are resolved.
 
 ## 3. Recommended design
 
@@ -138,16 +138,16 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 ## 5. Roadmap and gates
 
-Status at creation: all 26 tasks are Pending (0 of 26 complete). P1, P2, P3 and P4 are fully verified (14 of 26, 53.85%). P4 awaits owner acceptance; P5 is not started.
+As of 19 December 2026, the owner has approved 21 of the original 26 tasks and all eight P5-S tasks. Overall progress is 29 of 34 (85.29%). Three P0 tasks remain partially resolved. Two P7 tasks await human acceptance.
 
-P0 status after owner-authorized deferrals: P0-01 and P0-02 have reconciled documentation; P0-03 is partially complete with verified university logos and footer image. P0 is not fully complete while the latest official PDF and signatory names/positions remain unverified. P1 has 4 verified Passed tasks.
+The P7 reconciliation confirmed the protected Program by Section reference, print design, three production images and 98-row Subjectcodes sheet. Remaining P0 items are recorded in the [decision log](requirements/Decision_Log.md). No institutional answer has been inferred from a sample.
 
 DB corrective status: the original SPA data directory is preserved and backed up. The separate official `mysql:8.4` Docker instance completed three verified graceful shutdown/start cycles with persisted data and no MY-013039 recurrence. Existing MySQL services, accounts and unrelated databases remain unchanged.
 
 ### P0: Confirm and collect (3 tasks, small)
-- [ ] P0-01 Ask the professor the remaining open questions and record the answers in the decision log: weekend-specific hours; official PDF paper size; exact completion date; SPA meaning; and final DEC-09 confirmation.
+- [ ] P0-01 Confirm weekend hours, exact deadline, meaning of SPA if any, and provisional DEC-09 policies. Legal portrait paper is confirmed.
 - [ ] P0-02 Update the analysis document to version 1 with the answers and this roadmap's changes. Keep UC and TC numbers.
-- [ ] P0-03 Collect reference files in a protected place: the latest official PDF, logos, signatory names and positions, and the `Subjectcodes` workbook. University logos and the footer image have been copied and SHA-256 verified. The latest official PDF and signatory names/positions remain unverified and are deferred under owner authorization.
+- [ ] P0-03 Reference PDF, branding and workbook collected. Confirm current official signatory names and positions through an authorized channel. Role defaults and synthetic values do not identify authorized individuals.
 
 **Gate:** answers recorded, blockers listed, reference files collected. Do not wait for non-blocking answers.
 
@@ -189,18 +189,29 @@ DB corrective status: the original SPA data directory is preserved and backed up
 
 **Gate:** TC-28 to TC-33, TC-35, TC-42, TC-43; SCH-05; PDF-01, PDF-02; draft links are blocked; the director accepts printed Day and Night samples.
 
-**P5 checkpoint:** P5-01 and P5-02 implementation and targeted tests pass. P5-03 uses the approved BIT-CompTech-1A reference with dynamic database details, CTU and Bagong Pilipinas marks extracted from the reference, configurable signatories, merged LEC/LAB meeting cells, Legal portrait sizing and a print/save-PDF view. P5-04 generated and visually checked one synthetic Day and one synthetic Night sample PDF. Final institutional print sign-off remains reserved for P7.
+**P5 approval** was recorded on 19 December 2026. The owner accepted the completed publishing and PDF phase, including P5-S08 and the revised Day and Night samples. No further P5 tests were requested. Institutional print sign-off remains in P7.
+
+### P5-S Signatory management and PDF review
+
+- [x] P5-S01 Reconcile the legacy Signatory table, creation API, editable form and corrected print design.
+- [x] P5-S02 Verify core 0005 on spa_test and apply it to spa_dev with owner approval. Both databases remain on spa-mysql84.
+- [x] P5-S03 Reuse normalized role records and enforce a single latest row per table in the creation transaction.
+- [x] P5-S04 Provide protected defaults and six editable creation fields.
+- [x] P5-S05 Preserve protected references and copied names and positions. Both older schedules remain unassigned.
+- [x] P5-S06 Print snapshots in the corrected vertical arrangement on management and published views.
+- [x] P5-S07 Verify independent LEC/LAB minute limits on create and edit. Historical exceptions remain unchanged.
+- [x] P5-S08 The owner approved the revised [Day](testing/pdf-samples/day-p5s.pdf) and [Night](testing/pdf-samples/night-p5s.pdf) samples on 19 December 2026. Nine targeted MySQL tests passed. Both outputs were visually inspected. Three print tests passed again with the adjusted logo, heavier grid and populated API-created snapshots.
 
 ### P6: Hardening and backup (3 tasks, medium)
-- [ ] P6-01 Full regression: backend, browser and end-to-end. Keyboard and contrast checks. Simple speed targets (page load and PDF time) set in P0 and measured on representative data.
-- [ ] P6-02 Backup and restore using a MySQL dump script, tested on a throwaway database.
-- [ ] P6-03 Security review: public endpoints, secrets, dependencies, error messages and access rules. Write the LAN installation and rollback steps.
+- [x] P6-01 Implemented and verified. 45 Django tests, two frontend tests and the Chrome workflow passed. All five approved development benchmarks passed when dashboard time starts at authentication completion. Sign-in through dashboard took 3.977 seconds.
+- [x] P6-02 OPS-01 verified. The separate spa_dev backup matched all 26 tables after restoration into spa_restore_test. Two synthetic curricula verified populated role histories and snapshots separately.
+- [x] P6-03 Security review and [LAN installation and rollback instructions](P6_Operations.md) prepared. Approved local dependency updates verified. Six focused tests passed and both dependency scans returned zero advisories. The HSTS deployment warning remains for administrator review. See [verification results](testing/Test_Matrix.md) and [decisions](requirements/Decision_Log.md) for findings.
 
-**Gate:** all required tests pass; no open critical defects; restore works (OPS-01).
+**P6 closed on 19 December 2026.** The owner approved P6-01 through P6-03 on the existing verification and OPS-01 evidence. No further P6 tests are required. HSTS (security.W004) remains deferred until the school administrator confirms HTTPS readiness. The owner separately authorized P7 local implementation and packaging. Deployment remains unauthorized.
 
 ### P7: Acceptance and release (2 tasks, small)
-- [ ] P7-01 Full run with the director: import, prepare a curriculum, plot, publish, view and print a curriculum and a teacher schedule. Get sign-off.
-- [ ] P7-02 Prepare the release package, settings templates, test results and the setup and operation guide. The school administrator must approve any change to the school network before installing.
+- [ ] P7-01 One local rehearsal passed with a synthetic director on spa_test. Review the [teacher PDF](testing/pdf-samples/teacher-p7.pdf) separately from the [section sample](testing/pdf-samples/section-p7.pdf). Campus Director and institutional print sign-off remain pending.
+- [ ] P7-02 Local review package prepared and verified at release/SPA-P7-review.zip. See [acceptance evidence](release/Acceptance.md), installation, operations, rollback and user guides. Owner acceptance remains pending. No deployment or distribution.
 
 **Gate:** rehearsal done, approved print sample, sign-off. Never deploy or push automatically.
 
@@ -222,7 +233,7 @@ Keep TC-01 to TC-57 with the same IDs. Change an expectation only with a written
 | OPS-01 | A backup restores into a throwaway database and reproduces the same schedule. |
 | OPS-02 | Devices on the school network can view published schedules. Edit and draft endpoints stay denied. Nothing is exposed to the internet. |
 
-Track each task as Pending, In Progress, Blocked or Passed. A task is Passed when the owner has checked its working result. The tests listed in each phase gate are run at the end of the phase, not after every task. Record changed files and known problems, and record test results at each gate. Progress = Passed tasks divided by 26, not time spent. Keep a decision log and a test matrix in `docs`.
+Track each task as Pending, In Progress, Blocked or Passed. A task is Passed when the owner has checked its working result. The tests listed in each phase gate are run at the end of the phase, not after every task. Record changed files and known problems, and record test results at each gate. Count checked tasks against the 34-task roadmap, including the eight P5-S tasks. The original baseline has 26 tasks. Keep a decision log and a test matrix in `docs`.
 
 ## 7. Folder setup and first VS Code session
 

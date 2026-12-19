@@ -79,3 +79,25 @@ This reconciliation preserves UC-01 to UC-10, TC-01 to TC-57, all phase IDs and 
 - Meetings cannot exceed remaining component hours.
 - Direct API calls use the same server-side validation as the scheduling UI.
 - Combined classes use authorized shared teaching sessions and linked participants; independent overlaps remain blocked.
+
+## P5-S Schedule signatories
+
+- The Campus Director can edit each full name and position before creating a curriculum. Prepared by uses the signed-in user's full name, falling back to the latest Maker. Certified True & Correct and Approved use the latest Checker and Approver.
+- Each role starts with its latest position when available. Initial Maker and Approver positions are OIC-Campus Director. Checker starts as Dean of Instruction. Names without history can be entered manually. A blank name leaves that role unassigned.
+- Creating a schedule atomically reuses or creates each named person by normalized name and position within the role, moves latest status, and stores protected references plus copied display values. Reading defaults, abandoning the form and failed saves leave history unchanged.
+- Only the copied values appear in management and public schedule prints. Previously unassigned roles remain blank. The vertical order from top to bottom is Approved, Certified True & Correct, Prepared by. Leave space for physical signatures. No simulated signatures or approval workflow.
+- A meeting uses the copied component allowance in minutes. Exclude the edited meeting when summing the target component. Unused LEC and LAB minutes cannot be exchanged.
+
+## P6 verification scope
+
+The approved development benchmarks are two seconds for the public homepage, authenticated dashboard and curriculum, one second for a meeting save and five seconds for browser print preparation. Report end-to-end login separately. These local measurements do not establish a school network service guarantee.
+
+OPS-01 requires a development-only backup with an isolated restore and comparison of schedules, meetings, all three role histories and schedule-specific signatory values. Unassigned historical schedules remain unassigned. Use spa_restore_test exclusively for rehearsal. School network changes require written administrator authorization.
+
+## P7 term isolation and teacher print
+
+UC-01 and UC-02 use an account-free semester list derived from Published curricula. The UI loads the newest published term initially, then scopes lists, details and print links to the visitor's selection. Switching folders or changing terms discards previous detail state. A teacher print requires a valid semester and at least one published meeting for that teacher. Publication is checked on each request.
+
+UC-08 requires an explicit semester on the director form. The selected semester in the URL controls the saved curriculum. All copied schedule data remains scoped to that curriculum. LEC and LAB remaining time uses minute differences for partial hours.
+
+The teacher print is a separate proposed layout. The approved Program by Section renderer, page geometry and assets remain unchanged. See [print details](../design/PDF_Output.md).

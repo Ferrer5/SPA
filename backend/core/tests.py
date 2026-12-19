@@ -6,7 +6,8 @@ from rest_framework.test import APIClient
 from io import BytesIO
 from openpyxl import Workbook, load_workbook
 from concurrent.futures import ThreadPoolExecutor
-from django.db import close_old_connections
+from django.db import close_old_connections, IntegrityError, transaction
+from unittest.mock import patch
 from threading import Barrier
 from django.test import TransactionTestCase
 
@@ -15,8 +16,7 @@ from .models import (
     Curriculum,
     CurriculumSubject,
     Meeting,
-    Room,
-    CurriculumSubject,
+    Maker, Checker, Approver,
     Room,
     SchoolSettings,
     SchoolYear,
@@ -38,6 +38,20 @@ class P1FoundationTests(TestCase):
             is_staff=True,
             is_superuser=True,
         )
+
+    def test_public_read_only_and_invalid_filter(self):
+        self.assertEqual(self.client.get('/api/public/curricula/?semester=invalid').status_code, 400)
+        self.assertEqual(self.client.post('/api/public/curricula/', {}).status_code, 405)
+        self.assertEqual(self.client.get('/api/management/signatory-defaults/').status_code, 403)
+
+    def test_import_errors_do_not_disclose_internal_details(self):
+        self.client.force_authenticate(self.director)
+        with patch('core.views._parse_subjectcodes', side_effect=RuntimeError('internal-path')):
+            for action in ('preview', 'analyze', 'confirm'):
+                response = self.client.post(f'/api/management/import/subjectcodes/{action}/', {
+                    'file': SimpleUploadedFile('invalid.csv', b'bad'),
+                })
+                self.assertNotContains(response, 'internal-path', status_code=400)
 
     def test_login_logout_and_management_status(self):
         response = self.client.post('/api/management/auth/login/', {
@@ -456,7 +470,7 @@ class P3CurriculumTests(TestCase):
         self.class_type = ClassType.objects.create(name='Day', starts_at='07:00', ends_at='19:00')
         self.adviser = Teacher.objects.create(first_name='Test', last_name='Adviser')
 
-    def create_curriculum(self, name='BIT-CT-1A', student_count=30):
+    def create_curriculum(self, name='BIT-CT-1A', student_count=30, **signers):
         return self.client.post(
             f'/api/management/semesters/{self.semester.id}/curricula/',
             {
@@ -465,9 +479,68 @@ class P3CurriculumTests(TestCase):
                 'name': name,
                 'major': '',
                 'student_count': student_count,
+                **signers,
                 'assignment': 'Test',
             },
         )
+
+    def test_signatory_defaults_and_history(self):
+        url = '/api/management/signatory-defaults/'
+        self.assertEqual(APIClient().get(url).status_code, 403)
+        initial = self.client.get(url).data
+        self.assertEqual(initial['maker_full_name'], '')
+        self.assertEqual(initial['checker_position'], 'Dean of Instruction')
+        self.assertEqual(initial['maker_position'], 'OIC-Campus Director')
+        self.assertEqual(initial['approver_position'], 'OIC-Campus Director')
+        self.assertFalse(Maker.objects.exists())
+        first = self.create_curriculum('A', maker_full_name='Test Maker', checker_full_name='Test Checker',
+                                       approver_full_name='Test Approver', maker_position='Test Role')
+        self.assertEqual(first.status_code, 201, first.data)
+        second = self.create_curriculum('B')
+        for role in ('maker', 'checker', 'approver'):
+            self.assertIsNotNone(first.data[role])
+            self.assertEqual(first.data[role], second.data[role])
+        self.director.first_name = 'Signed'
+        self.director.last_name = 'In User'
+        self.director.save()
+        self.assertEqual(self.client.get(url).data['maker_full_name'], 'Signed In User')
+        changed = self.create_curriculum('C', checker_position='New Role', approver_full_name='New Approver')
+        self.assertEqual(changed.data['maker_full_name'], 'Signed In User')
+        old = Curriculum.objects.get(pk=first.data['id'])
+        self.assertEqual(old.maker_full_name, 'Test Maker')
+        self.assertEqual(old.checker_position, 'Dean of Instruction')
+        self.assertEqual(old.approver_full_name, 'Test Approver')
+        for model in (Maker, Checker, Approver):
+            self.assertEqual(model.objects.filter(status__isnull=True).count(), 1)
+        reused = self.create_curriculum('D', maker_full_name=' TEST   maker ', maker_position='test role')
+        self.assertEqual(reused.data['maker'], old.maker_id)
+        self.assertEqual(Maker.objects.get(status='latest').pk, old.maker_id)
+        self.assertEqual(Maker.objects.count(), 2)
+        self.client.patch(f'/api/management/curricula/{old.pk}/', {'maker_full_name': 'Replacement'})
+        old.refresh_from_db()
+        self.assertEqual(old.maker_full_name, 'Test Maker')
+        page = self.client.get(f'/api/management/curricula/{old.pk}/print/')
+        self.assertContains(page, 'Test Approver')
+        self.assertNotContains(page, 'New Approver')
+
+    def test_signatory_constraints(self):
+        for model in (Maker, Checker, Approver):
+            model.objects.create(full_name='One', position='Title', status='latest')
+            for name, status in [(' ONE ', None), ('Two', 'latest'), ('Two', 'LATEST'), ('Two', 'other')]:
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    model.objects.create(full_name=name, position='Title', status=status)
+
+    def test_signatory_rollback(self):
+        self.create_curriculum('A', maker_full_name='Original')
+        with patch.object(Curriculum, 'save', side_effect=IntegrityError):
+            failed = self.create_curriculum('B', maker_full_name='Replacement',
+                                            checker_full_name='Checker', approver_full_name='Approver')
+        self.assertEqual(failed.status_code, 409)
+        self.assertEqual(Maker.objects.get().status, 'latest')
+        self.assertEqual(Maker.objects.get().full_name, 'Original')
+        self.assertFalse(Checker.objects.exists())
+        self.assertFalse(Approver.objects.exists())
+        self.assertFalse(Curriculum.objects.filter(name='B').exists())
 
     def test_negative_and_duplicate_curriculum_validation(self):
         negative = self.create_curriculum(student_count=-5)
@@ -585,6 +658,30 @@ class P4SchedulingTests(TestCase):
             f'/api/management/curriculum-subjects/{self.curriculum_subject.id}/meetings/',
             data,
         )
+
+    def test_invalid_durations(self):
+        for field in ({'duration_minutes': 1440}, {'length_hours': 'invalid'}):
+            response = self.post_meeting(dict(instructor=self.teacher.id, room=self.room.id,
+                                              component='LEC', day='Monday', start_time='07:00', **field))
+            self.assertEqual(response.status_code, 400)
+        self.assertFalse(Meeting.objects.exists())
+
+    def test_component_minute_limits_create_edit(self):
+        for component, day, limit in [('LEC', 'Monday', 120), ('LAB', 'Tuesday', 180)]:
+            data = dict(instructor=self.teacher.id, room=self.room.id, day=day,
+                        start_time='07:00', component=component, duration_minutes=limit - 1)
+            first = self.post_meeting(data)
+            self.assertEqual(first.status_code, 201, first.data)
+            data.update(start_time='12:00', duration_minutes=2)
+            excess = self.post_meeting(data)
+            self.assertEqual(excess.status_code, 400)
+            self.assertIn('remaining ' + component, excess.data['detail'])
+            url = f"/api/management/meetings/{first.data['id']}/"
+            self.assertEqual(self.client.patch(url, {'duration_minutes': limit}).status_code, 200)
+            excess = self.client.patch(url, {'duration_minutes': limit + 1})
+            self.assertEqual(excess.status_code, 400)
+            self.assertIn('remaining ' + component, excess.data['detail'])
+            self.assertEqual(Meeting.objects.get(pk=first.data['id']).end_time.hour, 7 + limit // 60)
 
     def test_remaining_hours_and_end_time(self):
         first = self.post_meeting({
@@ -812,9 +909,19 @@ class P5PDFAcceptanceTests(TestCase):
         self.adviser = Teacher.objects.create(first_name='Adviser', last_name='One')
         self.instructor = Teacher.objects.create(first_name='Instructor', last_name='One')
         self.room = Room.objects.create(name='PDF-Room')
-        Signatory.objects.create(role='Prepared by', full_name='Prepared Test Name', position='Test Adviser')
-        Signatory.objects.create(role='Checked by', full_name='Checked Test Name', position='Test Chairperson')
-        Signatory.objects.create(role='Approved by', full_name='Approved Test Name', position='Campus Director')
+        Signatory.objects.create(role='Approved', full_name='Legacy Person', position='Legacy Title')
+
+    def test_legacy_print_has_no_inferred_signatories(self):
+        from datetime import time
+        old = Curriculum.objects.create(
+            semester=self.semester, adviser=self.adviser, name='Legacy', student_count=40,
+            class_type=ClassType.objects.create(name='Day', starts_at=time(7), ends_at=time(19)),
+            status='Published',
+        )
+        Approver.objects.create(full_name='Latest Person', position='Title', status='latest')
+        page = APIClient().get(f'/api/public/curricula/{old.pk}/print/')
+        self.assertNotContains(page, 'Legacy Person')
+        self.assertNotContains(page, 'Latest Person')
 
     def create_curriculum_and_print(self, class_name, start_range, end_range):
         class_type = ClassType.objects.create(
@@ -822,16 +929,25 @@ class P5PDFAcceptanceTests(TestCase):
             starts_at=start_range,
             ends_at=end_range,
         )
-        curriculum = Curriculum.objects.create(
-            semester=self.semester,
-            class_type=class_type,
-            adviser=self.adviser,
-            name=f'PDF-{class_name}-Section',
-            major='Computer Technology',
-            student_count=40,
-            assignment='Ground and Classroom Cleaning',
-            status='Published',
-        )
+        names = {
+            'maker': f'Alex Rivera ({class_name})',
+            'checker': f'Sam Reyes ({class_name})',
+            'approver': f'Jo Santos ({class_name})',
+        }
+        response = self.client.post(f'/api/management/semesters/{self.semester.id}/curricula/', {
+            'class_type': class_type.pk, 'adviser': self.adviser.pk,
+            'name': f'PDF-{class_name}-Section', 'major': 'Computer Technology',
+            'student_count': 40, 'assignment': 'Ground and Classroom Cleaning',
+            **{role + '_full_name': name for role, name in names.items()},
+        })
+        self.assertEqual(response.status_code, 201, response.data)
+        curriculum = Curriculum.objects.get(pk=response.data['id'])
+        for role, name in names.items():
+            person = getattr(curriculum, role)
+            title = 'Dean of Instruction' if role == 'checker' else 'OIC-Campus Director'
+            self.assertEqual((person.full_name, person.position), (name, title))
+            self.assertEqual(getattr(curriculum, role + '_full_name'), name)
+            self.assertEqual(getattr(curriculum, role + '_position'), title)
         subject = Subject.objects.create(
             code=f'{class_name.upper()}-101',
             title=f'{class_name} Subject',
@@ -857,9 +973,27 @@ class P5PDFAcceptanceTests(TestCase):
             component='LEC',
             day='Monday',
             start_time=start_range,
-            end_time=start_range.replace(hour=start_range.hour + 1),
+            end_time=start_range.replace(hour=start_range.hour + 2),
         )
+        Meeting.objects.create(
+            curriculum_subject=curriculum_subject, instructor=self.instructor, room=self.room,
+            component='LAB', day='Wednesday', start_time=start_range,
+            end_time=start_range.replace(hour=start_range.hour + 3),
+        )
+        published = self.client.post(f'/api/management/curricula/{curriculum.pk}/publish/')
+        self.assertEqual(published.status_code, 200, published.data)
         return curriculum
+
+    def assert_print_snapshots(self, body, curriculum):
+        import json
+        data = json.loads(body.split('id="spa-print-data" type="application/json">')[1].split('</script>')[0])
+        for role, label in [('maker', 'Prepared by'), ('checker', 'Certified True & Correct'),
+                            ('approver', 'Approved')]:
+            self.assertEqual(data['signatories'][label], {
+                'name': getattr(curriculum, role + '_full_name'),
+                'position': getattr(curriculum, role + '_position'),
+            })
+        self.assertNotIn('Legacy Person', body)
 
     def test_day_print_acceptance_layout(self):
         from datetime import time
@@ -871,12 +1005,14 @@ class P5PDFAcceptanceTests(TestCase):
         response = self.client.get(f'/api/management/curricula/{curriculum.id}/print/')
         self.assertEqual(response.status_code, 200)
         body = response.content.decode('utf-8')
-        self.assertIn('size: 8.5in 14in portrait', body)
-        self.assertIn('DATA:', body.upper())
-        self.assertIn('BAGONG PILIPINAS', body.upper())
+        self.assertIn('size: 8.5in 14in;', body)
+        self.assertIn('width: 612pt', body)
+        self.assertIn('height: 1008pt', body)
+        self.assertIn('class="sheet"', body)
+        self.assertIn('Bagong Pilipinas', body)
         self.assertIn('LEC', body)
         self.assertIn('07:00', body)
-        self.assertIn('Prepared Test Name', body)
+        self.assert_print_snapshots(body, curriculum)
 
     def test_night_print_acceptance_layout(self):
         from datetime import time
@@ -884,11 +1020,11 @@ class P5PDFAcceptanceTests(TestCase):
         response = self.client.get(f'/api/management/curricula/{curriculum.id}/print/')
         self.assertEqual(response.status_code, 200)
         body = response.content.decode('utf-8')
-        self.assertIn('NIGHT PROGRAM', body)
+        self.assertIn('Night', body)
         self.assertIn('16:00', body)
         self.assertIn('LEC', body)
-        self.assertIn('rowspan=', body)
-        self.assertIn('Approved Test Name', body)
+        self.assertIn('schedule-columns', body)
+        self.assert_print_snapshots(body, curriculum)
 
 
 class SCH03ConcurrencyTests(TransactionTestCase):

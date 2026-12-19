@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Teacher Schedule - {{ teacher }} - {{ term }}</title>
+<style>
+@page { size: 8.5in 14in; margin: 28pt 32pt 28pt; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #172e49; font: 10pt Arial, sans-serif; }
+header { display: grid; grid-template-columns: 92pt 1fr 92pt; align-items: center; text-align: center; line-height: 1.45; color: #111; font-size: 9pt; }
+header img { width: 100%; }
+header strong { display: block; font-size: 10pt; }
+h1 { margin: 18pt 0 6pt; padding: 12pt 0 0; border-top: 2pt solid #17395e; text-transform: uppercase; font-size: 12pt; letter-spacing: 1.6pt; }
+h2 { margin: 0 0 5pt; font-size: 19pt; overflow-wrap: anywhere; }
+p { margin: 0 0 16pt; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+th, td { padding: 11pt 5pt; text-align: left; overflow-wrap: anywhere; border-bottom: .6pt solid #becad7; }
+thead th { background: #eaf0f7; font-size: 9pt; border-block: 1pt solid #17395e; }
+tr { break-inside: avoid; }
+tr.new-day > * { border-top: 1pt solid #748ca6; }
+tbody td:nth-child(2) { white-space: nowrap; font-size: 9pt; }
+tfoot td { border: 0; padding: 0; height: 64pt; }
+td small { display: block; margin-top: 3pt; font-size: 8.5pt; line-height: 1.25; color: #364b60; }
+footer { position: fixed; bottom: 0; left: 0; right: 0; text-align: center; border-top: 1pt solid #17395e; padding-top: 7pt; }
+footer img { width: 92%; max-height: 46pt; object-fit: contain; }
+@media screen {
+ body { max-width: 612pt; padding: 28pt 32pt; margin: auto; }
+ footer { position: static; margin-top: 40pt; }
+ tfoot { display: none; }
+ button { padding: 9px 16px; margin-bottom: 16px; cursor: pointer; }
+}
+@media print { button { display: none; } body { print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<button type="button" onclick="window.print()">Print / Save PDF</button>
+<header>
+  <img src="{{ ctu }}" alt="Cebu Technological University">
+  <div>Republic of the Philippines<strong>CEBU TECHNOLOGICAL UNIVERSITY</strong>
+  {{ campus }}<br>Ginatilan, Cebu</div>
+  <img src="{{ bagong }}" alt="Bagong Pilipinas">
+</header>
+<h1>Teacher Schedule</h1>
+<h2>{{ teacher }}</h2>
+<p>{{ term.get_term_display }} &middot; School Year {{ term.school_year.name }}</p>
+<table aria-label="Published weekly schedule">
+  <colgroup><col style="width:14%"><col style="width:16%"><col style="width:28%"><col style="width:10%"><col style="width:19%"><col style="width:13%"></colgroup>
+  <thead><tr><th>Day</th><th>Time</th><th>Subject</th><th>Type</th><th>Section</th><th>Room</th></tr></thead>
+  <tbody>
+  {% for m in meetings %}
+    <tr{% ifchanged m.day %} class="new-day"{% endifchanged %}>
+      <th scope="row">{{ m.day }}</th>
+      <td>{{ m.start_time|time:"H:i" }} &ndash; {{ m.end_time|time:"H:i" }}</td>
+      <td><strong>{{ m.curriculum_subject.copied_subject_code }}</strong><small>{{ m.curriculum_subject.copied_subject_title }}</small></td>
+      <td>{{ m.component }}</td><td>{{ m.curriculum_subject.curriculum.name }}</td><td>{{ m.room }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+  <tfoot><tr><td colspan="6"></td></tr></tfoot>
+</table>
+<footer><img src="{{ footer }}" alt="Institutional accreditation and ranking logos"></footer>
+</body>
+</html>

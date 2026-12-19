@@ -81,6 +81,21 @@ class Curriculum(models.Model):
     student_count = models.PositiveIntegerField()
     assignment = models.CharField(max_length=200, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='Draft')
+    maker = models.ForeignKey(
+        'Maker', on_delete=models.PROTECT, null=True, blank=True, related_name='curricula',
+    )
+    checker = models.ForeignKey(
+        'Checker', on_delete=models.PROTECT, null=True, blank=True, related_name='curricula',
+    )
+    approver = models.ForeignKey(
+        'Approver', on_delete=models.PROTECT, null=True, blank=True, related_name='curricula',
+    )
+    maker_full_name = models.CharField(max_length=200, blank=True)
+    maker_position = models.CharField(max_length=200, blank=True)
+    checker_full_name = models.CharField(max_length=200, blank=True)
+    checker_position = models.CharField(max_length=200, blank=True)
+    approver_full_name = models.CharField(max_length=200, blank=True)
+    approver_position = models.CharField(max_length=200, blank=True)
 
     class Meta:
         constraints = [
@@ -151,6 +166,76 @@ class Signatory(models.Model):
     role = models.CharField(max_length=100, blank=True)
     full_name = models.CharField(max_length=200, blank=True)
     position = models.CharField(max_length=200, blank=True)
+
+
+def _normalize_person(value):
+    return ' '.join(str(value).split()).casefold()
+
+
+class ScheduleSignatoryBase(models.Model):
+    full_name = models.CharField(max_length=200)
+    position = models.CharField(max_length=200)
+    status = models.CharField(max_length=6, null=True, blank=True, default=None, db_collation='utf8mb4_bin')
+    normalized_full_name = models.CharField(max_length=200, editable=False)
+    normalized_position = models.CharField(max_length=200, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        self.normalized_full_name = _normalize_person(self.full_name)
+        self.normalized_position = _normalize_person(self.position)
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'{self.full_name} - {self.position}'
+
+
+class Maker(ScheduleSignatoryBase):
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['normalized_full_name', 'normalized_position'],
+                name='unique_maker_person',
+            ),
+            models.UniqueConstraint(fields=['status'], name='unique_maker_latest'),
+            models.CheckConstraint(
+                condition=models.Q(status__isnull=True) | models.Q(status='latest'),
+                name='maker_status_null_or_latest',
+            ),
+        ]
+
+
+class Checker(ScheduleSignatoryBase):
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['normalized_full_name', 'normalized_position'],
+                name='unique_checker_person',
+            ),
+            models.UniqueConstraint(fields=['status'], name='unique_checker_latest'),
+            models.CheckConstraint(
+                condition=models.Q(status__isnull=True) | models.Q(status='latest'),
+                name='checker_status_null_or_latest',
+            ),
+        ]
+
+
+class Approver(ScheduleSignatoryBase):
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['normalized_full_name', 'normalized_position'],
+                name='unique_approver_person',
+            ),
+            models.UniqueConstraint(fields=['status'], name='unique_approver_latest'),
+            models.CheckConstraint(
+                condition=models.Q(status__isnull=True) | models.Q(status='latest'),
+                name='approver_status_null_or_latest',
+            ),
+        ]
 
 
 class SchoolSettings(models.Model):
