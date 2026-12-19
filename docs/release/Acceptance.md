@@ -1,4 +1,6 @@
-# P7 review evidence
+# Acceptance history through v1.0.0
+
+Development and corrections are owner-approved. The new archive awaits local review. See [release notes](Release_Notes.md).
 
 On 19 December 2026 the owner approved the P7-01 local rehearsal, both PDF designs and the P7-02 release package. P7 is closed. No school device or service was changed.
 
@@ -31,4 +33,4 @@ One targeted creation test passed on the isolated test database. It checked inva
 
 This build follows the original P7 acceptance. The backend rejects lunch overlaps on creation, editing and shared scheduling. Five targeted tests passed, including exact boundaries, preservation of rejected edits and atomic rejection of shared sessions. A read-only audit found no existing lunch overlaps. No records were rewritten.
 
-Resolve outstanding institutional questions about individual meeting duration limits, terminology, deadline and authorized signatory data with the owner. The original analysis remains a draft. Do not infer official assignments from samples.
+The owner confirmed minute-level scheduling, unequal splits and no additional fixed meeting limit. The exact deadline and official expansion of SPA are deferred. Version 1 development accepted. Verify current personnel and titles privately before official use. Sample identities confer no authority.

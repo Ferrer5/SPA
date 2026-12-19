@@ -261,6 +261,66 @@
   padding-top: 16px;
 }
 
+.meeting-fields {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.meeting-fields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.meeting-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
+  font: inherit;
+  font-weight: normal;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+}
+
+.meeting-summary, .meeting-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+
+.meeting-summary {
+  background: #eff6ff;
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.meeting-actions button {
+  background: white;
+  color: #184d77;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.meeting-actions button[type=submit], .meeting-grid button[aria-pressed=true] {
+  background: #184d77;
+  color: white;
+}
+
+.meeting-actions .delete-meeting, .scheduling-panel [role=alert] {
+  color: #a61b1b;
+}
+
+.meeting-actions .delete-meeting {
+  margin-left: auto;
+}
+
 .meeting-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(90px, 1fr));
@@ -280,6 +340,8 @@
 }
 
 .meeting-grid button {
+  padding: 8px 2px;
+  cursor: pointer;
   border: 1px solid #93c5fd;
   border-radius: 4px;
   background: #eff6ff;

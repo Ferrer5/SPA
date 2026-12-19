@@ -1,12 +1,18 @@
-# ERD - Reconciled P0-02 Draft
+# SPA data model, version 1
 
-## Actual table count
+## Schema through core migration 0007
 
-- Baseline roadmap model: 11 tables.
-- `school_settings`: 1 table.
-- Independent LEC/LAB instructor fields on `curriculum_subjects`: no additional table.
-- Combined-class relationships: 2 tables.
-- **Actual reconciled ERD count: 14 tables**.
+The [relationship diagram and key constraints](../release/ERD.md) use Django model names. spa_dev is at core 0008 and the last verified spa_test baseline is 0007 with 17 core tables, or 18 entities including Django User in the roadmap counting convention. Stage F's 0008 changes only plural labels. It adds no tables, columns or constraints.
+
+| Group | Core models |
+| --- | --- |
+| Calendar and catalog | SchoolYear, Semester, ClassType, Teacher, Room, Subject |
+| Schedule | Curriculum, CurriculumSubject, Meeting |
+| Shared teaching | SharedTeachingSession, SharedTeachingSessionParticipant, SharedSessionAuthorization |
+| Settings and legacy data | SchoolSettings, Signatory |
+| Independent role histories | Maker, Checker, Approver |
+
+Django uses the core_ prefix and lowercased model names, for example core_curriculumsubject. Logical labels below describe relationships. Curriculum also references Teacher as adviser. The database enforces unique semester/name and curriculum/subject pairs. The API checks minute balances and resource conflicts.
 
 ## Existing relationships
 
@@ -18,14 +24,18 @@
 - `teachers` may be assigned independently to LEC and LAB components.
 - SchoolSettings provides the print header. Signatory remains a legacy table. The schedule supplies printed signatory values.
 
-## Combined-class reconciliation
+## Shared teaching and authorization
+
+In 0007 the session_type defaults to combined for existing single-room groups. A database CHECK requires a common room only for combined classes. Rotating sessions use a NULL common room and each participant has a protected assigned_room FK. The (shared_session, assigned_room) unique pair prevents duplicate rotating classrooms. Combined participants leave this override NULL. Meetings retain their own room for reservation and section printing. Existing 0006 keys remain intact.
+
+SharedSessionAuthorization records an indexed original session ID, protected director FK, authorized_at timestamp, action and JSON details with previous and resulting assignments. The session ID is a historical identifier so a physical group can be deleted without deleting the audit record. No historical actor or time is backfilled.
 
 Use an explicit shared teaching-session relationship rather than relying on coincident meetings:
 
 - `shared_teaching_sessions`
   - shared session identifier
   - authoritative instructor
-  - room
+  - type and optional common room
   - day
   - start time
   - end time
@@ -35,12 +45,14 @@ Use an explicit shared teaching-session relationship rather than relying on coin
   - shared teaching session
   - curriculum
   - curriculum subject
+  - optional assigned classroom for rotating instruction
   - component
 
 Rules:
 
 - One shared teaching session may participate in multiple curriculums only through this relationship.
-- The room, teacher and time are stored and validated once for the physical session.
+- At 0005, creation copies instructor, room and times to a Meeting per participant without a direct session foreign key. See the [original finding](../P0_Review.md).
+- Stage A core 0006, applied to spa_test and spa_dev, adds an optional protected Meeting.shared_session reference. Each session has at most one Meeting and one SharedTeachingSessionParticipant per curriculum subject, enforced separately by unique pairs. The group API checks correspondence, semester, authorization, component and physical details. Legacy NULL links stay unassigned. No table count change.
 - Each participating curriculum subject must retain its own remaining-hour and export accounting.
 - Independent overlaps are rejected even if the meetings use the same teacher or room.
 - Direct API operations must not create a shared session without authorization or participant validation.

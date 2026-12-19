@@ -1,4 +1,6 @@
-# SPA - P7 owner review
+# SPA v1.0.0 local release review
+
+Read [release notes and known Day print defect](Release_Notes.md) and the [pre-deployment checklist](Pre_Deployment.md) first.
 
 This is a local review candidate for one school and one Campus Director. It is not an authorization to install, distribute or change school infrastructure.
 
@@ -15,4 +17,4 @@ The backend includes migrations and both print renderers. The frontend is alread
 
 MANIFEST.sha256 lists each payload file relative to the package root. Compare the outer ZIP digest with the owner's separately held checksum before extracting. Verify the manifest after extraction. Neither digest establishes the identity of the sender.
 
-The package contains no login, production settings, database contents, Subjectcodes workbook, official sample PDFs, private analysis, development server configuration, source frontend tooling or dependency cache.
+The package contains no login, production settings, database contents, Subjectcodes workbook, official sample PDFs, private analysis, installed frontend dependencies or dependency cache. Keep frontend-source private.

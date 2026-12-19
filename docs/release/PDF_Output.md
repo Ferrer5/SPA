@@ -14,7 +14,7 @@ Read the vertical signatory area from top to bottom as Approved, Certified True 
 
 ## Teacher Schedule
 
-The heading identifies the teacher, semester and school year. The weekly table is ordered Monday through Sunday and then by start time. Columns show day, time, subject code and title, component, section and room. A repeating column header and reserved footer space support longer schedules. The teacher layout has no signatory rail.
+The heading identifies the teacher, semester and school year. The weekly table is ordered Monday through Sunday and then by start time. Columns show day, time, subject code and title, component, section and room. A repeating column header and reserved footer space support longer schedules. The teacher layout has no signatory rail. For shared teaching, pair published sections and rooms in matching order within one interval. Verify long groups across page breaks before final release.
 
 ## Output review
 

@@ -28,6 +28,7 @@ def collect():
     for migration in sorted((ROOT / 'backend/core/migrations').glob('*.py')):
         add('backend/core/migrations/' + migration.name)
     add('backend/core/program-print.css')
+    add('backend/core/program-fit.js')
     add('backend/core/templates/core/teacher_schedule.html')
     for name in ('ctu_logo.png', 'Bagong_Pilipinas.png', 'report_footer.png'):
         add('docs/references/images/' + name)

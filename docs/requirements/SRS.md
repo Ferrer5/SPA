@@ -1,10 +1,10 @@
-# SPA Software Requirements Specification - Version 1 draft
+# SPA Software Requirements Specification - Version 1
 
 Primary reference: `../references/SPA System Analysis and Design (2).pdf`
 
 Roadmap: `../SPA_Development_Roadmap.md`
 
-Reconciled on 19 December 2026 after local P7 acceptance. This draft preserves UC-01 through UC-10, [TC-01 through TC-57](../testing/Test_Matrix.md), the original 26 roadmap IDs and the eight P5-S extensions. The protected source remains unchanged.
+Reconciled on 19 December 2026 after local P7 acceptance. This specification preserves UC-01 through UC-10, [TC-01 through TC-57](../testing/Test_Matrix.md), the original 26 roadmap IDs and the eight P5-S extensions. The protected source remains unchanged.
 
 ## Scope and decision status
 
@@ -13,11 +13,11 @@ SPA serves one school and one Campus Director. The director edits schedules in p
 | Decision | Confirmed requirement | Answer still needed |
 | --- | --- | --- |
 | P0-01 / DEC-05 | Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. | Resolved. |
-| P0-01 / DEC-09 | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. | Maximum individual meeting duration. |
-| P0-01 / DEC-14 and terminology | Completion is due before the second semester. SPA is the project name. | Exact date and whether SPA has an official expansion. |
-| P0-03 | The reference PDF, branding and workbook are accounted for. The three signatory roles and their editable defaults are defined. | Confirmation of current names and titles through an authorized private source. |
+| P0-01 / DEC-09 | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. | Resolved. No additional fixed limit. |
+| P0-01 / DEC-14 and terminology | Completion is due before the second semester. SPA is the project name. | Owner deferred the exact date and official expansion until further notice. |
+| P0-03 | The reference PDF, branding and workbook are accounted for. The three signatory roles and their editable defaults are defined. | Verify names and positions privately [before deployment](../Pre_Deployment.md). Owner accepted the reference reconciliation. |
 
-P0-02 remains a draft pending incorporation of institutional answers and version 1 approval. The [decision log](Decision_Log.md#deferred-p0-reconciliation-after-p7-closure) records the evidence and questions. No sample identity, assumed policy or deployment date is adopted here.
+The [version 1 review](../P0_Review.md) records the owner-approved baseline. See the [decision log](Decision_Log.md) for protected references and deferrals.
 
 ## Reconciled use cases
 
@@ -31,7 +31,7 @@ P0-02 remains a draft pending incorporation of institutional answers and version
 | UC-06 | Director adds or edits subjects and imports the Subjectcodes sheet once. | Preserve duplicate and deactivation rules. PE and PATHFit subjects are distinct and retain independent workbook codes, titles and units. |
 | UC-07 | Director adds, edits or deactivates rooms. | Room access may be provided by the room dropdown or a settings page. |
 | UC-08 | Director creates a curriculum, supplies details and confirms subjects. | Preserve unique curriculum names per semester and separate class-type data. |
-| UC-09 | Director chooses a teacher, component, room, day, time and length for a curriculum meeting. | LEC and LAB instructors are assigned independently. Authorized combined sessions are explicit; independent conflicts block saving. |
+| UC-09 | Director chooses a teacher, component, room, day, time and length for a curriculum meeting. | LEC and LAB instructors are assigned independently. Combined Class and Rotating Instructor require explicit authorization; independent conflicts block saving. |
 | UC-10 | Director reviews and publishes a complete schedule, then may edit it. | Preserve complete-hours and Draft/Published behavior. A missing required hour returns the schedule to Draft. |
 
 ## Scheduling rules
@@ -45,9 +45,9 @@ P0-02 remains a draft pending incorporation of institutional answers and version
 - Independent meetings clash only when they share a teacher, curriculum or room, occur in the same semester and day, and overlap:
   `new_start < old_end AND new_end > old_start`.
 - Touching meetings are allowed.
-- Authorized combined classes must use the same approved shared teaching session, with participants linked explicitly. A shared room or teacher alone does not authorize the combination.
+- DEC-04 permits Combined Class and Rotating Instructor through explicit confirmation of a single shared teaching session. A shared room or teacher alone never authorizes an overlap.
 - The server is authoritative. A direct API request must not bypass remaining-hours, range or conflict rules.
-- Five consecutive teaching hours are permitted. The maximum duration of an individual meeting remains unconfirmed.
+- Five consecutive teaching hours are permitted. There is no additional fixed maximum per meeting. Start times and positive durations use minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules.
 - There is no midyear semester. Room capacity remains flexible.
 
 ## Publication and public access
@@ -83,6 +83,9 @@ P0-02 remains a draft pending incorporation of institutional answers and version
 
 ## P4 Scheduling reconciliation
 
+- UC-09 provides a Monday–Sunday availability grid scoped to the selected semester and class hours. Show the director both Draft and Published bookings for the instructor, room and section. Keep complete out-of-grid intervals available for review and validation.
+- Exclude the meeting being edited and preserve DEC-04 shared-session checks. Represent precise minutes even within hourly grid rows. Identify busy resources, day and interval in writing. View opens the relevant weekly schedule while retaining the current form. Disable saving during unresolved conflicts and validate again on the server.
+
 - Meeting end time is calculated from start time and duration; the director does not type the end time.
 - LEC and LAB instructors are independent; each meeting stores its actual instructor.
 - Independent meetings clash on shared teacher, room or curriculum when they overlap on the same semester and day.
@@ -92,12 +95,20 @@ P0-02 remains a draft pending incorporation of institutional answers and version
 - Direct API calls use the same server-side validation as the scheduling UI.
 - Combined classes use authorized shared teaching sessions and linked participants; independent overlaps remain blocked.
 
+## UC-09 shared teaching extension (CR-06)
+
+- Two or more distinct sections may share one instructor, semester, component, day and exact interval. No two-section ceiling or additional subject-code equality rule applies. Enforce each selected subject's own copied LEC or LAB allowance.
+- Combined Class requires one common classroom. Rotating Instructor requires a distinct classroom for each section, reserved for the whole interval. No rotation timetable is required.
+- On an eligible exact conflict, show the current and proposed assignments before authorization. A reviewed independent meeting may be converted in place. Partial overlaps, unrelated resources and duplicate sections stay blocked. Cancel preserves the draft and all stored data.
+- Require director-specific review and locked revalidation of each write. Apply all changes or none. Keep linked meetings protected against individual modification. Recheck publication for all affected curricula. Retain authorization history for changes, conversion, dissolution and deletion.
+- A 07:00–11:30 class uses 270 minutes in every participant's own balance and 270 minutes once for the instructor. Program by Section shows the section's assigned room and full interval. The teacher schedule groups linked published meetings by session and semester and identifies arrangement, sections and assigned rooms. Never expose draft participants.
+
 ## P5-S Schedule signatories
 
 - The Campus Director can edit each full name and position before creating a curriculum. Prepared by uses the signed-in user's full name, falling back to the latest Maker. Certified True & Correct and Approved use the latest Checker and Approver.
 - Each role starts with its latest position when available. Initial Maker and Approver positions are OIC-Campus Director. Checker starts as Dean of Instruction. Names without history can be entered manually. After defaults, new curricula require all three names and positions. Each value must contain at least one letter and use printable text within the 200-character limit. Reject incomplete or invalid values before any history changes.
 - Creating a schedule atomically reuses or creates each named person by normalized name and position within the role, moves latest status, and stores protected references plus copied display values. Reading defaults, abandoning the form and failed saves leave history unchanged.
-- Only the copied values appear in management and public schedule prints. Previously unassigned roles remain blank. The vertical order from top to bottom is Approved, Certified True & Correct, Prepared by. Leave space for physical signatures. No simulated signatures or approval workflow.
+- Section prints use only the copied signatory values. Teacher prints omit signatories. Previously unassigned roles remain blank. The vertical order from top to bottom is Approved, Certified True & Correct, Prepared by. Leave space for physical signatures. No simulated signatures or approval workflow.
 - A meeting uses the copied component allowance in minutes. Exclude the edited meeting when summing the target component. Unused LEC and LAB minutes cannot be exchanged.
 
 ## P6 verification scope

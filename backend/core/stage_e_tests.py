@@ -1,0 +1,205 @@
+"""Only CR-T15. Use a migrated isolated spa_test and a current frontend build."""
+import json
+import re
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.db import connection
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from .models import (
+    ClassType, Curriculum, CurriculumSubject, Meeting, Room, SchoolYear, Semester,
+    SharedSessionAuthorization, SharedTeachingSession, Subject, Teacher,
+)
+from .serializers import CurriculumSubjectSerializer
+from .stage_c_browser import MeetingEditorFixture
+from .views import _authorized_shared_overlap
+
+
+class SharedBrowser(MeetingEditorFixture):
+    def test_cr_t15_director_workflow(self):
+        subject = self.fixture(Subject, code='ART15', title='Studio practice', lec_units=5)
+        items = []
+        for name in ('Studio A', 'Studio B'):
+            section = self.fixture(Curriculum, semester=self.curriculum.semester,
+                                   class_type=self.curriculum.class_type, adviser=self.other, name=name, student_count=20)
+            items.append(self.fixture(CurriculumSubject, curriculum=section, subject=subject, copied_lec_hours=5,
+                                      copied_lec_units=5, copied_subject_code=subject.code, copied_subject_title=subject.title))
+        self.fixture(Meeting, curriculum_subject=items[1], instructor=self.meeting.instructor, room=self.meeting.room,
+                     component='LEC', day='Monday', start_time='07:00', end_time='11:30')
+        director = get_user_model().objects.get(username='stage-c-director')
+        events = SharedSessionAuthorization.objects.filter(director=director)
+        self.addCleanup(events.delete)
+        # Remove newly created test groups first if a browser assertion fails midway.
+        def cleanup():
+            groups = list(SharedTeachingSession.objects.filter(participants__curriculum_subject__in=items).distinct())
+            for group in groups:
+                group.meetings.all().delete()
+                group.delete()
+        self.addCleanup(cleanup)
+        self.browser('15')
+        self.assertEqual(list(events.order_by('pk').values_list('action', flat=True)),
+                         ['convert', 'edit', 'delete', 'create', 'delete'])
+
+
+class SharedAPI(TestCase):
+    url = '/api/management/shared-sessions/'
+
+    def setUp(self):
+        self.assertEqual(connection.settings_dict['NAME'], 'spa_test')
+        self.client = APIClient()
+        self.director = get_user_model().objects.create_superuser(username='cr15')
+        self.client.force_authenticate(self.director)
+        self.teacher = Teacher.objects.create(first_name='Test', last_name='Instructor')
+        self.other = Teacher.objects.create(first_name='Other', last_name='Teacher')
+        self.rooms = [Room.objects.create(name='Studio ' + letter) for letter in 'ABC']
+        self.term = Semester.objects.create(school_year=SchoolYear.objects.create(name='2026-2027'), term='1')
+        day = ClassType.objects.create(name='Day', starts_at='07:00', ends_at='19:00')
+        subject = Subject.objects.create(code='ART15', title='Studio practice', lec_units=5)
+        self.items = []
+        for letter in 'ABCD':
+            section = Curriculum.objects.create(name='Section ' + letter, class_type=day, semester=self.term,
+                                                student_count=20, adviser=self.teacher)
+            self.items.append(CurriculumSubject.objects.create(
+                curriculum=section, subject=subject, copied_subject_code=subject.code,
+                copied_subject_title=subject.title, copied_lec_hours=5, copied_lec_units=5))
+        self.data = dict(session_type='rotating', instructor=self.teacher.pk, day='Monday', start_time='07:00',
+                         duration_minutes=270, component='LEC',
+                         participants=[dict(curriculum_subject=i.pk, room=r.pk)
+                                       for i, r in zip(self.items, self.rooms)])
+
+    def preview(self, data, expected=200):
+        response = self.client.post(self.url + 'preview/', data, format='json')
+        self.assertEqual(response.status_code, expected, response.data)
+        return response.data.get('confirmation')
+
+    def confirm(self, token, session=None, delete=False, status=200):
+        url = self.url + (f'{session}/' if session else '')
+        method = self.client.delete if delete else self.client.patch if session else self.client.post
+        response = method(url, {'confirmation': token}, format='json')
+        self.assertEqual(response.status_code, status, response.data)
+        return response.data
+
+    def test_cr_t15_rotation_workload_and_print(self):
+        sid = self.confirm(self.preview(self.data), status=201)['id']
+        meetings = list(Meeting.objects.order_by('pk'))
+        self.assertEqual(len(meetings), 3)
+        self.assertTrue(_authorized_shared_overlap(*meetings[:2]))
+        for meeting, item, room in zip(meetings, self.items, self.rooms):
+            self.assertEqual(meeting.room_id, room.pk)
+            self.assertEqual(CurriculumSubjectSerializer(item).data['lec_remaining'], .5)
+            for verb in ('patch', 'delete'):
+                response = getattr(self.client, verb)(f'/api/management/meetings/{meeting.pk}/', {}, format='json')
+                self.assertEqual(response.status_code, 409)
+            clash = dict(instructor=self.other.pk, room=room.pk, component='LEC', day='Monday',
+                         start_time='11:29', duration_minutes=1)
+            response = self.client.post(f'/api/management/curriculum-subjects/{self.items[3].pk}/meetings/', clash)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('Room conflict', response.data['detail'])
+        public = APIClient()
+        base = f'/api/public/teachers/{self.teacher.pk}/'
+        query = f'?semester={self.term.pk}'
+        for item, room in zip(self.items, self.rooms):
+            Meeting.objects.create(curriculum_subject=item, room=room, instructor=self.other, component='LEC',
+                                   day=['Tuesday', 'Wednesday', 'Thursday'][self.rooms.index(room)],
+                                   start_time='07:00', end_time='07:30')
+            publish = self.client.post(f'/api/management/curricula/{item.curriculum_id}/publish/')
+            self.assertEqual(publish.status_code, 200, publish.data)
+            html = public.get(f'/api/public/curricula/{item.curriculum_id}/print/' + query).content.decode()
+            dto = json.loads(re.search(r'<script id="spa-print-data" type="application/json">(.*?)</script>', html)[1])
+            slot = next(row for row in dto['meetings'] if row['day'] == 'Monday')
+            self.assertEqual((slot['room'], slot['start'], slot['end']), (room.name, '07:00', '11:30'))
+            if item == self.items[0]:
+                self.assertNotIn('Section B', public.get(base + 'print/' + query).content.decode())
+        schedule = public.get(base + 'schedule/' + query).data
+        self.assertEqual(schedule['workload_minutes'], 270)
+        self.assertEqual(len(schedule['meetings']), 1)
+        html = public.get(base + 'print/' + query).content.decode()
+        self.assertEqual(html.count('Rotating Instructor'), 1)
+        for label in ('Section A', 'Section B', 'Section C', 'Studio A', 'Studio B', 'Studio C', '07:00', '11:30'):
+            self.assertIn(label, html)
+        combined = dict(self.data, session_id=sid, session_type='combined', room=self.rooms[0].pk,
+                        participants=[{'curriculum_subject': i.pk} for i in self.items[:3]])
+        self.confirm(self.preview(combined), sid)
+        self.assertEqual(public.get(base + 'schedule/' + query).data['workload_minutes'], 270)
+        self.assertContains(public.get(base + 'print/' + query), 'Combined Class', count=1)
+        token = self.preview(dict(self.data, session_id=sid, participants=self.data['participants'][:1]))
+        self.confirm(token, sid)
+        self.assertFalse(SharedTeachingSession.objects.exists())
+        self.assertIsNone(Meeting.objects.get(pk=meetings[0].pk).shared_session_id)
+        self.assertEqual(Curriculum.objects.filter(status='Published').count(), 1)
+        self.assertEqual(SharedSessionAuthorization.objects.filter(session_id=sid).count(), 3)
+
+    def test_cr_t15_specific_confirmation_and_atomicity(self):
+        self.assertEqual(APIClient().post(self.url + 'preview/', self.data, format='json').status_code, 403)
+        self.assertEqual(self.client.post(self.url, self.data, format='json').status_code, 400)
+        for change in [dict(start_time='08:00'), dict(start_time='06:30'), dict(duration_minutes=301),
+                       dict(component='LAB'), dict(participants=self.data['participants'] * 2),
+                       dict(session_type='combined', room=self.rooms[0].pk),
+                       dict(participants=[dict(p, room=self.rooms[0].pk) for p in self.data['participants']])]:
+            self.preview(dict(self.data, **change), 400)
+        token = self.preview(self.data)
+        self.confirm(token + 'x', status=400)
+        self.assertFalse(Meeting.objects.exists())
+        clash = Meeting.objects.create(curriculum_subject=self.items[3], room=self.rooms[2],
+                                       instructor=self.other, component='LEC', day='Monday',
+                                       start_time='11:29', end_time='12:00')
+        self.confirm(token, status=400)
+        self.assertEqual(Meeting.objects.count(), 1)
+        clash.delete()
+        with patch('core.views._update_status_after_edit', side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                self.confirm(token, status=201)
+        self.assertFalse(SharedTeachingSession.objects.exists())
+        self.assertFalse(Meeting.objects.exists())
+        self.assertFalse(SharedSessionAuthorization.objects.exists())
+        sid = self.confirm(token, status=201)['id']
+        self.confirm(token, status=400)
+        stale = self.preview(dict(session_id=sid, delete=True))
+        self.confirm(self.preview(dict(self.data, session_id=sid, day='Sunday')), sid)
+        self.confirm(stale, sid, delete=True, status=400)
+        self.assertEqual(Meeting.objects.filter(day='Sunday').count(), 3)
+
+    def test_cr_t15_conversion_boundaries(self):
+        source = Meeting.objects.create(curriculum_subject=self.items[0], room=self.rooms[0],
+                                        instructor=self.teacher, component='LEC', day='Monday',
+                                        start_time='07:00', end_time='11:30')
+        self.data['participants'][0]['meeting'] = source.pk
+        self.preview(dict(self.data, duration_minutes=269), 400)
+        self.preview(dict(self.data, instructor=self.other.pk), 400)
+        self.preview(dict(self.data, component='LAB'), 400)
+        self.preview(dict(self.data, start_time='07:01'), 400)
+        term = Semester.objects.create(school_year=self.term.school_year, term='2')
+        Curriculum.objects.filter(pk=self.items[2].curriculum_id).update(semester=term)
+        self.preview(self.data, 400)
+        Curriculum.objects.filter(pk=self.items[2].curriculum_id).update(semester=self.term)
+        token = self.preview(self.data)
+        self.assertIsNone(Meeting.objects.get(pk=source.pk).shared_session_id)
+        sid = self.confirm(token, status=201)['id']
+        source.refresh_from_db()
+        self.assertEqual(source.shared_session_id, sid)
+        event = SharedSessionAuthorization.objects.get()
+        self.assertEqual(event.director_id, self.director.pk)
+        self.assertIsNotNone(event.authorized_at)
+        self.assertEqual(event.details['before'][0]['meeting'], source.pk)
+
+    def test_cr_t15_move_into_exact_booking(self):
+        stationary = Meeting.objects.create(curriculum_subject=self.items[0], room=self.rooms[0],
+                                            instructor=self.teacher, component='LEC', day='Monday',
+                                            start_time='07:00', end_time='11:30')
+        moving = Meeting.objects.create(curriculum_subject=self.items[1], room=self.rooms[1],
+                                       instructor=self.teacher, component='LEC', day='Tuesday',
+                                       start_time='08:00', end_time='09:00')
+        rows = self.data['participants'][:2]
+        rows[0]['meeting'] = stationary.pk
+        rows[1]['editing'] = moving.pk
+        proposal = dict(self.data, participants=rows)
+        token = self.preview(proposal)
+        moving.day = 'Wednesday'
+        moving.save()
+        self.confirm(token, status=400)
+        sid = self.confirm(self.preview(proposal), status=201)['id']
+        moving.refresh_from_db()
+        self.assertEqual((moving.shared_session_id, moving.day, str(moving.end_time)), (sid, 'Monday', '11:30:00'))
+        self.assertEqual(Meeting.objects.count(), 2)

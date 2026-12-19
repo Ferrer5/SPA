@@ -39,6 +39,9 @@ urlpatterns = [
     path('management/curricula/<int:curriculum_id>/subjects/', views.curriculum_subject_list_create, name='curriculum-subject-list-create'),
     path('management/curriculum-subjects/<int:item_id>/', views.curriculum_subject_detail, name='curriculum-subject-detail'),
     path('management/curriculum-subjects/<int:curriculum_subject_id>/meetings/', views.curriculum_subject_meeting_list_create, name='curriculum-subject-meeting-list-create'),
+    path('management/curriculum-subjects/<int:curriculum_subject_id>/availability/', views.meeting_availability, name='meeting-availability'),
     path('management/meetings/<int:meeting_id>/', views.meeting_detail, name='meeting-detail'),
     path('management/shared-sessions/', views.shared_teaching_session_list_create, name='shared-session-list-create'),
+    path('management/shared-sessions/preview/', views.shared_session_preview, name='shared-session-preview'),
+    path('management/shared-sessions/<int:session_id>/', views.shared_session_detail, name='shared-session-detail'),
 ]

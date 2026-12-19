@@ -1,12 +1,12 @@
 # SPA: Project Development Roadmap
 
-**Version:** 0.2 baseline with P7 closure recorded 19 December 2026
+**Version:** Owner-approved development baseline, 19 December 2026
 **Date:** 18 December 2026
 **Project:** SPA, a school scheduling system
 **School:** Cebu Technological University, Argao Campus, Ginatilan Extension
 **Main reference:** SPA: System Analysis and Design (sections 1 to 8, UC-01 to UC-10, TC-01 to TC-57).
 **Stack (chosen by the owner):** Django with Django REST Framework, MySQL, React.
-**Deadline** is before the second semester. The exact date remains open (DEC-14).
+**Deadline** Before the second semester. The owner deferred the exact date (DEC-14).
 
 ## 0. Changes from version 0.1
 
@@ -65,19 +65,19 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 | DEC-01 | Scheduling approach | Approved. Manual plotting with automatic calculations and validation. Automatic generation is deferred. |
 | DEC-02 | Scope | Approved by the owner. One school, one director. Multi-campus and versioning are removed. |
 | DEC-03 | Terminology | The screens say "Curriculums". Day or Night is "class type". |
-| DEC-04 | Combined classes | Approved. Combined classes use an authorized shared teaching session. Separate curriculums remain independent scheduling units. |
+| DEC-04 | Shared teaching | The Director can authorize one combined classroom or a rotating instructor across distinct classrooms. Independent bookings still conflict. |
 | DEC-05 | Day and night hours | Approved. Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. |
 | DEC-06 | Contact hours and teachers | Approved: 1 LEC unit = 1 hour per week, 1 LAB unit = 3 hours per week. LEC and LAB may have different instructors. |
 | DEC-07 | Public visibility | Approved for authorized LAN use: visitors may view Published curriculum and teacher schedules without accounts. Drafts and management pages remain protected; LAN deployment requires school authorization. |
 | DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Use Legal portrait (8.5 x 14 inches). No copied signatures. |
-| DEC-09 | School policies | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. The maximum duration of an individual meeting remains unconfirmed. |
+| DEC-09 | School policies | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Start times and positive durations use minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
 | DEC-10 | Import | PE and PATHFit subjects are distinct with independent codes, titles, units and scheduling records. Only the `Subjectcodes` sheet is imported. Preserve all 98 original workbook records and do not invent missing PATHFit records. |
 | DEC-11 | Published edits | Edit in place. A save that causes a conflict is refused. If an edit leaves required hours missing, the curriculum returns to Draft and leaves the public view. Changes to a complete schedule show on the homepage at once (TC-31). |
 | DEC-12 | Stack | Owner chose Django, Django REST Framework, MySQL and React. React with TypeScript is optional; use what the team knows. Pin versions in P1-01 after checking the environment. |
 | DEC-13 | PDF engine | Confirmed browser HTML/CSS print and Save PDF. School host verification remains separate. |
-| DEC-14 | Deadline | Project completion is required before the start of the second semester. The exact date remains open. |
+| DEC-14 | Deadline | Before the second semester. Exact date deferred by the owner. |
 
-**Phase 0 gate** tracks the maximum individual meeting duration, the exact deadline, SPA terminology, original analysis finalization and current authorized signatory details. DEC-08 paper and design, DEC-10 import and DEC-13 engine are resolved.
+**Phase 0 gate** See the [P0 review](P0_Review.md) for closure evidence and outstanding confirmations.
 
 ## 3. Recommended design
 
@@ -93,7 +93,7 @@ Produce simple wireframes first: director folder list, curriculum subject list, 
 
 ## 4. Data architecture
 
-The 11-table model from the analysis document, plus `school_settings` and two combined-class tables. The reconciled ERD has 14 tables. Foreign keys are enforced. Records used in a schedule are deactivated, not deleted.
+The [implemented schema](design/ERD.md) at 0007 on spa_dev and spa_test has 17 core tables, or 18 entities including Django User. The labels below describe logical relationships.
 
 | Table | Purpose and key fields |
 |---|---|
@@ -107,9 +107,11 @@ The 11-table model from the analysis document, plus `school_settings` and two co
 | curricula | semester, class type, adviser (teacher), name, major (optional), student count, assignment, status (Draft or Published). Unique name per semester |
 | curriculum_subjects | curriculum, subject, lec_instructor, lab_instructor, copied LEC and LAB units and hours. Unique per curriculum and subject |
 | meetings | curriculum subject, instructor, room, component (LEC or LAB), day of week, start time, end time. Independent meetings require conflict validation |
-| shared_teaching_sessions | authoritative instructor, room, day, start time, end time, authorization/status |
-| shared_teaching_session_participants | shared teaching session, curriculum, curriculum subject, component |
-| signatories | role, full name, position |
+| shared_teaching_sessions | type, instructor, common room for combined classes, component, day, interval, authorization status |
+| shared_teaching_session_participants | session, curriculum, curriculum subject, component, assigned room for rotations |
+| shared_session_authorizations | Original session ID, Director, time, operation and assignment history through dissolution or deletion (0007) |
+| signatories | Legacy role, name and position. No inferred assignments. |
+| Maker, Checker, Approver | Three separate histories. Each curriculum has three nullable protected links and six copied name and position fields. |
 | school_settings | header text, logo files, footer logos, print options |
 
 If the school later wants program names separate from class sections (BIT-CT and 1A), that can be a later change.
@@ -118,10 +120,10 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 - Total units = LEC units + LAB units. Hours = LEC units x 1 + LAB units x 3. Hours are never typed.
 - No. of Preparations = number of selected subject codes in the curriculum. A code with both LEC and LAB counts once. It is read-only.
-- Start times use whole hours, as in the grid. Store start and end as times, with a check that end is after start.
+- There is no additional fixed maximum per meeting. Start times and positive durations use minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. End must follow start.
 - LEC and LAB instructors are independent fields on `curriculum_subjects`. A meeting stores its actual instructor.
 - Two independent meetings clash when they are in the same semester and on the same day, `new_start < old_end` and `new_end > old_start`, and they share a teacher, a curriculum or a room. Authorized participants in the same shared teaching session are not independent overlaps. Touching times (one ends at 10:00, the next starts at 10:00) are allowed.
-- Each combined physical teaching session has one authoritative instructor, room, day and time. Explicit participant links connect it to participating curriculums and components. Unauthorized independent overlaps remain blocked.
+- Each shared session has one instructor, semester, component, day and exact interval. Combined classes use one room. Rotations reserve each participant's classroom for the full interval. Every participating section receives all minutes. Instructor workload includes the interval once.
 - **MySQL has no built-in overlap constraint.** The overlap check must be written in the Django code and run inside a database transaction (`transaction.atomic()`), locking the teacher, room and curriculum rows (`select_for_update`) before checking. The screen shading is only a guide. The server decides.
 - Draft and Published meetings both count for conflicts. A meeting being edited is left out of its own check.
 - A meeting cannot exceed the remaining hours of its component or the class type's time range. Meetings and shared sessions must leave 12:00 to 13:00 free every day.
@@ -138,16 +140,36 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 ## 5. Roadmap and gates
 
-**31 of 34 tasks complete (91.18%).** On 19 December 2026 the owner closed P7. All 23 original P1 through P7 tasks and eight P5-S tasks are complete. Only P0-01, P0-02 and P0-03 remain open.
+**34/34 tasks complete (100%).** The owner closed P0-02 and P0-03. All phases including P5-S are accepted. [Operational requirements](Pre_Deployment.md) remain separate.
+
+### Supplementary corrective roadmap
+
+**9/9 accepted (100%).** The owner closed Stages A–G. See the [local release review](release/Release_Notes.md) for subsequent print findings.
+
+| Stage | ID | Scope | Status |
+| --- | --- | --- | --- |
+| A | CR-01 | Require one authorized shared session and matching participants for overlap exemptions | Accepted |
+| A | CR-02 | Protect membership, group edits, removal, balances and publication | Accepted |
+| B | CR-07 | Protect scheduling and snapshot writes in Django Admin | Accepted |
+| C | CR-05 | Reopen meetings, edit safely and confirm deletion | Accepted |
+| D | CR-03 | Weekly availability grid and shading | Accepted |
+| D | CR-04 | Conflict warnings and schedule inspection | Accepted |
+| E | CR-06 | Confirm, convert and manage combined classes and rotating instructors, preserve authorization history and count shared teaching once | Accepted. Core 0007 verified on spa_dev and spa_test. |
+| F | CR-08 | Admin labels, columns, search, filters and read-only role and authorization history | [CR-T14 passed](testing/Test_Matrix.md#stage-f-admin-usability). Owner accepted. |
+| G | CR-09 | [Reference and signatory reconciliation](P0_Review.md) and [pre-deployment checklist](Pre_Deployment.md) | Owner accepted. |
+
+**Final release review.** Local pagination verified. Physical print confirmation remains open for [large-group teacher PDF pagination](design/PDF_Output.md#final-release-review) using combined and rotating classes. Metadata-only 0008 is verified on spa_dev.
+
+See the [Stage A decision and migration impact](requirements/Decision_Log.md#stage-a-shared-session-integrity), [CR-T01 through CR-T05](testing/Test_Matrix.md#stage-a-shared-session-verification) and [Stage B verification](testing/Test_Matrix.md#stage-b-admin-verification). The owner accepted both P0 tasks after corrective review.
 
 The P7 reconciliation confirmed the protected Program by Section reference, print design, three production images and 98-row Subjectcodes sheet. Remaining P0 items are recorded in the [decision log](requirements/Decision_Log.md). No institutional answer has been inferred from a sample.
 
 DB corrective status: the original SPA data directory is preserved and backed up. The separate official `mysql:8.4` Docker instance completed three verified graceful shutdown/start cycles with persisted data and no MY-013039 recurrence. Existing MySQL services, accounts and unrelated databases remain unchanged.
 
 ### P0: Confirm and collect (3 tasks, small)
-- [ ] P0-01 Confirm any maximum individual meeting duration, the exact deadline and the official meaning of SPA, if any. The weekly schedule and other DEC-09 policies are confirmed.
-- [ ] P0-02 Finalize the [version 1 analysis draft](requirements/SRS.md) when the institutional answers are available. Preserve UC-01 through UC-10 and TC-01 through TC-57.
-- [ ] P0-03 Reference PDF, branding and workbook collected. Confirm current official signatory names and positions through an authorized channel. Role defaults and synthetic values do not identify authorized individuals.
+- [x] P0-01 All scheduling decisions recorded. The owner explicitly deferred the exact deadline and official expansion of SPA. Neither blocks requirements confirmation.
+- [x] P0-02 [Version 1 analysis and design](P0_Review.md) reconciled with the implementation. UC-01 through UC-10 and TC-01 through TC-57 preserved. Owner approved this baseline.
+- [x] P0-03 Owner accepted the references and configurable signatory controls. Actual names and positions require private verification before deployment.
 
 **Gate:** answers recorded, blockers listed, reference files collected. Do not wait for non-blocking answers.
 
@@ -176,8 +198,8 @@ DB corrective status: the original SPA data directory is preserved and backed up
 
 ### P4: Scheduling and conflicts (3 tasks, large)
 - [x] P4-01 Server meeting check and remaining-hours calculation (teacher, curriculum, room, class type range, day and night, boundaries).
-- [x] P4-02 Scheduling modal: seven-day grid, day and time in either order, calculated end time, shortenable length, teacher shading, legend, conflict message and View pop-up.
-- [x] P4-03 Add, edit and remove meetings and authorized combined shared sessions; outside-grid list; concurrency guard; checks that direct API calls cannot bypass independent conflicts or create unauthorized overlaps. Combined-session participants retain individual curriculum hours (DEC-04).
+- [x] P4-02 Accepted scheduling panel with day and time selection, duration and meeting list. See [UI differences](design/UI_UX.md) for original wireframe expectations beyond the delivered panel.
+- [x] P4-03 Meeting create, edit and removal APIs, shared session creation and listing, transaction locks and participant accounting. See [review findings](P0_Review.md) for the corrected overlap check and group management.
 
 **Gate:** TC-17 to TC-27, TC-36 to TC-38, TC-44 to TC-54; SCH-02 to SCH-04.
 
@@ -215,7 +237,7 @@ DB corrective status: the original SPA data directory is preserved and backed up
 
 **P7 closed on 19 December 2026.** The owner accepted both tasks. The [recorded checksum](../release/approved-P7/SPA-P7-review.sha256) identifies the approved package. This approval does not authorize distribution, deployment or changes to school infrastructure.
 
-**Post-approval lunch update.** The [regenerated local ZIP](../release/SPA-P7-review.zip) and [checksum](../release/SPA-P7-review.sha256) include the DEC-09 lunch validation. Five targeted checks passed. The original P7 package remains archived separately. The three outstanding P0-01 questions remain open.
+**Post-approval lunch update.** The [regenerated local ZIP](../release/SPA-P7-review.zip) and [checksum](../release/SPA-P7-review.sha256) include the DEC-09 lunch validation. Five targeted checks passed. The original P7 package remains archived separately. See P0-01 for subsequent owner decisions.
 
 ## 6. Tests and progress
 
@@ -226,7 +248,7 @@ Keep TC-01 to TC-57 with the same IDs. Change an expectation only with a written
 | SCH-01 | LEC and LAB of one subject may be assigned to different instructors and must not be confused in remaining-hour calculations. |
 | SCH-02 | Saturday and Sunday classes, and overlapping Day and Night classes, are checked by actual times. |
 | SCH-03 | Two tabs saving conflicting meetings at the same time: only one succeeds. |
-| SCH-04 | Independent overlaps in the same room or with the same teacher are rejected unless explicitly authorized as participants in the same combined physical teaching session. |
+| SCH-04 | Only verified members of the same authorized session may share an instructor interval. Only combined classes can also share a room. |
 | SCH-05 | An edit that leaves a Published curriculum incomplete returns it to Draft and removes it from the public view. |
 | IMP-01 | A bad import preview changes nothing. A confirmed import is all-or-nothing and lists row errors. |
 | IMP-02 | Importing again does not create duplicates or silently overwrite. |

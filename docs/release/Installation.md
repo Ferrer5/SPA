@@ -25,12 +25,16 @@ py -3.13 -m venv backend\.venv
 .\backend\.venv\Scripts\python.exe backend\manage.py migrate --plan
 ```
 
-5. Review every warning. With explicit authorization for the target and migration plan, run the approved migrations. On a new installation only, provision the single Campus Director through the interactive createsuperuser command. An existing director must be reused. Use approved credentials and enter the director's name in the authorized profile if available. The schedule form permits manual entry. Revert to restricted runtime database access after setup.
+5. Review every warning and the core migration chain 0001 through 0008. Verify official personnel before creating a real section. With explicit authorization for the target and migration plan, run the approved migrations. On a new installation only, provision the single Campus Director through the interactive createsuperuser command. An existing director must be reused. Use approved credentials and enter the director's name in the authorized profile if available. The schedule form permits manual entry. Revert to restricted runtime database access after setup.
 
 ```powershell
 .\backend\.venv\Scripts\python.exe backend\manage.py migrate
 .\backend\.venv\Scripts\python.exe backend\manage.py createsuperuser
 ```
+
+## Optional private frontend rebuild
+
+The compiled site is in frontend. The sibling frontend-source directory contains the React source, package.json, package-lock.json and Vite configuration. With separate approval and a compatible Node installation, run npm ci followed by npm run build inside frontend-source. Review its dist directory separately. Never publish frontend-source. The development proxy is for local use only.
 
 ## Serve and verify
 

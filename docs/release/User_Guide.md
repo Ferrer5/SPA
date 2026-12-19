@@ -5,7 +5,7 @@
 1. Open **Published Schedules**. Select the school year and semester. The newest published term appears first. If no schedules have been published, the page shows an empty state.
 2. Choose **Curriculum Schedules** or **Teacher Schedules**. Type a curriculum name, major or teacher name in the relevant search box. Select the name to expand its meetings. Changing terms closes the previous detail.
 3. Use **Print / Save PDF** on the desired row. For a teacher, click the print button in the new tab. For a section, open the browser print dialog. Choose Legal portrait, 100% scale, no browser headers or footers, and honor the page's CSS margins. Use background graphics for the teacher table shading. Review the preview before saving or printing.
-4. Check year, semester, teacher or section, day, time, room and LEC/LAB. The teacher table lists the sections separately. The section form uses the signatories copied during creation. An unassigned historical role is blank. Never add a signature image. If a print warning appears, stop and review the data.
+4. Check year, semester, teacher or section, day, time, room and LEC/LAB. The teacher table groups each authorized shared interval once with its published sections and corresponding classrooms. The section form uses the signatories copied during creation. An unassigned historical role is blank. Never add a signature image. If a print warning appears, stop and review the data.
 
 ## Prepare the term
 
@@ -19,6 +19,17 @@
 1. In **Curriculums**, explicitly select the school year and semester. Check the list for an existing section. Enter the curriculum name, major, student count, assignment, class type and adviser.
 2. Review Prepared by, Certified True & Correct and Approved. All three full names and all three positions are required. Enter printable text with at least one letter in each field, up to 200 characters. Correct missing or invalid defaults before clicking **New Curriculum**. Use only confirmed assignments. Positions are editable defaults. Creation saves the printed values for that schedule.
 3. Search for each subject and click **Select**. Under Selected Subjects, choose **Select the Teacher and Schedule**. Select instructor, room, component and day. Enter a start and duration in minutes. Click **Save Meeting**. The end time is calculated. Assign LEC and LAB independently. One LEC unit corresponds to one weekly hour and one LAB unit to three.
-4. Check for scheduling conflicts. Use the saved times to verify each component. The server checks exact minutes. A fractional balance appears in hours and minutes, for example 1h 44m remaining out of 3 hours. Clicking an existing meeting button removes that meeting. Use it only when removal is intended.
-5. Review the section print preview. Choose **Publish** when all required time is scheduled. If a later change leaves required time incomplete, the schedule returns to Draft. Recheck and publish after correcting it.
-6. Log out, select the term, and verify both published views. If an old link no longer works, refresh the list. A schedule may have returned to Draft.
+4. Review the weekly grid. Gray indicates instructor bookings and amber indicates room or section bookings. Select a free cell or enter the exact start and duration. Check the calculated end time and LEC/LAB balances. Review any bookings outside the displayed hours. A red outline indicates a conflict. Choose **View** to inspect the conflicting schedule, close it and adjust the draft before saving.
+   Select a saved meeting to review its details. For an individual meeting, edit the fields and choose **Save Changes** or use **Cancel** to discard your edits.
+5. To remove one meeting, choose Delete Meeting and confirm the saved day and time. Dismiss the prompt to keep it. Removing a subject can remove all its meetings. Shared meetings are read-only here. Check publication status after every change.
+6. Review the section print preview. Choose **Publish** when all required time is scheduled. If a later change leaves required time incomplete, the schedule returns to Draft. Recheck and publish after correcting it.
+7. Log out, select the term, and verify both published views. If an old link no longer works, refresh the list. A schedule may have returned to Draft.
+
+## Shared teaching
+
+1. Open a section's subject and choose **Create Shared Session**. To convert an existing individual meeting, open it first and retain its teacher, classroom, component and exact time.
+2. Choose **Combined Class** for one common room or **Rotating Instructor** for a different room per section. Select the instructor, day, component, start and duration. Add participating sections and select a subject for each. The sections must belong to the same semester.
+3. Review current and projected balances. Switch **Check availability for** between sections. Each classroom stays reserved for the full interval. Each section receives the full minutes. They count once toward the instructor's scheduled time.
+4. Choose **Review shared schedule**. An eligible instructor overlap in the ordinary editor also opens a review. Check every affected section, subject and classroom. Choose **Confirm Combined Class** or **Authorize Shared Schedule** only if correct. Cancel keeps the draft. If availability changes, review again.
+5. Select a linked meeting and choose **Edit Shared Session** to change the group. Removing a participant removes its linked meeting after confirmation. With one section left, the surviving meeting becomes independent. **Delete Shared Session** removes all its linked meetings after confirmation. Recheck affected publication statuses.
+6. Verify the section print shows its own classroom. The teacher schedule lists shared teaching once and includes the participating published sections and rooms.

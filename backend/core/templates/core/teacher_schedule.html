@@ -50,9 +50,9 @@ footer img { width: 92%; max-height: 46pt; object-fit: contain; }
   {% for m in meetings %}
     <tr{% ifchanged m.day %} class="new-day"{% endifchanged %}>
       <th scope="row">{{ m.day }}</th>
-      <td>{{ m.start_time|time:"H:i" }} &ndash; {{ m.end_time|time:"H:i" }}</td>
-      <td><strong>{{ m.curriculum_subject.copied_subject_code }}</strong><small>{{ m.curriculum_subject.copied_subject_title }}</small></td>
-      <td>{{ m.component }}</td><td>{{ m.curriculum_subject.curriculum.name }}</td><td>{{ m.room }}</td>
+      <td>{{ m.start_time|slice:":5" }} &ndash; {{ m.end_time|slice:":5" }}</td>
+      <td><strong>{{ m.code }}</strong><small>{{ m.title }}</small>{% if m.arrangement %}<small>{{ m.arrangement }}</small>{% endif %}</td>
+      <td>{{ m.component }}</td><td>{{ m.section }}</td><td>{{ m.room_name }}</td>
     </tr>
   {% endfor %}
   </tbody>

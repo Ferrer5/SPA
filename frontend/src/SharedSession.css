@@ -1,0 +1,77 @@
+.share-editor {
+  border-top: 2px solid #b4cada;
+  margin-top: 24px;
+  padding-top: 8px;
+}
+.share-editor .meeting-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+}
+.share-member {
+  display: grid;
+  grid-template-columns: minmax(170px, 2fr) minmax(120px, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+  margin: 10px 0;
+  padding: 14px;
+  border-radius: 9px;
+  border: 1px solid #cfdfed;
+  background: #f6fafe;
+}
+.share-member label, .share-editor > form > label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.share-editor select, .share-editor input, .share-member button, .share-editor form > button {
+  border: 1px solid #92abc0;
+  border-radius: 6px;
+  padding: 10px;
+  min-width: 0;
+  color: #203952;
+  background: white;
+  font: inherit;
+}
+.share-member button {
+  grid-column: 3;
+}
+.share-editor button:not(:disabled) { cursor: pointer; }
+.share-editor button:disabled { opacity: .55; }
+.projected {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: .9rem;
+}
+.projected .over, .share-review [role=alert] { color: #9b1c1c; }
+.share-review {
+  color: #1b344e;
+  border: none;
+  border-radius: 14px;
+  padding: 24px;
+  width: min(92vw, 660px);
+  max-height: 90vh;
+  box-shadow: 0 15px 50px #102a4352;
+}
+.share-review::backdrop { background: #0b233e80; }
+.share-review h2 { margin: 0; font-size: 1.38rem; }
+.share-review h3 { font-size: 1rem; margin: 18px 0 4px; }
+.share-review p { margin: 8px 0 12px; line-height: 1.45; }
+.group-table-wrap { overflow-x: auto; }
+.share-review table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.share-review th, .share-review td {
+  padding: 9px;
+  text-align: left;
+  border-bottom: 1px solid #dae5ee;
+}
+.share-review th { background: #eaf3fb; }
+.share-review .meeting-actions {
+  justify-content: end;
+  margin: 18px 0 0;
+}
+.share-review .authorize { background: #184d77; color: white; }
+@media (max-width: 680px) {
+  .share-member { grid-template-columns: minmax(0, 1fr); }
+  .share-member button { grid-column: 1; }
+  .share-review { padding: 16px; }
+}

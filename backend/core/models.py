@@ -138,6 +138,13 @@ class CurriculumSubject(models.Model):
             models.UniqueConstraint(fields=['curriculum', 'subject'], name='unique_curriculum_subject'),
         ]
 
+    def __str__(self):
+        return f'{self.curriculum.name} · {self.copied_subject_code or self.subject.code}'
+
+
+def _interval(start, end):
+    return f'{str(start)[:5]}–{str(end)[:5]}'
+
 
 LUNCH_ERROR = 'Meetings cannot overlap the lunch break (12:00-13:00).'
 
@@ -177,6 +184,10 @@ class Meeting(LunchBreakMixin, models.Model):
     ]
 
     curriculum_subject = models.ForeignKey(CurriculumSubject, on_delete=models.CASCADE, related_name='meetings')
+    shared_session = models.ForeignKey(
+        'SharedTeachingSession', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='meetings', editable=False,
+    )
     instructor = models.ForeignKey(Teacher, on_delete=models.PROTECT)
     room = models.ForeignKey(Room, on_delete=models.PROTECT)
     component = models.CharField(max_length=3, choices=COMPONENT_CHOICES)
@@ -184,9 +195,14 @@ class Meeting(LunchBreakMixin, models.Model):
     start_time = models.TimeField()
     end_time = models.TimeField()
 
+    def __str__(self):
+        return f'{self.curriculum_subject} · {self.component} · {self.day} {_interval(self.start_time, self.end_time)} · {self.room}'
+
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(end_time__gt=models.F('start_time')), name='meeting_end_after_start'),
+            models.UniqueConstraint(fields=['shared_session', 'curriculum_subject'],
+                                    name='unique_session_meeting_subject'),
         ]
 
 
@@ -194,6 +210,12 @@ class Signatory(models.Model):
     role = models.CharField(max_length=100, blank=True)
     full_name = models.CharField(max_length=200, blank=True)
     position = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        verbose_name_plural = 'signatories'
+
+    def __str__(self):
+        return ' · '.join(filter(None, (self.role, self.full_name, self.position))) or f'Legacy signatory #{self.pk}'
 
 
 def _normalize_person(value):
@@ -274,6 +296,12 @@ class SchoolSettings(models.Model):
     header_logo = models.FileField(upload_to='school-branding/', blank=True)
     footer_logo = models.FileField(upload_to='school-branding/', blank=True)
 
+    class Meta:
+        verbose_name_plural = 'school settings'
+
+    def __str__(self):
+        return self.header_text or 'School settings'
+
     def save(self, *args, **kwargs):
         self.pk = 1
         super().save(*args, **kwargs)
@@ -284,22 +312,61 @@ class SchoolSettings(models.Model):
 
 
 class SharedTeachingSession(LunchBreakMixin, models.Model):
+    TYPES = [('combined', 'Combined Class'), ('rotating', 'Rotating Instructor')]
+    session_type = models.CharField(max_length=12, choices=TYPES, default='combined')
     instructor = models.ForeignKey(Teacher, on_delete=models.PROTECT)
-    room = models.ForeignKey(Room, on_delete=models.PROTECT)
+    room = models.ForeignKey(Room, null=True, blank=True, on_delete=models.PROTECT)
     component = models.CharField(max_length=3, choices=Meeting.COMPONENT_CHOICES)
     day = models.CharField(max_length=9, choices=Meeting.DAY_CHOICES)
     start_time = models.TimeField()
     end_time = models.TimeField()
     authorization_status = models.CharField(max_length=20, default='Authorized')
 
+    def __str__(self):
+        return f'{self.get_session_type_display()} · {self.instructor} · {self.day} {_interval(self.start_time, self.end_time)}'
+
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(end_time__gt=models.F('start_time')), name='shared_session_end_after_start'),
+            models.CheckConstraint(
+                condition=(models.Q(session_type='combined', room__isnull=False)
+                           | models.Q(session_type='rotating', room__isnull=True)),
+                name='shared_room_matches_type',
+            ),
         ]
 
 
 class SharedTeachingSessionParticipant(models.Model):
+    # Only rotations override the common classroom.
+    assigned_room = models.ForeignKey(Room, null=True, blank=True, on_delete=models.PROTECT)
     shared_session = models.ForeignKey(SharedTeachingSession, on_delete=models.CASCADE, related_name='participants')
     curriculum = models.ForeignKey(Curriculum, on_delete=models.CASCADE)
     curriculum_subject = models.ForeignKey(CurriculumSubject, on_delete=models.CASCADE)
     component = models.CharField(max_length=3, choices=Meeting.COMPONENT_CHOICES)
+
+    @property
+    def classroom(self):
+        return self.assigned_room or self.shared_session.room
+
+    def __str__(self):
+        return f'{self.curriculum_subject} · {self.component} · {self.classroom} · {self.shared_session}'
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['shared_session', 'curriculum_subject'],
+                                    name='unique_session_participant_subject'),
+            models.UniqueConstraint(fields=['shared_session', 'assigned_room'],
+                                    name='unique_rotation_room'),
+        ]
+
+
+class SharedSessionAuthorization(models.Model):
+    # Retain the original group identifier after deletion or dissolution.
+    session_id = models.PositiveBigIntegerField(db_index=True)
+    director = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    authorized_at = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=12)
+    details = models.JSONField()
+
+    def __str__(self):
+        return f'Session #{self.session_id} · {self.action} · {self.director} · {self.authorized_at:%Y-%m-%d %H:%M}'

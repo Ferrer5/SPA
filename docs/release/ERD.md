@@ -1,6 +1,6 @@
 # Entity relationship diagram
 
-The diagram shows the scheduling domain. Django authentication and framework tables are omitted. Each line runs from a referenced record to its dependents.
+The diagram shows the scheduling domain and the Director account referenced by authorization history. Other framework tables are omitted. Each line runs from a referenced record to its dependents.
 
 ```mermaid
 erDiagram
@@ -19,13 +19,18 @@ erDiagram
     Checker o|--o{ Curriculum : certified_by
     Approver o|--o{ Curriculum : approved_by
     Teacher ||--o{ SharedTeachingSession : leads
-    Room ||--o{ SharedTeachingSession : houses
+    Room o|--o{ SharedTeachingSession : combined_room
+    Room o|--o{ SharedTeachingSessionParticipant : rotating_room
+    SharedTeachingSession o|--o{ Meeting : groups
+    User ||--o{ SharedSessionAuthorization : authorizes
     SharedTeachingSession ||--o{ SharedTeachingSessionParticipant : links
     Curriculum ||--o{ SharedTeachingSessionParticipant : participates
     CurriculumSubject ||--o{ SharedTeachingSessionParticipant : accounts_for
 ```
 
 ## Keys and invariants
+
+Each participant has one meeting for its section and subject. Combined classes share one room. Rotations require distinct assigned rooms. Authorization events store the original session identifier, Director, timestamp, action and assignment snapshots. They survive group removal. The diagram includes the Director account for this relationship.
 
 | Entity | Important fields and constraints |
 | --- | --- |

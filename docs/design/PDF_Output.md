@@ -1,5 +1,11 @@
 # Print output
 
+## Final release review
+
+**Local pagination passed. Physical printing pending.** See the [Day clipping finding and teacher pagination evidence](../release/Release_Notes.md). Use representative combined classes and rotations with many sections, long room and section labels and enough rows to cross a Legal portrait page boundary. Inspect the saved PDF and physical output at the approved scale. Verify complete section and classroom mapping, one workload interval per shared commitment, readable wrapped labels, repeated headings, intact footers and no clipping, overlap or missing rows. Stage E verified output data and HTML. Stage F did not change or retest the layouts.
+
+Stage E preserves both layouts. The section renderer continues to read each meeting's assigned classroom and full interval. The teacher renderer receives one row per verified shared interval, labeled Combined Class or Rotating Instructor in the existing subject cell. Sections and rotating rooms follow the same order. Only published participants appear. Longer lists wrap in the existing columns. Large-group pagination remains a physical print review item.
+
 ## Program by Section
 
 The P5 design uses Legal portrait at 612 by 1008 pt, campus branding, a Day or Night timetable with actual time intervals, saved role snapshots, section totals and footer. The browser renderer uses the three program-by-section files under docs/references/pdf-design plus backend/core/program-print.css. These were preserved for P7. [Rehearsal sample](../testing/pdf-samples/section-p7.pdf).

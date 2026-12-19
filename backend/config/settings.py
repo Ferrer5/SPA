@@ -32,6 +32,14 @@ SECURE_SSL_REDIRECT = os.environ.get('DJANGO_HTTPS', '0') == '1'
 SESSION_COOKIE_SECURE = SECURE_SSL_REDIRECT
 CSRF_COOKIE_SECURE = SECURE_SSL_REDIRECT
 
+# Vite forwards the browser's Origin even when the proxy changes the Host.
+if DEBUG and not SECURE_SSL_REDIRECT:
+    CSRF_TRUSTED_ORIGINS = [
+        origin.strip()
+        for origin in os.environ.get('DJANGO_DEV_CSRF_TRUSTED_ORIGINS', '').split(',')
+        if origin.strip() in {'http://localhost:5173', 'http://127.0.0.1:5173'}
+    ]
+
 ALLOWED_HOSTS = [host.strip() for host in os.environ.get('DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost').split(',') if host.strip()]
 
 

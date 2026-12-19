@@ -27,9 +27,11 @@ function ScheduleDetails({ path }) {
       {data.meetings.map(m => (
         <p key={m.id}>
           {m.day} {m.start_time.slice(0, 5)}-{m.end_time.slice(0, 5)} | {m.component}
-          {m.code && <> | {m.code} | {m.section} | {m.room_name}</>}
+          {m.arrangement ? <> | {m.arrangement} | {m.assignments.map(a => `${a.section} · ${a.code} · ${a.room}`).join(' / ')}</>
+            : m.code && <> | {m.code} | {m.section} | {m.room_name}</>}
         </p>
       ))}
+      {data.workload_minutes != null && <p>Scheduled teaching time · {Math.floor(data.workload_minutes / 60)}h {data.workload_minutes % 60}m</p>}
     </div>
   )
 }

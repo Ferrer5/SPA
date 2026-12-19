@@ -182,11 +182,14 @@ class CurriculumSerializer(serializers.ModelSerializer):
 
 
 class MeetingSerializer(serializers.ModelSerializer):
+    session_type = serializers.CharField(source='shared_session.session_type', read_only=True, default=None)
     class Meta:
         model = Meeting
         fields = [
             'id',
             'curriculum_subject',
+            'shared_session',
+            'session_type',
             'instructor',
             'room',
             'component',
@@ -194,13 +197,37 @@ class MeetingSerializer(serializers.ModelSerializer):
             'start_time',
             'end_time',
         ]
-        read_only_fields = ['end_time']
+        read_only_fields = ['end_time', 'shared_session']
+
+
+class ParticipantInput(serializers.Serializer):
+    curriculum_subject = serializers.IntegerField(min_value=1)
+    room = serializers.IntegerField(min_value=1, required=False)
+    meeting = serializers.IntegerField(min_value=1, required=False)
+    editing = serializers.IntegerField(min_value=1, required=False)
+    component = serializers.ChoiceField(choices=Meeting.COMPONENT_CHOICES, required=False)
+
+
+class SharedSessionInput(serializers.Serializer):
+    session_type = serializers.ChoiceField(choices=SharedTeachingSession.TYPES)
+    instructor = serializers.IntegerField(min_value=1)
+    room = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    component = serializers.ChoiceField(choices=Meeting.COMPONENT_CHOICES)
+    day = serializers.ChoiceField(choices=Meeting.DAY_CHOICES)
+    start_time = serializers.TimeField(input_formats=['%H:%M', '%H:%M:%S'])
+    duration_minutes = serializers.IntegerField(min_value=1)
+    participants = ParticipantInput(many=True, allow_empty=False)
+
+    def validate_start_time(self, value):
+        if value.second or value.microsecond:
+            raise serializers.ValidationError('Use whole minutes.')
+        return value
 
 
 class SharedTeachingSessionParticipantSerializer(serializers.ModelSerializer):
     class Meta:
         model = SharedTeachingSessionParticipant
-        fields = ['id', 'shared_session', 'curriculum', 'curriculum_subject', 'component']
+        fields = ['id', 'shared_session', 'curriculum', 'curriculum_subject', 'component', 'assigned_room']
         read_only_fields = ['shared_session']
 
 
@@ -211,6 +238,7 @@ class SharedTeachingSessionSerializer(serializers.ModelSerializer):
         model = SharedTeachingSession
         fields = [
             'id',
+            'session_type',
             'instructor',
             'room',
             'component',

@@ -10,17 +10,17 @@ Status vocabulary:
 | DEC-01 | Scheduling approach | **Confirmed** | Manual plotting with automatic calculations and validation. Automatic generation is deferred. |
 | DEC-02 | Scope | **Confirmed** | One school and one Campus Director. Multi-campus support and schedule versioning are out of scope. |
 | DEC-03 | Terminology | **Confirmed** | Screens say "Curriculums". Day or Night is called "class type". |
-| DEC-04 | Combined classes | **Confirmed** | Combined classes are allowed only through an authorized shared teaching session. Separate curriculums remain independent scheduling units: a shared room or teacher does not by itself authorize a combined session, and independent overlapping bookings remain conflicts. |
+| DEC-04 | Shared teaching | **Confirmed** | A combined class uses one room. A rotating instructor uses distinct rooms. Only explicit Director authorization of an exact shared interval permits an instructor overlap across participating sections. |
 | DEC-05 | Day and night hours | **Confirmed** | Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. |
 | DEC-06 | Contact hours and teachers | **Confirmed** | 1 LEC unit = 1 hour per week and 1 LAB unit = 3 hours per week. LEC and LAB of the same subject may be handled by different instructors. |
 | DEC-07 | Public visibility | **Confirmed** | LAN visitors may view published curriculum and teacher schedules without accounts. Management and draft pages remain protected; school authorization remains required before LAN deployment. |
 | DEC-08 | Official output | **Confirmed** | The teacher-approved Program by Section reference is `docs/references/BIT-CompTech-1A.pdf`. Output is Legal 8.5 x 14 inches in portrait, with CTU and Bagong Pilipinas marks, LEC/LAB labels, merged schedule meetings, right signatory rail, subject summary and footer. The owner approved the PDF designs at P7 closure. No separate physical sign-off is recorded. |
-| DEC-09 | School policies | **Confirmed except meeting duration limit** | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. The maximum duration of an individual meeting remains unconfirmed. |
+| DEC-09 | School policies | **Confirmed** | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Start times and positive durations use minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
 | DEC-10 | Import | **Confirmed** | PE and PATHFit subjects are distinct subjects with independent codes, titles, units and scheduling records. Import remains limited to the `Subjectcodes` sheet. Existing 98 workbook records are preserved; no missing PATHFit records are invented. |
 | DEC-11 | Published edits | **Confirmed** | Edit in place. A save that causes a conflict is refused. An incomplete edit returns a curriculum to Draft and removes it from the public view. Complete edits show on the homepage at once. |
 | DEC-12 | Stack | **Confirmed** | Django, Django REST Framework, MySQL and React. React with TypeScript is optional. P1-01 will check and pin versions. |
 | DEC-13 | PDF engine | **Confirmed** | P5-03 uses the browser HTML/CSS print/save-PDF path. It is served from the application and printed through the browser on the real operating system; no additional PDF package is required for P5. |
-| DEC-14 | Deadline | **Confirmed / Open** | Project completion is required before the start of the second semester. The exact completion date remains open. |
+| DEC-14 | Deadline | **Confirmed / Deferred** | Completion before the second semester remains the target. The owner deferred the exact date until further notice. |
 
 ## Owner-Authorized P0 Reference and Deferral Reconciliation
 
@@ -54,38 +54,91 @@ Missing or noteworthy:
 - `mysql` is not available on `PATH`, although MySQL 8.4.13 is installed at `C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe`.
 - `mysql-connector-python` is not installed.
 
-## Deferred P0 reconciliation after P7 closure
+## Stage A shared-session integrity
 
-| Task | Confirmed evidence | Still open |
+The owner approved the supplementary plan, accepted CR-01 and CR-02 and authorized migration 0006 on spa_dev followed by CR-07. With Stage E acceptance the closure count is 7/9. The original count remains 32/34.
+
+DEC-04 now requires the same authorized session ID, two distinct curriculum subjects in one semester, correct participant and curriculum links, and matching instructor, room, component, day and interval. An independent request cannot select its own exemption. Unknown or inconsistent historical links confer no exemption.
+
+The director API supports GET and POST at `/api/management/shared-sessions/` and GET, PATCH and DELETE at `/api/management/shared-sessions/<id>/`. A PATCH retains omitted fields. Supplying participants replaces membership. Edits validate all proposed subjects against other bookings before saving. Each subject keeps its own component balance. A change that leaves a published curriculum incomplete returns it to Draft. Group operations are atomic. Individual meeting PATCH and DELETE return 409 for linked meetings or matching unlinked legacy sessions pending review. The director must use the group endpoint for linked records.
+
+### Migration impact
+
+Core 0006 follows 0005. MySQL adds a nullable protected shared_session_id reference on core_meeting and unique (shared_session_id, curriculum_subject_id) pairs on core_meeting and core_sharedteachingsessionparticipant. Independent meetings may repeat a subject because their session ID is NULL. No data backfill, inferred link, deletion or change to historical snapshots occurs. A duplicate participant check runs before DDL and stops on duplicates. Existing group rows without verified links require separate reconciliation before group mutation.
+
+The configured SPA migration account first applied 0006 to spa_test. Tests used the restricted account and existing schema without database creation or grant changes.
+
+On 19 December 2026 the owner authorized 0006 on spa_dev. The configured migration account applied only this migration after the fresh backup, target and relationship checks. [Verification evidence](../testing/Test_Matrix.md#development-migration-0006) records data preservation and schema checks. No Stage A tests were repeated.
+
+## Stage B administrative protections
+
+CR-07 makes ClassType, Semester, Curriculum, CurriculumSubject, Meeting, SharedTeachingSession, SharedTeachingSessionParticipant and legacy Signatory view-only in Django Admin for users with existing view access. This includes superusers. Admin add, change, delete and bulk actions are disabled. Use the validated director workflow for scheduling and publication. This prevents direct changes to resource bookings, hour allowances, operating ranges, shared groups, publication state and historical role copies.
+
+At Stage B, Maker, Checker and Approver were outside Admin. Stage F provides read-only access. Latest flags remain managed by curriculum creation. The restriction applies to Django Admin. Direct SQL and ORM scripts are outside this control. The owner accepted and closed CR-07.
+
+## Stage C meeting editing
+
+The owner authorized CR-05 only. Opening a meeting is a local selection. Save Changes uses the existing PATCH endpoint. Cancel discards the draft. Delete Meeting confirms the original saved interval even when the form has unsaved edits. Removing a curriculum subject also requires confirmation because it can remove its meetings. Linked shared meetings open read-only. Stage A still guards individual writes and Stage B still guards administrative writes.
+
+The editor uses exact minutes and calculates both projected balances from saved rows excluding the edited ID. The server remains authoritative for scheduling and publication. No migration, PDF design or release change was required. [Three browser checks](../testing/Test_Matrix.md#stage-c-meeting-editor) passed. The owner accepted and closed CR-05.
+
+## Stage D availability and conflicts
+
+The owner authorized CR-03 and CR-04. The previous CSRF-enforced Director login from http://localhost:5173 returned HTTP 200 and authenticated successfully. No standalone login retest was needed.
+
+The director-only GET endpoint `/api/management/curriculum-subjects/<id>/availability/` derives the semester and operating hours from the selected curriculum. It includes section bookings and optional instructor and room matches across Draft and Published schedules. The editing ID must belong to the selected subject. Only that row and verified peers of the same authorized shared session are excluded. Responses are private and marked no-store.
+
+The editor uses minute intervals, permits touching endpoints and keeps cross-shift bookings in conflict calculations. Save waits for availability and stays disabled during a known conflict. View opens the relevant weekly schedule without losing the form. Django rechecks writes in the existing transaction. The owner accepted [Stage D](../testing/Test_Matrix.md#stage-d-availability-and-conflicts).
+
+## Stage E shared teaching
+
+CR-06 extends DEC-04 and supersedes the single-room assumption for rotating instructors. Keep the same authorized session, instructor, semester, component, day and exact interval across distinct sections. No arbitrary section count limit or separate rotation timetable applies. Each participant receives all minutes and reserves its assigned room throughout. Count the interval once for the teacher. Retain existing subject eligibility and independent component limits.
+
+Require a specific Director preview and confirmation for creation, conversion of an existing independent meeting, membership and schedule changes, and deletion. Revalidate under locks. Cancel leaves all records intact. Removing down to one section will return its meeting to independent status after review. Preserve the authorizing account, timestamp and prior assignment history without fabricating legacy approvals. Keep the approved print layouts and restrict public output to published sections.
+
+Stage E initially applied 0007 exclusively to spa_test. After accepting CR-06 the owner separately authorized 0007 on spa_dev and Stage F. The configured migration account applied only 0007 after the [backup and preflight](../testing/Test_Matrix.md#development-migration-0007). No historical authorization data was invented.
+
+The management API now requires a POST to `/api/management/shared-sessions/preview/` with a complete proposal or the session ID and delete intent. This returns a signed review without saving anything. A subsequent POST, PATCH or DELETE accepts only the confirmation, bound to its Director, action, session and reviewed assignments. The ten-minute expiry is a technical safeguard. The server locks and recalculates the proposal and rejects changed or invalid data before committing. A new preview is necessary after a rejection.
+
+The reviewed removal of one participant deletes that participant's linked meeting. If only one remains, its meeting ID survives with a NULL shared link. Deletion removes all linked meetings. The Director's authorization event and before/after data remain even when the group is gone. A separate history table allows that retention without keeping deleted sessions on the timetable. No authorization is inferred for historical personnel.
+
+Stage E is closed. See [CR-T15](../testing/Test_Matrix.md#stage-e-shared-teaching). Large-group PDF pagination remains a final release review item.
+
+## Stage F administrative usability
+
+All 17 SPA models have dedicated list views or shared configurations. Scheduling, legacy signatory, three role histories and authorization events remain view-only even for superusers. The authorization detail renders only selected assignment fields. School settings use the existing institution and campus heading convention. The admin form exposes the heading and branding uploads, excluding raw configuration JSON. No database grants changed.
+
+The owner accepted CR-08 after [CR-T14](../testing/Test_Matrix.md#stage-f-admin-usability) and separately authorized metadata-only 0008_admin_plural_labels on spa_dev. The two plural labels emitted no executable SQL. Migration status and unchanged application tables were verified. This authorization excluded spa_test.
+
+## Stage G signatory and reference decision
+
+The owner moved verification of actual personnel and positions to [pre-deployment operations](../Pre_Deployment.md). Creation still requires valid editable names and positions for all three roles. Neither automatic defaults nor prior appointments confer authority. Preserve per-role normalized uniqueness, atomic latest selection, protected links, copied values and historical blanks. The [reference review](../P0_Review.md) was accepted by the owner. Stage G, P0-02 and P0-03 are closed. Original development is 34/34 and corrective work is 9/9 (both 100%). Authorization covers local release preparation only.
+
+## Final P0 reconciliation, 19 December 2026
+
+| Task | Decision and evidence | Status |
 | --- | --- | --- |
-| P0-01 | Seven-day class hours, lunch exclusion, five consecutive teaching hours allowed, no midyear semester, flexible room capacity, Legal portrait, distinct PE and PATHFit codes and browser printing. | Maximum individual meeting duration, exact deadline and official meaning of SPA. |
-| P0-02 | The reconciled SRS, ERD and test matrix preserve UC-01 to UC-10 and TC-01 to TC-57. The protected original is the 17 December draft. | Incorporate final answers in the [version 1 draft](SRS.md) and obtain approval. The protected original remains unchanged. |
-| P0-03 | The protected BIT-CompTech-1A reference, corrected print files, CTU and Bagong Pilipinas marks, footer and Subjectcodes workbook were located. The authorized sheet contains 98 data rows. | Confirm current authorized individuals and positions for Prepared by, Certified True & Correct and Approved. Sample names and signatures are not authority. |
+| P0-01 | DEC-05, DEC-06 and DEC-09 govern scheduling. Five consecutive teaching hours are permitted and do not set a ceiling. The owner deferred the exact deadline and official expansion of SPA until further notice. Use SPA without expansion. | Complete under the roadmap provision for non-blocking answers. |
+| P0-02 | [Version 1](../P0_Review.md) reconciles the original analysis with the delivered system. Original UC and TC identifiers remain intact. | Owner accepted. |
+| P0-03 | All listed reference materials are accounted for. The owner approved both layouts. Current personnel cannot be established from print samples or editable defaults. | Owner accepted. Verify personnel privately before deployment. |
 
-### Questions for institutional confirmation
-
-1. Is there a maximum duration for a single meeting? If so, what is it?
-2. What is the exact deadline before the second semester?
-3. Does SPA have an official expansion? If so, what is it?
-
-Separate P0-03 reference follow-up
-
-Which names and titles are currently authorized for each role, or who maintains that information privately?
+These decisions supersede the open duration question in the earlier lunch review.
 
 ### Protected references for P0-03
 
 | Evidence under docs/references | Decision supported |
 | --- | --- |
-| BIT-CompTech-1A.pdf and pdf-design/ | Approved section reference, Legal portrait and browser layout. |
+| BIT-CompTech-1A.pdf and pdf-design/ | Approved section reference and corrected HTML, CSS, JavaScript and print assets. |
+| Program_by_Section_Sample.pdf and images/CtuGinatilan.jpg | Retained sample and additional campus image. Neither supersedes the approved design. |
 | images/ctu_logo.png, images/Bagong_Pilipinas.png and images/report_footer.png | The three production print images are available. |
 | Subject_Codes.xlsx | Subjectcodes is the approved sheet. The P7 import confirmed 98 records. |
 | SPA System Analysis and Design (2).pdf | Original 17 December draft preserved. Its title does not establish an expansion of SPA. |
 
 The approved role defaults are OIC-Campus Director for Prepared by and Approved, and Dean of Instruction for Certified True & Correct. A default title or a historical signature cannot identify a current authorized signer. Record confirmation through the protected source or responsible custodian. Keep personal details out of public documentation.
 
-All three P0 tasks remain open. Paper size, browser printing, subject code treatment and the two PDF designs require no further decision.
+All three P0 tasks are closed. Both PDF designs remain approved.
 
-## P1 Preparation Readiness
+## P1 Preparation Readiness (historical checkpoint)
 
 No technical blocker prevents P1 preparation:
 - Python 3.13.7 is installed.
@@ -242,4 +295,4 @@ The original approved P7 archive predates this clarification. The owner subseque
 
 Meeting creation, partial edits and shared sessions now reject any interval starting before 13:00 and ending after 12:00. Exact contact with either endpoint is allowed. Admin forms and ordinary model saves use the same rule. No migration, backfill or automatic correction was applied.
 
-A read-only audit of spa_dev found no lunch violations in two schedules with four meetings and zero shared sessions. This audit concerns lunch only. The earlier LEC overages remain unchanged. The maximum individual meeting duration, exact deadline and official meaning of SPA remain open.
+A read-only audit of spa_dev found no lunch violations in two schedules with four meetings and zero shared sessions. This audit concerns lunch only. The earlier LEC overages remain unchanged. At that checkpoint duration, date and terminology were unresolved. The final P0 decisions above supersede that status.

@@ -1,11 +1,23 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 import PublishedSchedules from './PublishedSchedules'
+import MeetingEditor from './MeetingEditor'
 
 function remainingHours(hours) {
   const minutes = Math.round(hours * 60)
   if (minutes % 60 === 0) return String(hours)
   return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'
+}
+
+async function checkLoginResponse(response) {
+  const isJson = response.headers.get('content-type')?.includes('application/json')
+  const body = isJson ? await response.json().catch(() => null) : null
+  if (response.ok && body) return
+  if (typeof body?.detail === 'string') throw new Error(body.detail)
+  if (response.status === 403) {
+    throw new Error('Sign-in request blocked (403). Refresh the page and check the site address before trying again.')
+  }
+  throw new Error(`Sign-in service returned an unexpected response (HTTP ${response.status}). Please try again.`)
 }
 
 function App() {
@@ -51,15 +63,7 @@ function App() {
     adviser: '',
   })
   const [selectedSubjectId, setSelectedSubjectId] = useState(null)
-  const [curriculumMeetings, setCurriculumMeetings] = useState([])
-  const [meetingForm, setMeetingForm] = useState({
-    instructor: '',
-    room: '',
-    component: 'LEC',
-    day: 'Monday',
-    start_time: '07:00',
-    duration_minutes: 60,
-  })
+  const selectedSubject = selectedCurriculum?.curriculum_subjects?.find(item => item.id === selectedSubjectId)
 
   const loadManagementData = async () => {
     const [yearResponse, semesterResponse] = await Promise.all([
@@ -131,18 +135,20 @@ function App() {
     event.preventDefault()
     setStatusMessage('')
     try {
-      await fetch('/api/csrf/', { credentials: 'include' })
+      const csrf = await fetch('/api/csrf/', { credentials: 'include' })
+      await checkLoginResponse(csrf)
+      const token = getCsrfToken()
+      if (!token) throw new Error('Sign-in requires cookies. Allow cookies for this site and refresh the page.')
       const response = await fetch('/api/management/auth/login/', {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
-          'X-CSRFToken': getCsrfToken(),
+          'X-CSRFToken': token,
         },
         body: JSON.stringify({ username, password }),
       })
-      const body = await response.json()
-      if (!response.ok) throw new Error(body.detail || 'Login failed.')
+      await checkLoginResponse(response)
       await loadManagementData()
       await Promise.all([loadP2Data(), loadSignatoryDefaults()])
       setPassword('')
@@ -165,7 +171,6 @@ function App() {
     }
     setSelectedCurriculum(null)
     setSelectedSubjectId(null)
-    setCurriculumMeetings([])
     setSemesterId('')
     setCurriculums([])
     setView('public')
@@ -226,7 +231,6 @@ function App() {
       setCurriculumForm({ name: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
       await loadSignatoryDefaults()
       setSelectedSubjectId(null)
-      setCurriculumMeetings([])
       setSelectedCurriculum(body)
       setView('curriculum')
     }
@@ -244,49 +248,21 @@ function App() {
     if (response.ok) await loadCurriculumDetail(selectedCurriculum.id)
   }
 
-  const removeCurriculumSubject = async (itemId) => {
+  const removeCurriculumSubject = async (item) => {
+    if (!window.confirm(`Remove ${item.subject_code} and all its meetings from this curriculum?`)) return
     await fetch('/api/csrf/', { credentials: 'include' })
-    await fetch(`/api/management/curriculum-subjects/${itemId}/`, {
+    const response = await fetch(`/api/management/curriculum-subjects/${item.id}/`, {
       method: 'DELETE',
       credentials: 'include',
       headers: { 'X-CSRFToken': getCsrfToken() },
     })
-    await loadCurriculumDetail(selectedCurriculum.id)
-  }
-
-  const loadMeetings = async (curriculumSubjectId) => {
-    setSelectedSubjectId(curriculumSubjectId)
-    const response = await fetch(`/api/management/curriculum-subjects/${curriculumSubjectId}/meetings/`, { credentials: 'include' })
-    if (response.ok) setCurriculumMeetings(await response.json())
-  }
-
-  const saveMeeting = async (event) => {
-    event.preventDefault()
-    if (!selectedSubjectId) return
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const response = await fetch(`/api/management/curriculum-subjects/${selectedSubjectId}/meetings/`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-      body: JSON.stringify(meetingForm),
-    })
-    const body = await response.json()
-    if (!response.ok) setStatusMessage(body.detail || 'Meeting could not be saved.')
-    else {
-      setStatusMessage('')
-      await loadMeetings(selectedSubjectId)
-      await loadCurriculumDetail(selectedCurriculum.id)
+    if (!response.ok) {
+      const body = await response.json()
+      setStatusMessage(body.detail || 'Subject could not be removed.')
+      return
     }
-  }
-
-  const removeMeeting = async (meetingId) => {
-    await fetch('/api/csrf/', { credentials: 'include' })
-    await fetch(`/api/management/meetings/${meetingId}/`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-    })
-    await loadMeetings(selectedSubjectId)
+    if (selectedSubjectId === item.id) setSelectedSubjectId(null)
+    setStatusMessage('')
     await loadCurriculumDetail(selectedCurriculum.id)
   }
 
@@ -640,7 +616,6 @@ function App() {
                 setSemesterId(event.target.value)
                 setStatusMessage('')
                 setSelectedSubjectId(null)
-                setCurriculumMeetings([])
               }}>
                 <option value="">Select a semester</option>
                 {semesters.map(term => (
@@ -688,7 +663,7 @@ function App() {
           <div className="folder-list">
             {curriculums.map((curriculum) => (
               <article key={curriculum.id}>
-                <button type="button" onClick={async () => { setSelectedSubjectId(null); setCurriculumMeetings([]); if (await loadCurriculumDetail(curriculum.id)) setView('curriculum') }}>{curriculum.name}</button>
+                <button type="button" onClick={async () => { setSelectedSubjectId(null); setStatusMessage(''); if (await loadCurriculumDetail(curriculum.id)) setView('curriculum') }}>{curriculum.name}</button>
                 <span>{curriculum.status}</span>
               </article>
             ))}
@@ -720,48 +695,18 @@ function App() {
             {(selectedCurriculum.curriculum_subjects || []).map((item) => (
               <article key={item.id}>
                 <span>{item.subject_code} - {item.subject_title}: LEC {remainingHours(item.lec_remaining)}/{item.copied_lec_hours} remaining, LAB {remainingHours(item.lab_remaining)}/{item.copied_lab_hours} remaining</span>
-                <button type="button" onClick={() => removeCurriculumSubject(item.id)}>Remove</button>
-                <button type="button" onClick={() => loadMeetings(item.id)}>Select the Teacher and Schedule</button>
+                <button type="button" onClick={() => removeCurriculumSubject(item)}>Remove</button>
+                <button type="button" onClick={() => { setStatusMessage(''); setSelectedSubjectId(item.id) }}>Select the Teacher and Schedule</button>
               </article>
             ))}
           </div>
-          {selectedSubjectId && (
-            <div className="scheduling-panel">
-              <h2>Monday-Sunday Scheduling</h2>
-              <form className="p2-form" onSubmit={saveMeeting}>
-                <select aria-label="instructor" value={meetingForm.instructor} onChange={(event) => setMeetingForm({...meetingForm, instructor: event.target.value})}>
-                  <option value="">Instructor</option>
-                  {managementTeachers.filter((teacher) => teacher.is_active).map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.first_name} {teacher.last_name}</option>)}
-                </select>
-                <select aria-label="room" value={meetingForm.room} onChange={(event) => setMeetingForm({...meetingForm, room: event.target.value})}>
-                  <option value="">Room</option>
-                  {rooms.filter((room) => room.is_active).map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
-                </select>
-                <select aria-label="component" value={meetingForm.component} onChange={(event) => setMeetingForm({...meetingForm, component: event.target.value})}>
-                  <option value="LEC">LEC</option>
-                  <option value="LAB">LAB</option>
-                </select>
-                <select aria-label="day" value={meetingForm.day} onChange={(event) => setMeetingForm({...meetingForm, day: event.target.value})}>
-                  {['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((day) => <option key={day} value={day}>{day}</option>)}
-                </select>
-                <input type="time" aria-label="Start time" value={meetingForm.start_time} onChange={(event) => setMeetingForm({...meetingForm, start_time: event.target.value})} />
-                <input type="number" aria-label="Duration in minutes" min="1" value={meetingForm.duration_minutes} onChange={(event) => setMeetingForm({...meetingForm, duration_minutes: Number(event.target.value)})} />
-                <button type="submit">Save Meeting</button>
-              </form>
-              {statusMessage && <p className="status-message">{statusMessage}</p>}
-              <div className="meeting-grid">
-                {['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((day) => (
-                  <div key={day}>
-                    <strong>{day}</strong>
-                    {curriculumMeetings.filter((meeting) => meeting.day === day).map((meeting) => (
-                      <button type="button" key={meeting.id} onClick={() => removeMeeting(meeting.id)}>
-                        {meeting.start_time}-{meeting.end_time} {meeting.component}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </div>
+          {statusMessage && <p role="status" className="status-message">{statusMessage}</p>}
+          {selectedSubject && (
+            <MeetingEditor key={selectedSubject.id} subject={selectedSubject} semester={selectedCurriculum.semester}
+              dayStart={classTypes.find(type => type.id === selectedCurriculum.class_type)?.starts_at.slice(0, 5)}
+              teachers={managementTeachers} rooms={rooms} getCsrfToken={getCsrfToken}
+              onRefresh={() => loadCurriculumDetail(selectedCurriculum.id)}
+              onClearStatus={() => setStatusMessage('')} />
           )}
         </section>
       )}

@@ -12,3 +12,19 @@
 .schedule-column:not(:first-child) { border-left-width: 1.5pt; }
 .column-title { border-bottom-width: 1.5pt; }
 .column-body > :not(:first-child) { border-top-width: 1.5pt; }
+
+/* Only tighten cells whose original layout did not fit. Keep the reference
+   component size (6.5pt) as the lower bound for all meeting text. */
+.meeting-block.fit {
+  padding: .45pt .75pt;
+  line-height: 1;
+  font-size: var(--meeting-size);
+}
+.meeting-block.fit > * { flex: none; width: 100%; }
+.meeting-block.fit .component {
+  display: inline;
+  white-space: nowrap;
+  margin-left: .25em;
+  font-size: inherit;
+}
+.print-error { padding: 24pt; overflow-wrap: anywhere; }

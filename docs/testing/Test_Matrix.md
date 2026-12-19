@@ -1,4 +1,121 @@
-# Test Matrix - Reconciled P0-02 Draft
+# SPA Test Matrix, version 1
+
+## Local v1.0.0 review, 19 December 2026
+
+The owner closed CR-09, P0-02 and P0-03. The [release notes](../release/Release_Notes.md) describe the subsequent Day print failure. No layout changes or full regression runs were made.
+
+| Focus | Evidence |
+| --- | --- |
+| Section printing | Chrome, Legal portrait. Night passed on one page. Day failed with a 55-character instructor name in six one-hour blocks. An extra warning page appeared and the blocks clipped instructor and room text. Hold official use pending correction and review. |
+| Teacher pagination | Three pages, 612 by 1008 points each. All 20 section identifiers occur six times each in the section column. Six common-room entries plus 60 rotating room entries. Twelve full titles, repeated headings and clear footers. The API counted 720 minutes. Physical printing remains open. |
+| Backup | spa_dev-20261219-194049-930147.sql, 36,401 bytes. SHA-256 e4356cb2f59483394729fc134eacb59f608825cea1758dcc41ba3fd841c0d946 matched the sidecar and an independent dump. |
+| Restore | The old spa_restore_test tables matched the prior 0005 rehearsal backup exactly. Preserved those tables. Restored into unused v100_ names there, remapping constraint names to avoid collisions. The ordered dump matched the transformed source byte for byte across 27 tables, 8 core migrations, 2 curricula with blank snapshots and 4 meetings. This database now contains both rehearsals. |
+| Populated recovery | With no live shared groups or populated role histories, a rolled-back spa_test fixture supplied SQL rows to temporary tables in spa_restore_test. Verified three latest roles and copied fields, 12 groups and authorization records, 120 participant/meeting matches, combined and rotating assignments. This supplemental check did not alter the restored copies. |
+| Archive | Isolated extraction verified 71 payload files and the internal manifest, external digest, all eight core migrations, frontend references, package lock, configuration defaults, documentation links and assets. The approved footer is JPEG encoded under its .png filename. The renderer detects the actual format. |
+
+Local review ZIP size is 1,021,176 bytes. SHA-256 is 3c0ac1fcb7744fe987e26eb4c429931d3297ddf798736797c4fb53bca2b6d01e.
+
+## Development migration 0007
+
+On 19 December 2026 the configured migration connection selected spa_dev on loopback port 3307. The server UUID matched spa-mysql84. The fresh 34,418-byte logical backup `backups/logical/spa_dev-20261219-192218-620874.sql` matched its SHA-256 sidecar and a second ordered dump. All 26 table definitions and data for every nonempty table were present. A final comparison still matched immediately before migration.
+
+The only pending migration was core 0007. The 0006 model columns, constraints and meeting relationships passed preflight. Two curricula and four meetings existed. There were no shared sessions, participants or role histories. The first comparison after migration stopped because it compared a filtered Python list with an unfiltered result tuple. An independent comparison of ordered SQL data against the verified pre-migration file confirmed preservation of every original row, including the six snapshot fields and three references per curriculum. The only added rows were the migration entry, the authorization content type and its four default Django permissions.
+
+Verified the 27-table result, empty authorization history, enforced session type and common-room CHECK, nullable common room, classroom and Director foreign keys and unique rotating-room pair. No migration remained pending at this checkpoint. The later Stage F label-only file is recorded below.
+
+## Stage F Admin usability
+
+CR-T14 passed in 19.908 seconds on the isolated spa_test database at core 0007. Only `core.stage_f_admin.AdminReview.test_cr_t14_lists` ran. The Django Admin system check reported zero issues. Synthetic rows were removed by their fixture IDs. No full regression suite or PDF test ran.
+
+- Opened list and detail pages for all 17 core models. Verified descriptive labels, corrected plurals, searches, selected filters and exclusion of raw configuration markers.
+- Verified superuser view-only controls on all 12 protected models. Direct add, change and delete returned HTTP 403 for the four newly registered histories. Bulk deletion preserved those records. CR-T13's future expectations were updated to reflect registration without rerunning that case.
+- Doubling the fixture rows did not increase query counts for meetings, sessions, participants or authorization lists. Both combined and rotating assignments displayed their correct rooms.
+- The owner accepted CR-08. Under separate authorization the migration account applied only 0008_admin_plural_labels to spa_dev on spa-mysql84. Both metadata operations emitted no executable SQL. All 26 tables outside django_migrations retained identical definitions and checksums. The migration record is present and the pending plan is empty. spa_test was outside this authorization.
+
+## Stage G documentation review
+
+CR-09 reconciled the [reference inventory](../P0_Review.md) and [operational checks](../Pre_Deployment.md). No regression tests or new institutional approvals are claimed. The owner accepted Stage G, P0-02 and P0-03.
+
+Synthetic screenshots show [meetings](stage-f/meetings.png), [sessions](stage-f/shared-sessions.png), [participants](stage-f/participants.png), [Makers](stage-f/makers.png) and [authorization history](stage-f/authorization-history.png).
+
+**Outstanding final release verification.** [Large-group PDF pagination](../design/PDF_Output.md#final-release-review) is pending.
+
+## Stage E shared teaching
+
+CR-T15 passed in five focused cases on the existing isolated MySQL spa_test at core 0007. The four API cases use Django TestCase. The fifth uses synthetic fixtures, headless Chrome, Playwright and the Vite build. See `backend/core/stage_e_tests.py` and `scripts/stage_e_browser.cjs`.
+
+| CR-T15 case | Verified result |
+| --- | --- |
+| Rotation, workload and output | Three distinct sections each consumed 270 of 300 LEC minutes. An independent one-minute conflict in each assigned room was rejected. Teacher workload was 270 minutes for both arrangements. Checked published-only teacher HTML and section print data for rooms and times. Dissolution retained one independent meeting and updated publication. |
+| Authorization and atomicity | Rejected anonymous, unsigned, tampered, replayed and stale proposals, duplicate or incompatible assignments, lunch, operating-hour and balance violations. A new room conflict invalidated confirmation. An injected write failure rolled back the group, meetings and audit event. |
+| Independent conversion | Rejected partial overlap, instructor, component and semester mismatches. Preview left the source independent. Confirmation retained its ID and recorded Director, authorization time and assignments. |
+| Edited meeting | A changed independent source invalidated a pending review. Fresh confirmation moved it to an exact existing booking without duplicating the meeting. |
+| Director workflow | Cancel sent no write and preserved the form. Verified rotating conversion, combined edit, group deletion, manual creation, adding/removing a section and retained audit history. |
+
+The initial browser run timed out selecting the instructor field during manual creation. After an explicit accessible label and layout adjustment, the affected case passed in 18.407 seconds. The two conversion checks passed in 1.244 seconds after support for moving an edited meeting. Targeted frontend lint and build passed. Prior shared-session test helpers now use review and confirmation. No unrelated suites ran. Print verification covered rendered HTML and section input data, without a physical printer or new PDF approval.
+
+[Combined review](stage-e/combined-review.png) · [Rotating review](stage-e/rotating-review.png) · [Shared editor](stage-e/edit-rotation.png)
+
+## Stage D availability and conflicts
+
+CR-T06 through CR-T08 passed in 33.844 seconds on the existing isolated MySQL spa_test using the production frontend build, headless Chrome, Playwright and a local Django server. The cases used synthetic records and fixture-specific cleanup. Targeted oxlint on App.jsx, MeetingEditor.jsx, AvailabilityGrid.jsx and availability.js and the Vite production build passed. No other suite or standalone login check ran.
+
+| ID | Evidence |
+| --- | --- |
+| CR-T06 | Anonymous availability request denied. Instructor shading appeared on selection, included Draft and Published bookings, switched with the instructor and excluded another semester. The edited row and an authorized shared peer were excluded. The shared meeting stayed read-only. |
+| CR-T07 | A 09:11–09:49 block occupied exactly 38 minutes. An 18:42–19:27 block displayed 18 minutes inside Day hours. The full interval and an evening-only booking appeared below the grid. Outside bookings still blocked overlaps. Both touching boundaries were allowed and a one-minute overlap blocked saving. Checked both selection orders, seven lunch cells and horizontal scrolling at 390 px. |
+| CR-T08 | Instructor, room and section warnings linked to weekly dialogs. Closing preserved the edit. A deliberately stale preview allowed one PATCH through to Django, which refused it with HTTP 400. The refreshed warning disabled Save. Stored meetings and publication status were unchanged. |
+
+The prior CR-T10 browser script now expects the Friday booking conflict to block submission in the editor. CR-T08 covers the server rejection when the browser has stale data. CR-T10 was not rerun.
+
+## Stage C meeting editor
+
+Only CR-T09 through CR-T11 ran. All three passed in 30.390 seconds using headless Chrome, Playwright, the Vite production build, a loopback Django server and synthetic fixtures on the existing MySQL spa_test at core 0006. The runner uses signed-cookie test sessions and removes its own fixture rows without flushing the database. See `backend/core/stage_c_browser.py` and `scripts/stage_c_browser.cjs`. Targeted oxlint on App.jsx and MeetingEditor.jsx and the frontend production build passed. No Stage A or B suite was repeated.
+
+| ID | Verified behavior |
+| --- | --- |
+| CR-T09 | All six saved values reopened. The calculated end and balance updated for a 31-minute draft. Cancel restored the saved values on reopening. A shared meeting opened read-only. No meeting mutation requests occurred. |
+| CR-T10 | Excess LEC minutes, lunch overlap, outside hours and another booking were rejected. A one-minute shift overlapping the original interval used the full remaining balance and kept publication. Changing instructor, room, day, duration and component preserved row IDs, credited the old component and returned the incomplete schedule to Draft. |
+| CR-T11 | With an unsaved time change the confirmation identified the original interval. Dismissal sent no request. Confirmation sent exactly one DELETE, restored 75 LEC minutes, preserved LAB and shared meetings and returned the curriculum to Draft. |
+
+## Stage A shared-session verification
+
+Five selected P4SchedulingTests passed in 12.749 seconds on the existing isolated MySQL spa_test at core 0006. The runner used the verified connection directly without creating or destroying a database. No other suite ran. The following supplementary identifiers preserve the original TC identifiers.
+
+| ID | Test | Verified result |
+| --- | --- | --- |
+| CR-T01 | test_cr_t01_different_sessions | A move into another group was refused. Two separate authorized groups with identical physical details still conflicted. |
+| CR-T02 | test_cr_t02_authorized_group | Valid peers shared one interval. An ordinary conflicting POST could not claim a session ID. |
+| CR-T03 | test_cr_t03_invalid_relationships | Resource, interval, component, authorization and membership mismatches failed closed. Inconsistent group removal and a possible legacy meeting deletion were refused. |
+| CR-T04 | test_cr_t04_participant_validation | Duplicate participants, mixed semesters and mismatched components were rejected. Both unique database constraints rejected duplicate rows. |
+| CR-T05 | test_cr_t05_group_lifecycle | Individual changes were blocked. Lunch and excess minutes were rejected. Injected failures rolled back edits and deletes. Retained meeting IDs, participant replacement, minute balances, publication changes and unrelated LAB rows were verified. |
+
+The owner accepted CR-01 and CR-02. No Stage A tests were repeated for migration or Stage B.
+
+## Development migration 0006
+
+On 19 December 2026 the local server UUID matched spa-mysql84 on port 3307. The fresh spa_dev backup `backups/logical/spa_dev-20261219-160600-288643.sql` (33,445 bytes) matched its SHA-256 sidecar and an independent dump. Another comparison immediately before migration confirmed unchanged contents. All 26 InnoDB tables were present. No restore was performed.
+
+The only pending migration was core 0006. Two curricula and four meetings existed with no orphan meeting references, shared sessions or participants. After application, every original column value in every existing row matched the pre-migration snapshot. Only the migration log gained a row. The nullable foreign key references the shared session primary key, all four historical links remain NULL, both composite unique indexes have the expected columns in order and no migration remains pending.
+
+## Stage B Admin verification
+
+Only CR-T12 and CR-T13 ran on the existing isolated spa_test with core 0006 and restricted runtime credentials. Both passed in 6.657 seconds. Django's Admin system check reported zero issues.
+
+| ID | Test | Verified result |
+| --- | --- | --- |
+| CR-T12 | test_cr_t12_admin_scheduling | A superuser could view eight protected model types across both tests. Scheduling add, change and delete requests returned 403. Bulk deletion preserved rows. Session membership, meeting times, copied balances, publication and calendar controls remained protected. Room creation form access remained available. |
+| CR-T13 | test_cr_t13_admin_signatories | Populated and blank curriculum snapshots, references and legacy Signatory rows remained unchanged. Maker, Checker and Approver had no registered write URLs and all latest records remained intact. CR-T14 verifies the subsequent read-only registrations and write refusals. |
+
+## P0 evidence review, 19 December 2026
+
+Documentation review only. No tests were run for this reconciliation. Original expectations below are traceability records. Historical pass results apply only to the checks described.
+
+| Scope | Existing evidence and limits |
+| --- | --- |
+| P0-01, TC-17 to TC-27, TC-37 to TC-38 | Positive minute durations and unequal splits are allowed. The server sums each component independently and excludes the edited row. Existing minute and lunch tests cover boundaries. No dedicated unequal multi-day run is claimed. |
+| P0-02, TC-36 to TC-38, TC-44 to TC-54, SCH-04 | CR-T01–05 cover shared identity and transactional integrity, CR-T06–08 availability and conflicts, CR-T09–11 meeting changes, CR-T12–14 Admin protections and usability, and CR-T15 combined and rotating assignments. Version 1 accepted. |
+| P0-03, TC-43, PDF-01, PDF-02 | Both designs approved. P5-S and P7 evidence covers snapshots and print behavior. Test identities and layout approval cannot establish personnel authority. Confirm current signers privately before deployment. |
 
 Preserve TC-01 to TC-57 and extra test IDs unchanged.
 
@@ -49,7 +166,7 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 | OPS-01 | A backup restores into a throwaway database and reproduces the same schedule. |
 | OPS-02 | School-network devices view only Published schedules. Edit and draft endpoints remain denied, and nothing is exposed to the internet. |
 
-**P0 acceptance clarification.** No class or shared session may overlap 12:00 to 13:00. A meeting ending at noon or starting at 13:00 does not overlap lunch. Five consecutive teaching hours are permitted. These criteria do not establish a maximum meeting duration. See the focused lunch checks below.
+**P0 acceptance clarification.** No class or shared session may overlap 12:00 to 13:00. A meeting ending at noon or starting at 13:00 does not overlap lunch. Five consecutive teaching hours are permitted. The owner confirmed no additional fixed maximum meeting duration. See the focused lunch checks below.
 
 ## P1 Gate Verification
 
