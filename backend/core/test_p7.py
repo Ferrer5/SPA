@@ -79,6 +79,8 @@ class SemesterAcceptanceTests(TestCase):
         response = client.post(f'/api/management/semesters/{self.second.pk}/curricula/', {
             'name': 'New term', 'adviser': self.teacher.pk, 'class_type': self.day.pk,
             'student_count': 30, 'semester': self.first.pk,
+            'maker_full_name': 'Test Maker', 'checker_full_name': 'Test Checker',
+            'approver_full_name': 'Test Approver',
         })
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data['semester'], self.second.pk)

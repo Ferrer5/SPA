@@ -1,0 +1,44 @@
+# Entity relationship diagram
+
+The diagram shows the scheduling domain. Django authentication and framework tables are omitted. Each line runs from a referenced record to its dependents.
+
+```mermaid
+erDiagram
+    SchoolYear ||--o{ Semester : contains
+    Semester ||--o{ Curriculum : groups
+    ClassType ||--o{ Curriculum : bounds
+    Teacher ||--o{ Curriculum : advises
+    Curriculum ||--o{ CurriculumSubject : includes
+    Subject ||--o{ CurriculumSubject : supplies
+    Teacher o|--o{ CurriculumSubject : lecture_instructor
+    Teacher o|--o{ CurriculumSubject : laboratory_instructor
+    CurriculumSubject ||--o{ Meeting : schedules
+    Teacher ||--o{ Meeting : teaches
+    Room ||--o{ Meeting : hosts
+    Maker o|--o{ Curriculum : prepared_by
+    Checker o|--o{ Curriculum : certified_by
+    Approver o|--o{ Curriculum : approved_by
+    Teacher ||--o{ SharedTeachingSession : leads
+    Room ||--o{ SharedTeachingSession : houses
+    SharedTeachingSession ||--o{ SharedTeachingSessionParticipant : links
+    Curriculum ||--o{ SharedTeachingSessionParticipant : participates
+    CurriculumSubject ||--o{ SharedTeachingSessionParticipant : accounts_for
+```
+
+## Keys and invariants
+
+| Entity | Important fields and constraints |
+| --- | --- |
+| SchoolYear, Semester | Unique year name and unique term within a year. |
+| ClassType, Teacher, Room | Time bounds, named instructor and room. Teacher and room records support deactivation. |
+| Curriculum | Semester, class type, adviser, name, major, student count, assignment and publication state. Unique semester and name. |
+| CurriculumSubject | One subject per curriculum. Copy code, title, LEC and LAB units and hours. Instructor links may differ by component. |
+| Meeting | Curriculum subject, actual teacher, room, component, day, start and end. End follows start. |
+| SharedTeachingSession, SharedTeachingSessionParticipant | One authorized physical session links distinct curriculum subjects. Each participant retains its own component accounting. |
+| SchoolSettings, Signatory | Singleton branding settings and independent legacy signatory records. Neither supplies missing historical assignments. |
+
+## Signatory history
+
+Maker, Checker and Approver each store an ID, full name, position, normalized name and position, nullable status and creation and update timestamps. The normalized pair is unique per role. Status is NULL or latest, with at most one latest row per role.
+
+Each new Curriculum requires all three protected references and six copied fields. The pairs are maker_full_name and maker_position, checker_full_name and checker_position, approver_full_name and approver_position. Nullable links and blank snapshot columns remain available for historical records only. Printing reads the copies.

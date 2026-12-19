@@ -11,11 +11,11 @@ Status vocabulary:
 | DEC-02 | Scope | **Confirmed** | One school and one Campus Director. Multi-campus support and schedule versioning are out of scope. |
 | DEC-03 | Terminology | **Confirmed** | Screens say "Curriculums". Day or Night is called "class type". |
 | DEC-04 | Combined classes | **Confirmed** | Combined classes are allowed only through an authorized shared teaching session. Separate curriculums remain independent scheduling units: a shared room or teacher does not by itself authorize a combined session, and independent overlapping bookings remain conflicts. |
-| DEC-05 | Day and night hours | **Confirmed / Open** | Day classes operate from 07:00 to 19:00. Night classes operate from 16:00 to 21:00. Weekend-specific hours remain open. |
+| DEC-05 | Day and night hours | **Confirmed** | Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. |
 | DEC-06 | Contact hours and teachers | **Confirmed** | 1 LEC unit = 1 hour per week and 1 LAB unit = 3 hours per week. LEC and LAB of the same subject may be handled by different instructors. |
 | DEC-07 | Public visibility | **Confirmed** | LAN visitors may view published curriculum and teacher schedules without accounts. Management and draft pages remain protected; school authorization remains required before LAN deployment. |
-| DEC-08 | Official output | **Confirmed** | The teacher-approved Program by Section reference is `docs/references/BIT-CompTech-1A.pdf`. Output is Legal 8.5 x 14 inches in portrait, with CTU and Bagong Pilipinas marks, LEC/LAB labels, merged schedule meetings, right signatory rail, subject summary and footer. Final institutional printed sign-off remains in P7. |
-| DEC-09 | School policies | **Proposed / provisional** | Lunch break is 12:00 to 13:00. Five consecutive teaching hours are allowed. No maximum individual class duration has been confirmed. No midyear term is proposed. Room capacity must remain within safe occupancy limits. Final written confirmation is pending. |
+| DEC-08 | Official output | **Confirmed** | The teacher-approved Program by Section reference is `docs/references/BIT-CompTech-1A.pdf`. Output is Legal 8.5 x 14 inches in portrait, with CTU and Bagong Pilipinas marks, LEC/LAB labels, merged schedule meetings, right signatory rail, subject summary and footer. The owner approved the PDF designs at P7 closure. No separate physical sign-off is recorded. |
+| DEC-09 | School policies | **Confirmed except meeting duration limit** | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. The maximum duration of an individual meeting remains unconfirmed. |
 | DEC-10 | Import | **Confirmed** | PE and PATHFit subjects are distinct subjects with independent codes, titles, units and scheduling records. Import remains limited to the `Subjectcodes` sheet. Existing 98 workbook records are preserved; no missing PATHFit records are invented. |
 | DEC-11 | Published edits | **Confirmed** | Edit in place. A save that causes a conflict is refused. An incomplete edit returns a curriculum to Draft and removes it from the public view. Complete edits show on the homepage at once. |
 | DEC-12 | Stack | **Confirmed** | Django, Django REST Framework, MySQL and React. React with TypeScript is optional. P1-01 will check and pin versions. |
@@ -54,22 +54,36 @@ Missing or noteworthy:
 - `mysql` is not available on `PATH`, although MySQL 8.4.13 is installed at `C:\Program Files\MySQL\MySQL Server 8.4\bin\mysql.exe`.
 - `mysql-connector-python` is not installed.
 
-## P0 reconciliation at P7 review
+## Deferred P0 reconciliation after P7 closure
 
 | Task | Confirmed evidence | Still open |
 | --- | --- | --- |
-| P0-01 | DEC-05 Day 07:00-19:00 and Night 16:00-21:00, DEC-08 Legal portrait, DEC-10 independent PE and PATHFit records, DEC-13 browser print. | Weekend hours, exact deadline before second semester, any official expansion of SPA and final DEC-09 confirmation. |
-| P0-02 | The reconciled SRS, ERD and test matrix preserve UC-01 to UC-10 and TC-01 to TC-57. The protected original is the 17 December draft. | Apply the final answers to the analysis and obtain version 1 approval. The source has not been overwritten. |
+| P0-01 | Seven-day class hours, lunch exclusion, five consecutive teaching hours allowed, no midyear semester, flexible room capacity, Legal portrait, distinct PE and PATHFit codes and browser printing. | Maximum individual meeting duration, exact deadline and official meaning of SPA. |
+| P0-02 | The reconciled SRS, ERD and test matrix preserve UC-01 to UC-10 and TC-01 to TC-57. The protected original is the 17 December draft. | Incorporate final answers in the [version 1 draft](SRS.md) and obtain approval. The protected original remains unchanged. |
 | P0-03 | The protected BIT-CompTech-1A reference, corrected print files, CTU and Bagong Pilipinas marks, footer and Subjectcodes workbook were located. The authorized sheet contains 98 data rows. | Confirm current authorized individuals and positions for Prepared by, Certified True & Correct and Approved. Sample names and signatures are not authority. |
 
 ### Questions for institutional confirmation
 
-1. What hours apply on Saturdays and Sundays for each class type?
-2. Confirm or correct the proposed noon to 13:00 lunch break, allowance for five consecutive teaching hours, no midyear term and occupancy-based room limits. Is there a maximum duration for one meeting?
-3. What is the exact deadline before the second semester? Does SPA have an official expansion?
-4. Which names and titles are currently authorized for each role, or who maintains that information privately?
+1. Is there a maximum duration for a single meeting? If so, what is it?
+2. What is the exact deadline before the second semester?
+3. Does SPA have an official expansion? If so, what is it?
 
-No complete P0 task was closed solely on partial evidence. Paper size and the browser print engine require no further decision.
+Separate P0-03 reference follow-up
+
+Which names and titles are currently authorized for each role, or who maintains that information privately?
+
+### Protected references for P0-03
+
+| Evidence under docs/references | Decision supported |
+| --- | --- |
+| BIT-CompTech-1A.pdf and pdf-design/ | Approved section reference, Legal portrait and browser layout. |
+| images/ctu_logo.png, images/Bagong_Pilipinas.png and images/report_footer.png | The three production print images are available. |
+| Subject_Codes.xlsx | Subjectcodes is the approved sheet. The P7 import confirmed 98 records. |
+| SPA System Analysis and Design (2).pdf | Original 17 December draft preserved. Its title does not establish an expansion of SPA. |
+
+The approved role defaults are OIC-Campus Director for Prepared by and Approved, and Dean of Instruction for Certified True & Correct. A default title or a historical signature cannot identify a current authorized signer. Record confirmation through the protected source or responsible custodian. Keep personal details out of public documentation.
+
+All three P0 tasks remain open. Paper size, browser printing, subject code treatment and the two PDF designs require no further decision.
 
 ## P1 Preparation Readiness
 
@@ -166,7 +180,7 @@ P2 verified test count: 7 P2 tests; 16 P1+P2 tests total.
 - P5-01: Passed. Publish requires exact complete LEC/LAB scheduled hours; published curricula return to Draft when edits remove required hours.
 - P5-02: Passed. Public curricula and teacher schedules expose only Published records; public curriculum search and term filtering are available.
 - P5-03: Passed implementation verification. The approved reference layout is reproduced in a browser-print HTML/CSS view using Legal portrait paper, dynamic database data, CTU and Bagong Pilipinas assets, merged schedule cells, LEC/LAB labels, right signatory rail, subject totals and footer.
-- P5-04: Passed synthetic visual verification for one Day and one Night one-page sample. Final institutional printed sign-off remains reserved for P7.
+- P5-04: Passed synthetic visual verification for one Day and one Night one-page sample. See P7 closure below for subsequent local approval.
 - PDF-01/PDF-02 targeted acceptance: 2 PDF tests passed.
 - P3 frontend test/lint/build: passed.
 
@@ -204,4 +218,28 @@ The owner authorized P7-01, P7-02, a single rehearsal on existing spa_test, expl
 
 The public selector starts with the most recent published year and term. The Campus Director must select a term explicitly. The teacher proposal uses a chronological Legal portrait table with the existing campus header, images and footer. It has no copied signature or new approval chain. No section design file was changed.
 
-See [evidence](../release/Acceptance.md). Local automation does not constitute a director signature, institutional print approval or LAN validation. Keep P7 open pending those applicable human decisions. HSTS remains deferred. Historical LEC overages remain unchanged.
+See [evidence](../release/Acceptance.md). Local automation does not constitute a director signature, institutional print approval or LAN validation. The owner subsequently closed P7 on the local evidence. HSTS remains deferred. Historical LEC overages remain unchanged.
+
+## Release review correction and design approval
+
+The owner approved the Program by Section and Teacher Schedule designs. This approval covers the layouts only. New schedules require a valid name and position for Maker, Checker and Approver after applying editable defaults. Historical blanks remain unchanged. Sanitized requirements, relationship, UI/UX and print documentation are included in the candidate.
+
+## P7 owner closure, 19 December 2026
+
+The owner accepted the P7-01 local rehearsal, both PDF designs and the P7-02 release package. P7 is closed at 31/34 completed tasks (91.18%). The only remaining work is deferred P0 reconciliation.
+
+The original approved archive is preserved at release/approved-P7/SPA-P7-review.zip. Its recorded SHA-256 is `acbb3dcffb5f3ed98f46c9cfaa3eb68a3c256a0ac3690d83f8a48557e92c9637`. The archive and its checksum remain unchanged. Approval does not imply a school LAN rehearsal, physical print sign-off or permission to deploy.
+
+## P0 scheduling policy confirmation
+
+The owner confirmed DEC-05 for all seven days. Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible.
+
+The five-hour allowance does not establish a maximum for a single meeting or a cap on consecutive teaching hours. No numerical room limit was supplied. Other approved scheduling rules remain unchanged.
+
+The original approved P7 archive predates this clarification. The owner subsequently authorized backend lunch validation and regeneration of the local package.
+
+## Lunch validation follow-up
+
+Meeting creation, partial edits and shared sessions now reject any interval starting before 13:00 and ending after 12:00. Exact contact with either endpoint is allowed. Admin forms and ordinary model saves use the same rule. No migration, backfill or automatic correction was applied.
+
+A read-only audit of spa_dev found no lunch violations in two schedules with four meetings and zero shared sessions. This audit concerns lunch only. The earlier LEC overages remain unchanged. The maximum individual meeting duration, exact deadline and official meaning of SPA remain open.

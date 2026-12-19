@@ -484,6 +484,41 @@ class P3CurriculumTests(TestCase):
             },
         )
 
+    def test_required_creation_signatories_preserve_blank_history(self):
+        legacy = Curriculum.objects.create(semester=self.semester, class_type=self.class_type,
+                                           adviser=self.adviser, name='Historical', student_count=20)
+        missing = self.create_curriculum('Missing')
+        self.assertEqual(missing.status_code, 400)
+        for role in ('maker', 'checker', 'approver'):
+            self.assertIn(role + '_full_name', missing.data)
+
+        invalid = self.create_curriculum('Invalid', maker_full_name='  ', maker_position='',
+                                         checker_full_name='123', checker_position='  ',
+                                         approver_full_name='---', approver_position='x' * 201)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(set(invalid.data), {role + suffix for role in ('maker', 'checker', 'approver')
+                                             for suffix in ('_full_name', '_position')})
+        self.assertEqual(Curriculum.objects.count(), 1)
+        for model in (Maker, Checker, Approver):
+            self.assertFalse(model.objects.exists())
+
+        valid = self.create_curriculum('Complete', maker_full_name='Test Maker',
+                                       checker_full_name='Test Checker', approver_full_name='Test Approver')
+        self.assertEqual(valid.status_code, 201, valid.data)
+        rejected = self.create_curriculum('Cleared', checker_position='   ', maker_full_name='Replacement')
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn('checker_position', rejected.data)
+        legacy.refresh_from_db()
+        for role, model in [('maker', Maker), ('checker', Checker), ('approver', Approver)]:
+            self.assertIsNone(getattr(legacy, role + '_id'))
+            self.assertEqual(getattr(legacy, role + '_full_name'), '')
+            self.assertEqual(getattr(legacy, role + '_position'), '')
+            person = model.objects.get()
+            self.assertEqual(person.status, 'latest')
+            self.assertEqual(valid.data[role], person.pk)
+            self.assertEqual(valid.data[role + '_full_name'], person.full_name)
+            self.assertTrue(valid.data[role + '_position'])
+
     def test_signatory_defaults_and_history(self):
         url = '/api/management/signatory-defaults/'
         self.assertEqual(APIClient().get(url).status_code, 403)
@@ -531,27 +566,32 @@ class P3CurriculumTests(TestCase):
                     model.objects.create(full_name=name, position='Title', status=status)
 
     def test_signatory_rollback(self):
-        self.create_curriculum('A', maker_full_name='Original')
+        self.create_curriculum('A', maker_full_name='Original', checker_full_name='Original Checker',
+                               approver_full_name='Original Approver')
         with patch.object(Curriculum, 'save', side_effect=IntegrityError):
             failed = self.create_curriculum('B', maker_full_name='Replacement',
                                             checker_full_name='Checker', approver_full_name='Approver')
         self.assertEqual(failed.status_code, 409)
         self.assertEqual(Maker.objects.get().status, 'latest')
         self.assertEqual(Maker.objects.get().full_name, 'Original')
-        self.assertFalse(Checker.objects.exists())
-        self.assertFalse(Approver.objects.exists())
+        self.assertEqual(Checker.objects.get().full_name, 'Original Checker')
+        self.assertEqual(Approver.objects.get().full_name, 'Original Approver')
         self.assertFalse(Curriculum.objects.filter(name='B').exists())
 
+    def create_signed_curriculum(self, **kwargs):
+        return self.create_curriculum(maker_full_name='Test Maker', checker_full_name='Test Checker',
+                                      approver_full_name='Test Approver', **kwargs)
+
     def test_negative_and_duplicate_curriculum_validation(self):
-        negative = self.create_curriculum(student_count=-5)
+        negative = self.create_signed_curriculum(student_count=-5)
         self.assertEqual(negative.status_code, 400)
-        first = self.create_curriculum()
-        duplicate = self.create_curriculum()
+        first = self.create_signed_curriculum()
+        duplicate = self.create_signed_curriculum()
         self.assertEqual(first.status_code, 201)
         self.assertEqual(duplicate.status_code, 400)
 
     def test_eight_subject_totals_and_preparation_count(self):
-        created = self.create_curriculum()
+        created = self.create_signed_curriculum()
         curriculum_id = created.data['id']
         subjects = []
         for index in range(8):
@@ -582,7 +622,7 @@ class P3CurriculumTests(TestCase):
 
     def test_subject_snapshot_is_not_changed_by_master_edit(self):
         subject = Subject.objects.create(code='SNAP 1', title='Snapshot Subject', lec_units=2, lab_units=1)
-        created = self.create_curriculum()
+        created = self.create_signed_curriculum()
         curriculum_id = created.data['id']
         added = self.client.post(
             f'/api/management/curricula/{curriculum_id}/subjects/',
@@ -600,7 +640,7 @@ class P3CurriculumTests(TestCase):
         self.assertEqual(selected['copied_lab_units'], 1)
 
     def test_remove_and_add_subject_updates_preparation_count(self):
-        created = self.create_curriculum()
+        created = self.create_signed_curriculum()
         curriculum_id = created.data['id']
         subject1 = Subject.objects.create(code='PREP 1', title='Prep 1', lec_units=1, lab_units=0)
         subject2 = Subject.objects.create(code='PREP 2', title='Prep 2', lec_units=1, lab_units=0)
@@ -659,6 +699,68 @@ class P4SchedulingTests(TestCase):
             data,
         )
 
+    def test_lunch_create(self):
+        data = dict(instructor=self.teacher.id, room=self.room.id, component='LAB', day='Saturday')
+        for start, duration in [('11:59', 2), ('12:00', 60), ('12:15', 10),
+                                ('12:59', 2), ('11:30', 120)]:
+            with self.subTest(start=start, duration=duration):
+                response = self.post_meeting(dict(data, start_time=start, duration_minutes=duration))
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('12:00-13:00', response.data['detail'])
+        self.assertFalse(Meeting.objects.exists())
+        for start in ('11:00', '13:00'):
+            response = self.post_meeting(dict(data, start_time=start, duration_minutes=60))
+            self.assertEqual(response.status_code, 201, response.data)
+
+    def test_lunch_edit(self):
+        response = self.post_meeting(dict(instructor=self.teacher.id, room=self.room.id,
+                                          component='LEC', day='Sunday', start_time='11:00',
+                                          duration_minutes=60))
+        self.assertEqual(response.status_code, 201)
+        meeting = Meeting.objects.get()
+        url = f'/api/management/meetings/{meeting.pk}/'
+        for change in ({'duration_minutes': 61}, {'start_time': '12:59'}):
+            response = self.client.patch(url, change)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('12:00-13:00', response.data['detail'])
+            meeting.refresh_from_db()
+            self.assertEqual(str(meeting.start_time), '11:00:00')
+            self.assertEqual(str(meeting.end_time), '12:00:00')
+        for start in ('13:00', '11:00'):
+            self.assertEqual(self.client.patch(url, {'start_time': start}).status_code, 200)
+
+    def test_lunch_shared_session(self):
+        other = Curriculum.objects.create(semester=self.semester, class_type=self.class_type,
+                                          adviser=self.adviser, name='Second section', student_count=30)
+        item = CurriculumSubject.objects.create(curriculum=other, subject=self.subject, copied_lec_hours=2)
+        data = dict(instructor=self.teacher.id, room=self.room.id, component='LEC', day='Wednesday',
+                    participants=[{'curriculum_subject': row.pk} for row in (self.curriculum_subject, item)])
+        url = '/api/management/shared-sessions/'
+        for start, duration in [('11:30', 120), ('12:00', 1), ('12:59', 2)]:
+            response = self.client.post(url, dict(data, start_time=start, duration_minutes=duration), format='json')
+            self.assertEqual(response.status_code, 400)
+            self.assertIn('12:00-13:00', response.data['detail'])
+        for model in (SharedTeachingSession, SharedTeachingSessionParticipant, Meeting):
+            self.assertFalse(model.objects.exists())
+        for start in ('11:00', '13:00'):
+            response = self.client.post(url, dict(data, start_time=start, duration_minutes=60), format='json')
+            self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(SharedTeachingSession.objects.count(), 2)
+        self.assertEqual(SharedTeachingSessionParticipant.objects.count(), 4)
+        self.assertEqual(Meeting.objects.count(), 4)
+
+    def test_lunch_model_validation(self):
+        from django.core.exceptions import ValidationError
+
+        data = dict(instructor=self.teacher, room=self.room, component='LEC', day='Friday',
+                    start_time='11:59:59', end_time='12:00:01')
+        for row in (Meeting(curriculum_subject=self.curriculum_subject, **data),
+                    SharedTeachingSession(**data)):
+            with self.assertRaisesMessage(ValidationError, '12:00-13:00'):
+                row.full_clean()
+            with self.assertRaisesMessage(ValidationError, '12:00-13:00'):
+                row.save()
+
     def test_invalid_durations(self):
         for field in ({'duration_minutes': 1440}, {'length_hours': 'invalid'}):
             response = self.post_meeting(dict(instructor=self.teacher.id, room=self.room.id,
@@ -672,7 +774,7 @@ class P4SchedulingTests(TestCase):
                         start_time='07:00', component=component, duration_minutes=limit - 1)
             first = self.post_meeting(data)
             self.assertEqual(first.status_code, 201, first.data)
-            data.update(start_time='12:00', duration_minutes=2)
+            data.update(start_time='13:00', duration_minutes=2)
             excess = self.post_meeting(data)
             self.assertEqual(excess.status_code, 400)
             self.assertIn('remaining ' + component, excess.data['detail'])

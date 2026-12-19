@@ -24,6 +24,8 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
+    LUNCH_ERROR,
+    overlaps_lunch,
     ClassType,
     Curriculum,
     CurriculumSubject,
@@ -1318,6 +1320,8 @@ def _parse_meeting_payload(request, curriculum_subject, meeting=None):
     if end_minutes >= 1440:
         return None, 'Meeting must end within the same day.'
     end_time = datetime.strptime(_minutes_to_time(end_minutes), '%H:%M:%S').time()
+    if overlaps_lunch(start_time, end_time):
+        return None, LUNCH_ERROR
     try:
         room = Room.objects.select_for_update().get(pk=room_id, is_active=True)
         instructor = Teacher.objects.select_for_update().get(pk=instructor_id, is_active=True)
@@ -1453,6 +1457,8 @@ def shared_teaching_session_list_create(request):
         return Response({'detail': 'Meeting must end within the same day.'}, status=400)
     end_time = datetime.strptime(_minutes_to_time(end_minutes), '%H:%M:%S').time()
     start_time = datetime.strptime(str(start_value), '%H:%M').time()
+    if overlaps_lunch(start_time, end_time):
+        return Response({'detail': LUNCH_ERROR}, status=400)
     with transaction.atomic():
         try:
             instructor = Teacher.objects.select_for_update().get(pk=instructor_id, is_active=True)

@@ -1,10 +1,23 @@
-# SPA Software Requirements Specification - Reconciled P0-02 Draft
+# SPA Software Requirements Specification - Version 1 draft
 
 Primary reference: `../references/SPA System Analysis and Design (2).pdf`
 
 Roadmap: `../SPA_Development_Roadmap.md`
 
-This reconciliation preserves UC-01 to UC-10, TC-01 to TC-57, all phase IDs and all 26 task IDs.
+Reconciled on 19 December 2026 after local P7 acceptance. This draft preserves UC-01 through UC-10, [TC-01 through TC-57](../testing/Test_Matrix.md), the original 26 roadmap IDs and the eight P5-S extensions. The protected source remains unchanged.
+
+## Scope and decision status
+
+SPA serves one school and one Campus Director. The director edits schedules in place. Multi-campus management and schedule versioning are outside scope. Both PDF designs and the local package were accepted. Network deployment requires separate written administrator authorization.
+
+| Decision | Confirmed requirement | Answer still needed |
+| --- | --- | --- |
+| P0-01 / DEC-05 | Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. | Resolved. |
+| P0-01 / DEC-09 | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. | Maximum individual meeting duration. |
+| P0-01 / DEC-14 and terminology | Completion is due before the second semester. SPA is the project name. | Exact date and whether SPA has an official expansion. |
+| P0-03 | The reference PDF, branding and workbook are accounted for. The three signatory roles and their editable defaults are defined. | Confirmation of current names and titles through an authorized private source. |
+
+P0-02 remains a draft pending incorporation of institutional answers and version 1 approval. The [decision log](Decision_Log.md#deferred-p0-reconciliation-after-p7-closure) records the evidence and questions. No sample identity, assumed policy or deployment date is adopted here.
 
 ## Reconciled use cases
 
@@ -23,10 +36,9 @@ This reconciliation preserves UC-01 to UC-10, TC-01 to TC-57, all phase IDs and 
 
 ## Scheduling rules
 
-- Day meetings use 07:00 to 19:00.
-- Night meetings use 16:00 to 21:00.
-- Weekend-specific permitted hours remain open.
-- A meeting may start on a whole hour and must end after it starts.
+- Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday.
+- No class or shared session may overlap 12:00 to 13:00. A class may end at 12:00 or start at 13:00, subject to the other scheduling rules. The server checks the resulting start and end times on creation and edit, including when only duration changes. Reject an overlap before writing any shared session, participant or meeting.
+- Meeting times are evaluated in minutes. A meeting must end after it starts.
 - LEC and LAB component hours remain independent. LEC is 1 hour per unit; LAB is 3 hours per unit.
 - LEC and LAB may have different instructors.
 - Draft and Published meetings both participate in independent conflict checks.
@@ -35,8 +47,8 @@ This reconciliation preserves UC-01 to UC-10, TC-01 to TC-57, all phase IDs and 
 - Touching meetings are allowed.
 - Authorized combined classes must use the same approved shared teaching session, with participants linked explicitly. A shared room or teacher alone does not authorize the combination.
 - The server is authoritative. A direct API request must not bypass remaining-hours, range or conflict rules.
-- Provisional DEC-09: lunch is 12:00 to 13:00, no midyear term and room capacity remains within safe occupancy limits.
-- Five consecutive teaching hours are allowed. No maximum individual class duration has been confirmed.
+- Five consecutive teaching hours are permitted. The maximum duration of an individual meeting remains unconfirmed.
+- There is no midyear semester. Room capacity remains flexible.
 
 ## Publication and public access
 
@@ -83,7 +95,7 @@ This reconciliation preserves UC-01 to UC-10, TC-01 to TC-57, all phase IDs and 
 ## P5-S Schedule signatories
 
 - The Campus Director can edit each full name and position before creating a curriculum. Prepared by uses the signed-in user's full name, falling back to the latest Maker. Certified True & Correct and Approved use the latest Checker and Approver.
-- Each role starts with its latest position when available. Initial Maker and Approver positions are OIC-Campus Director. Checker starts as Dean of Instruction. Names without history can be entered manually. A blank name leaves that role unassigned.
+- Each role starts with its latest position when available. Initial Maker and Approver positions are OIC-Campus Director. Checker starts as Dean of Instruction. Names without history can be entered manually. After defaults, new curricula require all three names and positions. Each value must contain at least one letter and use printable text within the 200-character limit. Reject incomplete or invalid values before any history changes.
 - Creating a schedule atomically reuses or creates each named person by normalized name and position within the role, moves latest status, and stores protected references plus copied display values. Reading defaults, abandoning the form and failed saves leave history unchanged.
 - Only the copied values appear in management and public schedule prints. Previously unassigned roles remain blank. The vertical order from top to bottom is Approved, Certified True & Correct, Prepared by. Leave space for physical signatures. No simulated signatures or approval workflow.
 - A meeting uses the copied component allowance in minutes. Exclude the edited meeting when summing the target component. Unused LEC and LAB minutes cannot be exchanged.
@@ -100,4 +112,4 @@ UC-01 and UC-02 use an account-free semester list derived from Published curricu
 
 UC-08 requires an explicit semester on the director form. The selected semester in the URL controls the saved curriculum. All copied schedule data remains scoped to that curriculum. LEC and LAB remaining time uses minute differences for partial hours.
 
-The teacher print is a separate proposed layout. The approved Program by Section renderer, page geometry and assets remain unchanged. See [print details](../design/PDF_Output.md).
+The owner approved both the teacher print and Program by Section layouts. The approved Program by Section renderer, page geometry and assets remain unchanged. See [print details](../design/PDF_Output.md).

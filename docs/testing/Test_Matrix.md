@@ -22,7 +22,7 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 
 | ID | Reconciled expectation |
 |---|---|
-| TC-17 to TC-27 | Schedule and conflict behavior includes Day 07:00 to 19:00 and Night 16:00 to 21:00, as applicable. Weekend hours remain test-fixture placeholders until DEC-05 is fully confirmed. |
+| TC-17 to TC-27 | Schedule and conflict behavior includes Day 07:00 to 19:00 and Night 16:00 to 21:00, as applicable. The same hours apply Monday through Sunday. |
 | TC-36 to TC-38 | Independent teacher, curriculum and room overlaps are rejected. Touching times remain allowed. |
 | TC-44 to TC-54 | LEC and LAB may use different instructors. Authorized shared teaching sessions and independent meeting conflicts must be distinguished. |
 | TC-28 to TC-33 | Public and publication behavior includes account-free LAN viewing of Published curriculum and teacher schedules. Draft and management endpoints remain denied. |
@@ -38,7 +38,7 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 | Test | Reconciled acceptance criterion |
 |---|---|
 | SCH-01 | LEC and LAB of one subject may have different instructors. |
-| SCH-02 | Saturday and Sunday hours and overlapping Day/Night classes are checked only with approved actual times. |
+| SCH-02 | Use the same Day and Night ranges on all seven days. Check overlapping Day and Night classes by actual time. |
 | SCH-03 | Concurrent saves of conflicting meetings allow only one successful independent booking. |
 | SCH-04 | Independent overlaps in the same room or with the same teacher are rejected unless explicitly represented by an authorized shared teaching session. |
 | SCH-05 | An edit that leaves a Published curriculum incomplete returns it to Draft and removes it from the public view. |
@@ -48,6 +48,8 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 | PDF-02 | The PDF shows exact meetings and details, with no drafts, and handles long names and many subjects. |
 | OPS-01 | A backup restores into a throwaway database and reproduces the same schedule. |
 | OPS-02 | School-network devices view only Published schedules. Edit and draft endpoints remain denied, and nothing is exposed to the internet. |
+
+**P0 acceptance clarification.** No class or shared session may overlap 12:00 to 13:00. A meeting ending at noon or starting at 13:00 does not overlap lunch. Five consecutive teaching hours are permitted. These criteria do not establish a maximum meeting duration. See the focused lunch checks below.
 
 ## P1 Gate Verification
 
@@ -165,7 +167,7 @@ The owner accepted P6-01 through P6-03 on the results above, including OPS-01 an
 
 ## P7 local verification, 19 December 2026
 
-See [P7 acceptance evidence](../release/Acceptance.md) for the single browser run and outstanding human decisions. No prior regression suite was repeated.
+See [P7 acceptance evidence](../release/Acceptance.md) for the single browser run and the owner decision. No prior regression suite was repeated.
 
 | Verification | Result |
 | --- | --- |
@@ -178,3 +180,25 @@ See [P7 acceptance evidence](../release/Acceptance.md) for the single browser ru
 | P7-02 | ZIP integrity, manifest hashes, five migration files, private-file exclusions, secret scan, original section assets, extracted Django check, teacher template and three print images passed. Extracted checks used the existing spa_test connection via process-only settings. No school installation. |
 
 The clean package initially lacked connection settings for the Django MySQL version check. Supplying restricted credentials at runtime resolved it. The document archive contains no configured database credentials.
+
+## Release review follow-up
+
+The owner approved both PDF designs. One targeted test, P3CurriculumTests.test_required_creation_signatories_preserve_blank_history, passed on spa_test. Missing or invalid values were rejected before saving, a valid schedule received all three links, deliberately cleared defaults were rejected, and the historical fixture retained all blank snapshots. No full regression suite was repeated.
+
+## P7 closure, 19 December 2026
+
+The owner accepted P7-01 (local rehearsal and both PDF designs) and P7-02 (release package) using the existing evidence. No tests were repeated for closure. OPS-02 and physical printing were outside the local rehearsal.
+
+## DEC-09 lunch validation
+
+Five targeted tests passed in 12.161 seconds on the existing isolated spa_test database. No full suite was run.
+
+| Check | Result |
+| --- | --- |
+| test_lunch_create | Passed. Saturday LAB meetings within, crossing or spanning lunch were rejected. End at 12:00 and start at 13:00 succeeded. |
+| test_lunch_edit | Passed. Sunday changes to start or duration could not introduce an overlap. Rejected edits left the stored interval intact. Both boundary edits succeeded. |
+| test_lunch_shared_session | Passed. Invalid intervals left no session, participant or meeting rows. Both valid boundary sessions saved for both participants. |
+| test_lunch_model_validation | Passed. Model validation and ordinary saves rejected an overlap of one second past noon for both models. |
+| test_component_minute_limits_create_edit | Passed. Separate LEC and LAB minute limits still apply. The excess-duration example now starts at 13:00 so the lunch rule does not mask the intended check. |
+
+A read-only spa_dev transaction checked all four meetings across two curricula and all zero shared sessions using start < 13:00 and end > 12:00. No lunch overlaps were found. No existing data was changed.

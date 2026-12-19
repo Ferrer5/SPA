@@ -222,6 +222,27 @@ class SharedTeachingSessionSerializer(serializers.ModelSerializer):
         ]
 
 
+class SignatoryTextField(serializers.CharField):
+    def __init__(self):
+        super().__init__(max_length=200, required=True, allow_blank=False)
+
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data)
+        if not any(char.isalpha() for char in value) or not value.isprintable():
+            raise serializers.ValidationError('Enter text containing at least one letter.')
+        if len(value.casefold()) > 200:
+            raise serializers.ValidationError('This value is too long after normalization.')
+        return value
+
+
 class CurriculumCreateSerializer(CurriculumSerializer):
+    # Keep the historical read and edit serializer compatible with blank snapshots.
+    maker_full_name = SignatoryTextField()
+    maker_position = SignatoryTextField()
+    checker_full_name = SignatoryTextField()
+    checker_position = SignatoryTextField()
+    approver_full_name = SignatoryTextField()
+    approver_position = SignatoryTextField()
+
     class Meta(CurriculumSerializer.Meta):
         read_only_fields = ['status', 'maker', 'checker', 'approver']

@@ -1,0 +1,32 @@
+# Software requirements specification
+
+## Scope and access
+
+SPA serves one school with a single Campus Director. The director manages schedules through authenticated, CSRF-protected sessions. Visitors can browse published schedules without an account on an authorized network. Drafts and management actions require director access. This release has no multi-campus support, schedule versions or electronic approval workflow.
+
+## Functional requirements
+
+| Use case | Required behavior |
+| --- | --- |
+| UC-01 | Visitors select a published school year and semester, find a curriculum, view its meetings and print its section schedule. |
+| UC-02 | Visitors choose a teacher and term. Show and print only the teacher's published meetings in that term. |
+| UC-03 | The director signs in and out. Reject unauthorized management requests and limit repeated login failures. |
+| UC-04 | Create a unique consecutive school year and its two semesters. |
+| UC-05 | Maintain teachers. Preserve historical assignments when deactivating a teacher. |
+| UC-06 | Maintain subjects. Preview mapped imports and reject invalid or duplicate records before atomic confirmation. Distinct codes remain independent. |
+| UC-07 | Maintain rooms and select active rooms for new meetings. |
+| UC-08 | Explicitly select a semester, enter the section details and signatories, and select subjects. A name must be unique within its semester. |
+| UC-09 | Schedule each lecture and laboratory component with an instructor, room, day, start and duration. Calculate the end time and validate overlaps. |
+| UC-10 | Publish only a complete schedule. Reject conflicting edits and return an incomplete schedule to Draft. |
+
+## Creation and historical data
+
+Prepared by uses the authenticated full name when available, otherwise the latest Maker. Certified True & Correct and Approved use the latest Checker and Approver. Each role starts with its latest position or the configured initial value. All values remain editable during creation.
+
+After defaults are applied, each role needs a full name and a position. All six fields must contain printable text with at least one letter and fit the 200-character storage limit, including normalized values. Reject missing, blank or invalid assignments before changing role history. Save the schedule, role links, latest selections and copied display values atomically. Historical blank snapshots stay blank. No role or identity is inferred for older schedules.
+
+## Scheduling and output
+
+One LEC unit represents one weekly hour and one LAB unit represents three. Validate separate minute balances, allow independent instructors, and reject overlaps on a teacher, room or curriculum within a semester. Touching times are permitted. Combined classes require an explicitly authorized shared session. Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. The server rejects creation, edits and shared sessions that overlap lunch from 12:00 to 13:00 on any day. Meetings may end at 12:00 or start at 13:00. An invalid edit preserves the stored meeting, and an invalid shared session creates no participant records. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. The maximum duration of an individual meeting remains unconfirmed.
+
+See [data relationships](ERD.md), [interaction design](UI_UX.md) and [approved print layouts](PDF_Output.md).

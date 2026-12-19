@@ -5,6 +5,10 @@ This is a local review candidate for one school and one Campus Director. It is n
 - [Installation and configuration](Installation.md)
 - [Director and visitor guide](User_Guide.md)
 - [Operation, backup and rollback](Operations.md)
+- [Software requirements](SRS.md)
+- [Entity relationship diagram](ERD.md)
+- [UI and interaction design](UI_UX.md)
+- [Approved PDF designs](PDF_Output.md)
 - [Acceptance evidence and open decisions](Acceptance.md)
 
 The backend includes migrations and both print renderers. The frontend is already built. Only the frontend directory belongs in the public web root. Keep the backend, configuration, manifest and print resources private. The docs/references directory holds only application templates and three required institutional images.

@@ -50,7 +50,7 @@ class BrowserGate(LiveServerTestCase):
             subject = Subject.objects.create(code=f'SPA{i+1}', title=f'Sample course {i+1}',
                                              lec_units=units, lab_units=int(i < 5))
             item = self.post(f"/api/management/curricula/{schedule['id']}/subjects/", {'subject': subject.pk})
-            for component, start in ([('LEC', '07:00'), ('LAB', '10:00')] if i < 5 else [('LEC', '14:00')]):
+            for component, start in ([('LEC', '07:00'), ('LAB', '13:00')] if i < 5 else [('LEC', '16:00')]):
                 self.post(f"/api/management/curriculum-subjects/{item['id']}/meetings/", {
                     'instructor': teacher.pk, 'room': room.pk, 'component': component,
                     'day': days[i % 5], 'start_time': start, 'duration_minutes': 60 * units,

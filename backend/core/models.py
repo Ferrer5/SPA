@@ -1,4 +1,7 @@
+from datetime import time
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
@@ -136,7 +139,32 @@ class CurriculumSubject(models.Model):
         ]
 
 
-class Meeting(models.Model):
+LUNCH_ERROR = 'Meetings cannot overlap the lunch break (12:00-13:00).'
+
+
+def overlaps_lunch(start, end):
+    return start < time(13) and end > time(12)
+
+
+class LunchBreakMixin:
+    """Protect admin forms and direct model saves as well as scheduling requests."""
+
+    def _validate_lunch(self):
+        start = self._meta.get_field('start_time').to_python(self.start_time)
+        end = self._meta.get_field('end_time').to_python(self.end_time)
+        if start is not None and end is not None and overlaps_lunch(start, end):
+            raise ValidationError(LUNCH_ERROR)
+
+    def clean(self):
+        super().clean()
+        self._validate_lunch()
+
+    def save(self, *args, **kwargs):
+        self._validate_lunch()
+        return super().save(*args, **kwargs)
+
+
+class Meeting(LunchBreakMixin, models.Model):
     COMPONENT_CHOICES = [('LEC', 'LEC'), ('LAB', 'LAB')]
     DAY_CHOICES = [
         ('Monday', 'Monday'),
@@ -255,7 +283,7 @@ class SchoolSettings(models.Model):
         return cls.objects.first() or cls()
 
 
-class SharedTeachingSession(models.Model):
+class SharedTeachingSession(LunchBreakMixin, models.Model):
     instructor = models.ForeignKey(Teacher, on_delete=models.PROTECT)
     room = models.ForeignKey(Room, on_delete=models.PROTECT)
     component = models.CharField(max_length=3, choices=Meeting.COMPONENT_CHOICES)

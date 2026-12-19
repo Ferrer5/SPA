@@ -26,9 +26,6 @@ def select_signatories(fields):
     for key, model, _, _ in ROLES:
         name = fields[key + '_full_name']
         position = fields[key + '_position']
-        if not name:
-            fields[key + '_position'] = ''
-            continue
         person, _ = model.objects.get_or_create(
             normalized_full_name=_normalize_person(name),
             normalized_position=_normalize_person(position),

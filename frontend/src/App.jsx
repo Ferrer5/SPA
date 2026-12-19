@@ -214,8 +214,15 @@ function App() {
       }),
     })
     const body = await response.json()
-    if (!response.ok) setStatusMessage(body.detail || body.name?.[0] || 'Curriculum could not be created.')
-    else {
+    if (!response.ok) {
+      const field = Object.keys(body).find(key => /^(maker|checker|approver)_(full_name|position)$/.test(key))
+      if (field) {
+        event.target.elements.namedItem(field)?.focus()
+        setStatusMessage(field.replaceAll('_', ' ') + ' - ' + body[field][0])
+      } else {
+        setStatusMessage(body.detail || body.name?.[0] || 'Curriculum could not be created.')
+      }
+    } else {
       setCurriculumForm({ name: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
       await loadSignatoryDefaults()
       setSelectedSubjectId(null)
@@ -667,7 +674,7 @@ function App() {
                   return (
                     <label key={key}>
                       {field === 'full_name' ? 'Full name' : 'Position'}
-                      <input maxLength={200} name={key}
+                      <input required maxLength={200} pattern=".*\p{L}.*" title="Enter a value containing at least one letter." name={key}
                         value={curriculumForm[key] ?? signatoryDefaults[key] ?? ''}
                         onChange={(event) => setCurriculumForm({ ...curriculumForm, [key]: event.target.value })} />
                     </label>

@@ -1,6 +1,6 @@
 # SPA: Project Development Roadmap
 
-**Version:** 0.2, planning baseline for approval
+**Version:** 0.2 baseline with P7 closure recorded 19 December 2026
 **Date:** 18 December 2026
 **Project:** SPA, a school scheduling system
 **School:** Cebu Technological University, Argao Campus, Ginatilan Extension
@@ -66,18 +66,18 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 | DEC-02 | Scope | Approved by the owner. One school, one director. Multi-campus and versioning are removed. |
 | DEC-03 | Terminology | The screens say "Curriculums". Day or Night is "class type". |
 | DEC-04 | Combined classes | Approved. Combined classes use an authorized shared teaching session. Separate curriculums remain independent scheduling units. |
-| DEC-05 | Day and night hours | Approved: Day 07:00 to 19:00, Night 16:00 to 21:00. Weekend-specific hours remain open. |
+| DEC-05 | Day and night hours | Approved. Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. |
 | DEC-06 | Contact hours and teachers | Approved: 1 LEC unit = 1 hour per week, 1 LAB unit = 3 hours per week. LEC and LAB may have different instructors. |
 | DEC-07 | Public visibility | Approved for authorized LAN use: visitors may view Published curriculum and teacher schedules without accounts. Drafts and management pages remain protected; LAN deployment requires school authorization. |
 | DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Use Legal portrait (8.5 x 14 inches). No copied signatures. |
-| DEC-09 | School policies | Provisional: lunch 12:00 to 13:00, no midyear term and room capacity within safe occupancy limits. Five consecutive teaching hours are allowed; no maximum individual class duration has been confirmed. Final written confirmation is pending. |
+| DEC-09 | School policies | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. The maximum duration of an individual meeting remains unconfirmed. |
 | DEC-10 | Import | PE and PATHFit subjects are distinct with independent codes, titles, units and scheduling records. Only the `Subjectcodes` sheet is imported. Preserve all 98 original workbook records and do not invent missing PATHFit records. |
 | DEC-11 | Published edits | Edit in place. A save that causes a conflict is refused. If an edit leaves required hours missing, the curriculum returns to Draft and leaves the public view. Changes to a complete schedule show on the homepage at once (TC-31). |
 | DEC-12 | Stack | Owner chose Django, Django REST Framework, MySQL and React. React with TypeScript is optional; use what the team knows. Pin versions in P1-01 after checking the environment. |
 | DEC-13 | PDF engine | Confirmed browser HTML/CSS print and Save PDF. School host verification remains separate. |
 | DEC-14 | Deadline | Project completion is required before the start of the second semester. The exact date remains open. |
 
-**Phase 0 gate** tracks weekend hours, final DEC-09 policy decisions, the exact deadline, SPA terminology, original analysis finalization and current authorized signatory details. DEC-08 paper and design, DEC-10 import and DEC-13 engine are resolved.
+**Phase 0 gate** tracks the maximum individual meeting duration, the exact deadline, SPA terminology, original analysis finalization and current authorized signatory details. DEC-08 paper and design, DEC-10 import and DEC-13 engine are resolved.
 
 ## 3. Recommended design
 
@@ -124,7 +124,7 @@ If the school later wants program names separate from class sections (BIT-CT and
 - Each combined physical teaching session has one authoritative instructor, room, day and time. Explicit participant links connect it to participating curriculums and components. Unauthorized independent overlaps remain blocked.
 - **MySQL has no built-in overlap constraint.** The overlap check must be written in the Django code and run inside a database transaction (`transaction.atomic()`), locking the teacher, room and curriculum rows (`select_for_update`) before checking. The screen shading is only a guide. The server decides.
 - Draft and Published meetings both count for conflicts. A meeting being edited is left out of its own check.
-- A meeting cannot exceed the remaining hours of its component or the class type's time range.
+- A meeting cannot exceed the remaining hours of its component or the class type's time range. Meetings and shared sessions must leave 12:00 to 13:00 free every day.
 - Copy subject units into the curriculum when it is selected, so later edits to All Subjects do not change old schedules.
 - Publish only when every subject has all its LEC and LAB hours scheduled.
 
@@ -138,15 +138,15 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 ## 5. Roadmap and gates
 
-As of 19 December 2026, the owner has approved 21 of the original 26 tasks and all eight P5-S tasks. Overall progress is 29 of 34 (85.29%). Three P0 tasks remain partially resolved. Two P7 tasks await human acceptance.
+**31 of 34 tasks complete (91.18%).** On 19 December 2026 the owner closed P7. All 23 original P1 through P7 tasks and eight P5-S tasks are complete. Only P0-01, P0-02 and P0-03 remain open.
 
 The P7 reconciliation confirmed the protected Program by Section reference, print design, three production images and 98-row Subjectcodes sheet. Remaining P0 items are recorded in the [decision log](requirements/Decision_Log.md). No institutional answer has been inferred from a sample.
 
 DB corrective status: the original SPA data directory is preserved and backed up. The separate official `mysql:8.4` Docker instance completed three verified graceful shutdown/start cycles with persisted data and no MY-013039 recurrence. Existing MySQL services, accounts and unrelated databases remain unchanged.
 
 ### P0: Confirm and collect (3 tasks, small)
-- [ ] P0-01 Confirm weekend hours, exact deadline, meaning of SPA if any, and provisional DEC-09 policies. Legal portrait paper is confirmed.
-- [ ] P0-02 Update the analysis document to version 1 with the answers and this roadmap's changes. Keep UC and TC numbers.
+- [ ] P0-01 Confirm any maximum individual meeting duration, the exact deadline and the official meaning of SPA, if any. The weekly schedule and other DEC-09 policies are confirmed.
+- [ ] P0-02 Finalize the [version 1 analysis draft](requirements/SRS.md) when the institutional answers are available. Preserve UC-01 through UC-10 and TC-01 through TC-57.
 - [ ] P0-03 Reference PDF, branding and workbook collected. Confirm current official signatory names and positions through an authorized channel. Role defaults and synthetic values do not identify authorized individuals.
 
 **Gate:** answers recorded, blockers listed, reference files collected. Do not wait for non-blocking answers.
@@ -185,11 +185,11 @@ DB corrective status: the original SPA data directory is preserved and backed up
 - [x] P5-01 Publish rules from DEC-11: complete hours required; Draft and Published; return to Draft if hours go missing.
 - [x] P5-02 Public homepage, curriculum and teacher schedule views, term selector, search, phone layout. Visitors cannot edit or see drafts.
 - [x] P5-03 Program by Section PDF from the approved reference: CTU and Bagong Pilipinas header marks, academic details, merged schedule meetings with LEC/LAB labels, right signatory rail, subject summary and footer. Legal 8.5 x 14 inch portrait output with Day and Night ranges.
-- [x] P5-04 Print/download verification using synthetic Day and Night data: both samples rendered on one Legal portrait page and visually checked. Final institutional printed sign-off remains in P7.
+- [x] P5-04 Print/download verification using synthetic Day and Night data: both samples rendered on one Legal portrait page and visually checked. The owner approved the local designs at P7 closure.
 
 **Gate:** TC-28 to TC-33, TC-35, TC-42, TC-43; SCH-05; PDF-01, PDF-02; draft links are blocked; the director accepts printed Day and Night samples.
 
-**P5 approval** was recorded on 19 December 2026. The owner accepted the completed publishing and PDF phase, including P5-S08 and the revised Day and Night samples. No further P5 tests were requested. Institutional print sign-off remains in P7.
+**P5 approval** was recorded on 19 December 2026. The owner accepted the completed publishing and PDF phase, including P5-S08 and the revised Day and Night samples. No further P5 tests were requested. P7 closure covers the local rehearsal and PDF designs. No physical print sign-off is recorded.
 
 ### P5-S Signatory management and PDF review
 
@@ -210,10 +210,12 @@ DB corrective status: the original SPA data directory is preserved and backed up
 **P6 closed on 19 December 2026.** The owner approved P6-01 through P6-03 on the existing verification and OPS-01 evidence. No further P6 tests are required. HSTS (security.W004) remains deferred until the school administrator confirms HTTPS readiness. The owner separately authorized P7 local implementation and packaging. Deployment remains unauthorized.
 
 ### P7: Acceptance and release (2 tasks, small)
-- [ ] P7-01 One local rehearsal passed with a synthetic director on spa_test. Review the [teacher PDF](testing/pdf-samples/teacher-p7.pdf) separately from the [section sample](testing/pdf-samples/section-p7.pdf). Campus Director and institutional print sign-off remain pending.
-- [ ] P7-02 Local review package prepared and verified at release/SPA-P7-review.zip. See [acceptance evidence](release/Acceptance.md), installation, operations, rollback and user guides. Owner acceptance remains pending. No deployment or distribution.
+- [x] P7-01 The owner accepted the local rehearsal on spa_test and approved both the [teacher PDF](testing/pdf-samples/teacher-p7.pdf) and [section PDF](testing/pdf-samples/section-p7.pdf) designs.
+- [x] P7-02 The owner accepted the [local release ZIP](../release/approved-P7/SPA-P7-review.zip), including the sanitized SRS, ERD, UI/UX and PDF design guides. See the [acceptance record](release/Acceptance.md).
 
-**Gate:** rehearsal done, approved print sample, sign-off. Never deploy or push automatically.
+**P7 closed on 19 December 2026.** The owner accepted both tasks. The [recorded checksum](../release/approved-P7/SPA-P7-review.sha256) identifies the approved package. This approval does not authorize distribution, deployment or changes to school infrastructure.
+
+**Post-approval lunch update.** The [regenerated local ZIP](../release/SPA-P7-review.zip) and [checksum](../release/SPA-P7-review.sha256) include the DEC-09 lunch validation. Five targeted checks passed. The original P7 package remains archived separately. The three outstanding P0-01 questions remain open.
 
 ## 6. Tests and progress
 

@@ -46,7 +46,8 @@ def collect():
     add('README.md', guides / 'README.md')
     files['README.md'] = files['README.md'].replace(b'](', b'](docs/')
     add('backend/.env.example', guides / 'backend.env.example')
-    for title in ('Installation', 'Operations', 'User_Guide', 'Acceptance'):
+    for title in ('Installation', 'Operations', 'User_Guide', 'Acceptance',
+                  'SRS', 'ERD', 'UI_UX', 'PDF_Output'):
         add('docs/' + title + '.md', guides / (title + '.md'))
     return files
 
