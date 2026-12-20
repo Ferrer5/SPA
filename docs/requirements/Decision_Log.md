@@ -9,7 +9,7 @@ Status vocabulary:
 |---|---|---|---|
 | DEC-01 | Scheduling approach | **Confirmed** | Manual plotting with automatic calculations and validation. Automatic generation is deferred. |
 | DEC-02 | Scope | **Confirmed** | One school and one Campus Director. Multi-campus support and schedule versioning are out of scope. |
-| DEC-03 | Terminology | **Confirmed** | Screens say "Curriculums". Day or Night is called "class type". |
+| DEC-03 | Terminology | **Confirmed** | The Director workspace uses “Curriculums” and “class type”. The public homepage uses “Curriculum”, “Teachers” and “Shift”. |
 | DEC-04 | Shared teaching | **Confirmed** | A combined class uses one room. A rotating instructor uses distinct rooms. Only explicit Director authorization of an exact shared interval permits an instructor overlap across participating sections. |
 | DEC-05 | Day and night hours | **Confirmed** | Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. |
 | DEC-06 | Contact hours and teachers | **Confirmed** | 1 LEC unit = 1 hour per week and 1 LAB unit = 3 hours per week. LEC and LAB of the same subject may be handled by different instructors. |
@@ -304,3 +304,9 @@ The original approved P7 archive predates this clarification. The owner subseque
 Meeting creation, partial edits and shared sessions now reject any interval starting before 13:00 and ending after 12:00. Exact contact with either endpoint is allowed. Admin forms and ordinary model saves use the same rule. No migration, backfill or automatic correction was applied.
 
 A read-only audit of spa_dev found no lunch violations in two schedules with four meetings and zero shared sessions. This audit concerns lunch only. The earlier LEC overages remain unchanged. At that checkpoint duration, date and terminology were unresolved. The final P0 decisions above supersede that status.
+
+## Public interface reconciliation, 20 December 2026
+
+The revised homepage specification supersedes the original public folders and top-left login placement. TC-42 now checks **Log in** at the right of the header as the first keyboard stop. The Curriculum and Teachers switch, Shift heading and View button reflect the public labels under DEC-03. DEC-07 still limits public schedules to Published records.
+
+The owner requested UI/UX improvements and documentation updates. The [interaction notes](../design/UI_UX.md) and [local checks](../testing/Test_Matrix.md) cover the new empty state, schedule details and sign-in feedback. Visual acceptance is pending. The original 34 tasks and nine corrective items remain closed. Final release acceptance, package regeneration and institutional deployment remain on hold.

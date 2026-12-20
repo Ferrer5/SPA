@@ -340,6 +340,56 @@ class P2MasterDataTests(TestCase):
         self.assertIn('Subjects', preview.data['worksheets'])
         self.assertEqual(preview.data['rows'][0]['calculated_hours'], 5)
 
+    def test_empty_imports_report_missing_headers_and_block_confirmation(self):
+        book = Workbook()
+        book.create_sheet('Subjects').append(['Code', 'Title', 'LEC', 'LAB'])
+        output = BytesIO()
+        book.save(output)
+        for name, content in [('empty.csv', b''), ('blank.xlsx', output.getvalue())]:
+            for step in ('analyze', 'preview', 'confirm'):
+                with self.subTest(name=name, step=step):
+                    response = self.client.post(
+                        f'/api/management/import/subjectcodes/{step}/',
+                        {'file': SimpleUploadedFile(name, content)}, format='multipart',
+                    )
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn('header row', str(response.data))
+                    if step == 'analyze' and name.endswith('.xlsx'):
+                        self.assertIn('Subjects', response.data['worksheets'])
+        self.assertFalse(Subject.objects.exists())
+
+    def test_preview_reports_validity_per_row_and_retains_incomplete_records(self):
+        content = b'Code,Title,LEC,LAB\nA,Sample,2,1\nA,Duplicate,1,0\nB,,1,0\n,Missing code,0,1\n'
+        response = self.client.post('/api/management/import/subjectcodes/preview/', {
+            'file': SimpleUploadedFile('preview.csv', content),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data['can_confirm'])
+        self.assertEqual(response.data['row_count'], 4)
+        rows = response.data['rows']
+        self.assertEqual([row['valid'] for row in rows], [True, False, False, False])
+        self.assertEqual(rows[0]['calculated_hours'], 5)
+        self.assertTrue(rows[1]['duplicate_in_file'])
+        self.assertEqual(len(response.data['errors']), 3)
+        self.assertFalse(Subject.objects.exists())
+
+    def test_class_type_range_and_duplicate_errors(self):
+        path = '/api/management/class-types/'
+        for end in ('07:00', '19:00'):
+            result = self.client.post(path, {'name': 'Day', 'starts_at': '19:00', 'ends_at': end})
+            self.assertEqual(result.status_code, 400)
+            self.assertIn('ends_at', result.data)
+        valid = {'name': 'Day', 'starts_at': '07:00', 'ends_at': '19:00'}
+        shift = self.client.post(path, valid)
+        self.assertEqual(shift.status_code, 201)
+        duplicate = self.client.post(path, valid)
+        self.assertEqual(duplicate.status_code, 400)
+        self.assertIn('name', duplicate.data)
+        detail = f"{path}{shift.data['id']}/"
+        self.assertEqual(self.client.patch(detail, {'starts_at': '20:00'}).status_code, 400)
+        self.assertEqual(self.client.patch(detail, {'ends_at': '07:00'}).status_code, 400)
+        self.assertEqual(self.client.patch(detail, {'starts_at': '08:00'}).status_code, 200)
+
     def test_invalid_flexible_import_is_atomic(self):
         Subject.objects.create(code='EXISTING', title='Existing', lec_units=1, lab_units=0)
         csv_text = (
@@ -1152,6 +1202,92 @@ class P5PublishingAndPublicTests(TestCase):
             copied_subject_code='P5-101',
             copied_subject_title='P5 Subject',
         )
+
+    def _book(self, **overrides):
+        payload = {
+            'instructor': self.instructor.pk, 'room': self.room.pk, 'component': 'LEC',
+            'day': 'Monday', 'start_time': '07:00', 'duration_minutes': 60,
+        }
+        return self.client.post(
+            f'/api/management/curriculum-subjects/{self.curriculum_subject.pk}/meetings/',
+            {**payload, **overrides}, format='json',
+        )
+
+    def _publish(self):
+        return self.client.post(f'/api/management/curricula/{self.curriculum.pk}/publish/')
+
+    def test_subject_snapshot_is_immutable_but_instructor_can_change(self):
+        self.assertEqual(self._book().status_code, 201)
+        self.assertEqual(self._publish().status_code, 200)
+        path = f'/api/management/curriculum-subjects/{self.curriculum_subject.pk}/'
+        for field in ('subject', 'copied_lec_hours', 'copied_lab_hours', 'copied_lec_units', 'copied_lab_units'):
+            with self.subTest(field=field):
+                response = self.client.patch(path, {field: 2, 'lec_instructor': self.adviser.pk}, format='json')
+                self.assertEqual(response.status_code, 400)
+        self.curriculum_subject.refresh_from_db()
+        self.assertEqual(self.curriculum_subject.copied_lec_hours, 1)
+        self.assertEqual(self.curriculum_subject.lec_instructor, self.instructor)
+        self.assertEqual(self.client.patch(path, {'lec_instructor': self.adviser.pk}).status_code, 200)
+        self.curriculum.refresh_from_db()
+        self.assertEqual(self.curriculum.status, 'Published')
+
+    def test_class_changes_preserve_all_meeting_intervals_and_allow_exact_boundaries(self):
+        self.assertEqual(self._book().status_code, 201)
+        self.assertEqual(self._publish().status_code, 200)
+        section = f'/api/management/curricula/{self.curriculum.pk}/'
+        shift = f'/api/management/class-types/{self.class_type.pk}/'
+        night = ClassType.objects.create(name='Night', starts_at='16:00', ends_at='21:00')
+        response = self.client.patch(section, {'class_type': night.pk, 'name': 'Rejected'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        for change in ({'starts_at': '07:01'}, {'ends_at': '07:59'}):
+            self.assertEqual(self.client.patch(shift, change).status_code, 400)
+        self.curriculum.refresh_from_db()
+        self.assertEqual(self.curriculum.name, 'P5-Curriculum')
+        self.assertEqual(self.curriculum.class_type, self.class_type)
+        self.assertEqual(self.curriculum.status, 'Published')
+        self.assertEqual(self.client.patch(shift, {'ends_at': '08:00'}).status_code, 200)
+        morning = ClassType.objects.create(name='Morning', starts_at='07:00', ends_at='08:00')
+        self.assertEqual(self.client.patch(section, {'class_type': morning.pk}).status_code, 200)
+
+    def test_day_and_duration_validation_on_create_and_edit(self):
+        invalid = [
+            {'day': 'Funday'}, {'day': ['Monday']}, {'duration_minutes': 30.5},
+            {'duration_minutes': None, 'length_hours': '0.51'},
+        ]
+        for change in invalid:
+            self.assertEqual(self._book(**change).status_code, 400)
+        self.assertEqual(self._book(day='Sunday', duration_minutes=None, length_hours=0.5).status_code, 201)
+        meeting = Meeting.objects.get()
+        path = f'/api/management/meetings/{meeting.pk}/'
+        for change in invalid:
+            self.assertEqual(self.client.patch(path, change, format='json').status_code, 400)
+        meeting.refresh_from_db()
+        self.assertEqual((meeting.day, str(meeting.end_time)), ('Sunday', '07:30:00'))
+        self.assertEqual(self.client.patch(path, {'duration_minutes': '31'}).status_code, 200)
+        meeting.refresh_from_db()
+        self.assertEqual(str(meeting.end_time), '07:31:00')
+
+    def test_invalid_stored_meetings_cannot_count_toward_publication(self):
+        self.assertEqual(self._book().status_code, 201)
+        Meeting.objects.update(day='Funday')
+        self.assertEqual(self._publish().status_code, 400)
+        Meeting.objects.update(day='Monday', start_time='06:59', end_time='07:59')
+        self.assertEqual(self._publish().status_code, 400)
+        self.curriculum.refresh_from_db()
+        self.assertEqual(self.curriculum.status, 'Draft')
+
+    def test_public_teacher_visibility_requires_published_meetings_even_without_term(self):
+        self.assertEqual(self._book().status_code, 201)
+        guest = APIClient()
+        path = '/api/public/teachers/'
+        for params in ({}, {'semester': self.semester.pk}):
+            self.assertEqual(guest.get(path, params).data, [])
+            self.assertEqual(guest.get(f'{path}{self.instructor.pk}/schedule/', params).status_code, 404)
+        self.assertEqual(self._publish().status_code, 200)
+        for params in ({}, {'semester': self.semester.pk}):
+            self.assertEqual([row['id'] for row in guest.get(path, params).data], [self.instructor.pk])
+            self.assertEqual(guest.get(f'{path}{self.instructor.pk}/schedule/', params).status_code, 200)
+            self.assertEqual(guest.get(f'{path}{self.adviser.pk}/schedule/', params).status_code, 404)
 
     def test_incomplete_curriculum_cannot_be_published(self):
         response = self.client.post(f'/api/management/curricula/{self.curriculum.id}/publish/')

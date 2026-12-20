@@ -1,5 +1,32 @@
 # SPA interface and interaction design, version 1
 
+## Campus Director workspace
+
+After authentication, **School Years** opens with shortcuts showing the numbers of active teachers, subjects and rooms. Each shortcut opens its record list. The lists include inactive records and support case-insensitive search. Teachers are searchable by displayed name, subjects by code or title, and rooms by name.
+
+The sidebar remains available in each section. Its current item has a dark blue background, gold icon and programmatic current-page indicator. At 900 CSS pixels and below, **Menu** opens the same seven destinations. Escape closes it. Choosing a different page moves focus to its heading.
+
+**Curriculums** places the semester selector and existing sections above the creation form. Text badges distinguish Draft and Published. Selecting a section opens its catalog, selected subjects and component balances. **Select the Teacher and Schedule** moves focus to the editor. The availability grid and saved meetings can scroll horizontally within the page.
+
+In **Subject Import**, **Choose File** opens the system file picker. The filename wraps beside the upload button or below it on screens up to 480 CSS pixels wide. The selected worksheet remains selected when its column suggestions arrive. Changing the file, worksheet or mapping clears the previous preview. The Director must review the current preview before confirming.
+
+**Preview** becomes available after the file or worksheet supplies column names. The preview table shows the source row, subject code and title, LEC and LAB units, calculated weekly hours and validation status. The table scrolls independently on narrow screens and accepts keyboard focus. Row numbers link the error list to the source file. The summary counts only rows marked valid. **Confirm Import** is available only for a nonempty, error-free preview approved by the server. An empty first worksheet leaves the other worksheet choices available.
+
+In **School Settings**, submitting a class type clears the previous message. A rejected name or time range leaves the entries in place and displays the validation error. A successful save resets the class type form.
+
+### Workspace loading states
+
+| Request | Feedback |
+| --- | --- |
+| Initial records after login | The skeleton reserves space for navigation, the heading, three shortcuts, the school year form and a record. |
+| Semester list or opening a curriculum | Placeholder rows appear below the semester selector until the request completes. Switching semesters cancels an outstanding section opening. |
+| File analysis and import preview | Placeholder fields or rows and a progress message appear. The file and mappings are locked while the request runs. |
+| Meetings or shared-session participants | Placeholder fields occupy the editor. |
+| Availability check | A grid placeholder replaces the previous bookings. The individual Save button stays disabled until current availability is known. |
+| Shared-session review | The dialog shows placeholder rows until the server returns its review or an error. |
+
+Loading messages use a status region. Decorative placeholders cannot receive focus. The shimmer and entrance animations respect reduced motion. Already loaded records display immediately on navigation.
+
 ## Django Administration
 
 The director can inspect the [meeting list](../testing/stage-f/meetings.png) in weekday and start-time order, search by subject, instructor, section or room and narrow results by semester or component. [Shared sessions](../testing/stage-f/shared-sessions.png) pair each section with its room. [Participants](../testing/stage-f/participants.png) show their own room or the group's common room.
@@ -35,11 +62,36 @@ The [shared editor](../testing/stage-e/edit-rotation.png) supports section selec
 - Keep Log in as a management entry point.
 - Do not display management controls or drafts.
 
-The shared header identifies CTU Ginatilan. Log in is the first keyboard stop and has a gold focus outline. The page uses Public Sans if installed locally, then the system UI font. No internet font request is needed.
+The shared header identifies CTU Ginatilan. Log in sits at the right, receives keyboard focus first and has a gold focus outline. The page uses Public Sans if installed locally, then the system UI font. The calendar illustration, tab icon and controls use local assets. No internet font request is needed.
 
 Published Schedules shows the first published semester returned by the server, newest first. The Curriculum and Teachers switch replaces the two folders. Search ignores case and surrounding spaces and matches names and curriculum majors. Changing semester keeps the search. Changing schedule type clears it. Both changes close open details. Selecting the active type again preserves the search and open detail.
 
 The curriculum table shows the name, major and Shift badge. Day and Night have distinct colors. Other shifts retain their labels and a missing value reads “Not set”. The teacher table omits Shift. View opens one detail row at a time. Hide closes it. Print / Save PDF opens the selected schedule and semester in a new tab. At 720 pixels and below the rows stack as cards and the search moves below the switch.
+
+### Finding a schedule
+
+| What the visitor sees | Available action |
+| --- | --- |
+| No published semesters | **Check again** reloads the semester list. The page hides the selector until a published semester exists. |
+| A term with no rows of the selected type | Change schedule type or semester. |
+| Search returns no matches | **Clear search** restores the list and returns focus to the search box. The desktop table header reports the result count when matches exist. |
+| A semester, list or detail request fails | **Try again** retries that request. A list or detail retry keeps the chosen semester and search. |
+
+### Loading and transitions
+
+While semesters load, placeholders reserve space for the selector, toolbar and schedule rows. Switching semester or schedule type replaces only the list with placeholders. Teacher rows omit the shift badge. Opening **View** shows a weekly placeholder inside the selected row. Search filters already loaded rows immediately.
+
+The placeholders are decorative and cannot receive keyboard focus. A separate status message identifies what is loading. The sign-in button displays a spinner beside **Logging in…**. Loaded content appears immediately with a short fade and slight upward movement. When the device requests reduced motion, placeholders stay still, content appears without the transition and the sign-in button uses text alone. No request is held open to finish an animation.
+
+### Weekly details
+
+The highlighted row expands into weekday groups ordered Monday through Sunday. Each group lists meetings by start time with exact start and end minutes and LEC or LAB. On phones the time appears above the subject. Curriculum details use the copied subject code and title from the selected curriculum. For instructor and room names on a section, open **Print / Save PDF**.
+
+Teacher details show the section and room. Each shared interval lists its published section, code and room assignments together. The display uses the server's reported teaching minutes without adding the participant times.
+
+## Campus Director sign-in
+
+**Log in** opens a form with required username and password fields. **Show password** is optional and resets on submission. During submission the button reads **Logging in…** and duplicate submissions are disabled. Failed credentials prompt the Director to check case and spaces. The form retains server feedback about throttling and distinguishes connection failures. **Schedules** clears the credentials and returns to public viewing. The authenticated header retains **Log out**.
 
 ## P7 semester selection
 

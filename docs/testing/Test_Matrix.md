@@ -1,5 +1,45 @@
 # SPA Test Matrix, version 1
 
+## Cross-workflow QA, 21 December 2026
+
+All ten findings passed local retesting, including the three high-priority publication checks. The [functional QA report](QA_2026-12-21.md) records the corrections, original reproductions and local test adaptations. The rerun passed 76 Django tests, 14 supplemental checks, 16 frontend tests, nine browser and admin cases, two adapted P6 cases and a Director walkthrough. The earlier results below describe their original checkpoints. Release acceptance, packaging and deployment remain on hold.
+
+## Director workspace, 21 December 2026
+
+The local login, Director dashboard, Curriculums navigation and logout check used the configured loopback services. The populated Director walkthrough used fictional browser responses, including delayed requests. No curriculum, import, publication or scheduling writes were made to the school database.
+
+| Check | Result |
+| --- | --- |
+| Frontend | Lint, production frontend build and 11 Vitest checks passed. The new cases cover active navigation, active counts and noninteractive loading placeholders. |
+| Layout | Checked the seven sections, curriculum detail, individual meeting editor, shared sessions and combined review in Chrome at 1366, 1024, 901, 768, 640, 390 and 320 CSS pixels. No page overflow was detected. |
+| Loading | Delayed initial data, semester list, curriculum detail, workbook analysis, preview, meetings, availability, shared editor and shared review. Verified shimmer with standard motion and static placeholders with reduced motion. |
+| Navigation and records | Opened Teachers through the mobile menu, filtered a teacher and opened Edit. Switching semesters during a delayed section request kept the new semester visible. |
+| Import | Mouse and keyboard opened the file picker. Checked sample CSV and XLSX filenames, including a long filename, at all seven widths. The picker was disabled during analysis. A second worksheet stayed selected. Mapping controls were disabled during preview. Remapping removed the previous confirmation action. |
+| Scheduling | Pending availability, 29 minutes and a conflict each disabled individual Save. A valid sample interval enabled it. Opening and closing conflict details preserved the duration. Combined review opened and closed with Escape. The rotating editor showed both room assignments. |
+
+These were focused UI checks. Server-side writes, full backend regression, physical printing, LAN access and release acceptance were outside this pass.
+
+## Loading states, 20 December 2026
+
+Frontend lint, production build and all eight Vitest checks passed. Three new checks cover initial loading, teacher and curriculum placeholders, and the pending weekly detail.
+
+Chrome checks used deliberately delayed local browser responses at 1366, 768, 721, 720, 390 and 320 CSS pixels. Initial, curriculum, teacher and expanded-week placeholders fit without horizontal overflow. Closing a pending detail removed its placeholder. Switching terms removed the previous detail. The sign-in button stayed disabled while the simulated request was pending. With reduced motion enabled, the shimmer, table entrance and sign-in spinner animations were absent.
+
+## Public schedules and login, 20 December 2026
+
+These checks cover the local UI revision. The earlier handoff reported HP-01 through HP-11 passed with a simulated HP-12. The live login check below adds local evidence for HP-12. Owner visual review and release acceptance remain pending.
+
+| Scope | Local result |
+| --- | --- |
+| Frontend | Lint, five Vitest checks and the production frontend build passed. Three new tests cover chronological copied subjects, grouped teacher time and empty meeting lists. |
+| HP-01, HP-02 | The live local database returned no published terms. Chrome showed **Check again**. Simulated failures at the semester, list and detail levels recovered with **Try again**. |
+| HP-03 to HP-07 | Simulated published rows verified Day, Night, custom and missing shifts, teacher rows without Shift, case-insensitive filtering, clearing search, focus return, active switch, delayed semester responses and one open row. Weekday and start-time order retained minute precision. |
+| HP-08 | Both print link paths included the selected semester. The teacher link targeted a new tab. Publication enforcement and PDF generation were outside this UI check. |
+| HP-09 to HP-11 | Chrome at 1366, 768, 721, 720, 390 and 320 CSS pixels showed no horizontal overflow in the checked public and login layouts. Long sample names and titles wrapped. Tab reached Log in first and Enter opened the form. No external requests were observed. |
+| HP-12 | Live loopback sign-in with the configured Director account reached the dashboard. Curriculums opened and Log out returned to public viewing. A simulated login rejection displayed the correction hint. Password visibility and clearing on return were checked with sample input. |
+
+Populated schedules and failed requests used fictional browser responses. No school schedules were added. The checks did not repeat the full backend suite, school LAN exercise or physical printing.
+
 ## Authorized final correction, 19 December 2026
 
 Owner-approved development remains 34/34 and corrective work remains 9/9. This verification supersedes the earlier Day clipping result for the new candidate.
@@ -163,7 +203,7 @@ The original IDs and meanings are preserved. Owner decisions affect only schedul
 | TC-31 | A complete edit remains Published; an edit that leaves required hours incomplete returns the curriculum to Draft and removes public access. |
 | TC-34 | Deactivate a used teacher; old schedules remain and the teacher is not offered for new schedules. |
 | TC-41 | Render the director dashboard with a light shell, rounded New button, School Year/Teachers/All Subjects in source order and folder rows with icons. |
-| TC-42 | Render the public homepage on the LAN with the Log in action at the top left and no New/edit/delete controls. |
+| TC-42 | On the authorized LAN, verify that Log in sits at the right of the public header and receives keyboard focus first. No New, edit or delete controls appear. See the [Decision Log](../requirements/Decision_Log.md#public-interface-reconciliation-20-december-2026). |
 | TC-43 | Print BIT-CT-1A with institutional logos in the header, three signatories in a right column and the summary/total units below the grid. |
 | TC-55 to TC-57 | Sample preparations, units and hours remain reconciled at 8 subjects, 25 units and 35 hours. |
 

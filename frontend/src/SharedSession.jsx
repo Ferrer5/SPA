@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { clock, days, findConflicts, minutes, timeRange, useAvailability } from './availability'
+import { clock, days, findConflicts, minutes, useAvailability } from './availability'
 import AvailabilityGrid, { ConflictNotice } from './AvailabilityGrid'
+import { DirectorLoading } from './DirectorWorkspace'
 import { member, minimumMinutes, proposal, sessionLabels, validDuration } from './sharedProposal'
 import './SharedSession.css'
 
@@ -25,100 +26,25 @@ async function request(url, token, body, method = 'POST', signal) {
 }
 
 
-function Participants({ rows, before, after, proposedId }) {
-  return rows.map(row => {
-    const previous = before.find(item => item.curriculum_subject === row.curriculum_subject)
-    const removed = !after.some(item => item.curriculum_subject === row.curriculum_subject)
-    const proposed = !previous || proposedId === row.curriculum_subject
-    const changed = previous && (previous.room !== row.room || previous.instructor !== row.instructor ||
-      previous.day !== row.day || previous.start !== row.start || previous.end !== row.end || previous.component !== row.component)
-    return (
-      <div className={'shared-participant' + (proposed || changed ? ' proposed' : '')} key={row.curriculum_subject}>
-        <div>
-          <strong>{row.section}</strong>
-          <div>{row.code} · {row.title} · {row.component}</div>
-          <div>{row.room_name} · {row.status}</div>
-          {changed && <small>Previously {previous.teacher} · {previous.component} · {previous.day} {previous.start}–{previous.end} · {previous.room_name}</small>}
-        </div>
-        <strong>{removed ? 'Remove meeting' : proposed ? 'Proposed' : changed ? 'Existing · change' : 'Existing'}</strong>
-      </div>
-    )
-  })
-}
-
-function ReviewDetails({ review, proposedId }) {
-  const { before, after, action } = review
-  const row = after[0] || before[0]
-  const removed = before.filter(item => !after.some(next => next.curriculum_subject === item.curriculum_subject))
-  const type = after.length ? review.session_type : review.previous_type
-  const start = minutes(row.start)
-  const end = minutes(row.end)
+function AssignmentTable({ rows }) {
   return (
-    <div className="shared-review">
-      <div className="shared-review-summary">
-        <div>Session type<strong>{sessionLabels[type] || 'Independent meeting'}</strong></div>
-        <div>Teacher<strong>{row.teacher}</strong></div>
-        <div>Schedule<strong>{row.day} · {timeRange(start, end)}</strong></div>
-        <div>Duration<strong>{formatMinutes(end - start)}</strong></div>
-      </div>
-      {after.length > 0 && <section>
-        <h3>Participating curricula</h3>
-        <Participants rows={after} before={before} after={after} proposedId={proposedId} />
-      </section>}
-      {removed.length > 0 && <section>
-        <h3>Meetings to remove</h3>
-        <p>{removed[0].teacher} · {removed[0].day} {removed[0].start}–{removed[0].end}</p>
-        <Participants rows={removed} before={before} after={after} />
-        <p>These meetings will be deleted. Incomplete published schedules will return to draft.</p>
-      </section>}
-      <p>{action === 'delete' ? 'Deleting this session requires Director authorization and cannot be undone.'
-        : action === 'dissolve' ? 'Authorize removal of the shared session and keep the remaining meeting as an independent class.'
-        : 'Director authorization is required. Each curriculum receives the full duration. The teacher’s workload counts it once.'}</p>
+    <div className="group-table-wrap">
+      <table>
+        <thead><tr><th>Section</th><th>Subject</th><th>Classroom</th></tr></thead>
+        <tbody>{rows.map(row => <tr key={row.curriculum_subject}>
+          <td>{row.section}</td><td>{row.code} · {row.component}</td><td>{row.room_name}
+            {rows.some(r => r.day !== row.day || r.start !== row.start || r.end !== row.end || r.instructor !== row.instructor)
+              && <div>{row.teacher} · {row.day} · {row.start}–{row.end}</div>}
+          </td>
+        </tr>)}</tbody>
+      </table>
     </div>
   )
 }
 
-export function SharedOpportunity({ payload, getCsrfToken, onSaved, onRetry }) {
-  const [preview, setPreview] = useState(null)
-  const [open, setOpen] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const serialized = JSON.stringify(payload)
-  const token = getCsrfToken()
-  useEffect(() => {
-    const controller = new AbortController()
-    request(root + 'preview/', token, JSON.parse(serialized), 'POST', controller.signal)
-      .then(result => {
-        if (controller.signal.aborted) return
-        const { before, after } = result.review
-        // A newly joined participant must never be dropped by a stale invitation.
-        if (before.every(old => after.some(next => next.curriculum_subject === old.curriculum_subject))) {
-          setPreview(result)
-        } else setFailed(true)
-      })
-      .catch(() => { if (!controller.signal.aborted) setFailed(true) })
-    return () => controller.abort()
-  }, [serialized, token])
-
-  if (failed) return <p role="status">Shared teaching could not be verified. <button type="button" onClick={onRetry}>Refresh availability</button></p>
-  if (!preview) return null
-  return (
-    <div className="shared-opportunity">
-      <div>
-        <strong>Shared teaching available</strong>
-        <p>This teacher has a matching class. Review the {payload.session_type === 'combined' ? 'combined class' : 'rotating room arrangement'} before authorizing it.</p>
-      </div>
-      <button type="button" className="wizard-button secondary" onClick={() => setOpen(true)}>Review shared session</button>
-      {open && <SharedReview payload={payload} verified={preview} getCsrfToken={getCsrfToken}
-        proposedId={payload.participants.at(-1).curriculum_subject}
-        onCancel={() => { setOpen(false); onRetry() }} onSaved={onSaved} />}
-    </div>
-  )
-}
-
-export function SharedReview({ payload, getCsrfToken, onCancel, onSaved, verified, proposedId }) {
+export function SharedReview({ payload, getCsrfToken, onCancel, onSaved }) {
   const dialog = useRef(null)
-  const submitting = useRef(false)
-  const [preview, setPreview] = useState(verified)
+  const [preview, setPreview] = useState(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const serialized = JSON.stringify(payload)
@@ -127,17 +53,14 @@ export function SharedReview({ payload, getCsrfToken, onCancel, onSaved, verifie
     const controller = new AbortController()
     const node = dialog.current
     node.showModal()
-    if (!verified) {
-      request(root + 'preview/', token, JSON.parse(serialized), 'POST', controller.signal)
-        .then(result => { if (!controller.signal.aborted) setPreview(result) })
-        .catch(e => { if (!controller.signal.aborted) setError(e.message) })
-    }
+    request(root + 'preview/', token, JSON.parse(serialized), 'POST', controller.signal)
+      .then(result => { if (!controller.signal.aborted) setPreview(result) })
+      .catch(e => { if (!controller.signal.aborted) setError(e.message) })
     return () => { controller.abort(); node.close() }
-  }, [serialized, token, verified])
+  }, [serialized, token])
 
   async function confirm() {
-    if (!preview || submitting.current || error) return
-    submitting.current = true
+    if (!preview || saving || error) return
     setSaving(true)
     try {
       const url = payload.session_id ? root + payload.session_id + '/' : root
@@ -151,18 +74,39 @@ export function SharedReview({ payload, getCsrfToken, onCancel, onSaved, verifie
   }
 
   const review = preview?.review
-  const action = payload.delete ? 'Delete Shared Session' : review?.action === 'dissolve' ? 'Confirm removal' : 'Authorize shared session'
+  const rotating = payload.session_type === 'rotating'
+  const dissolve = payload.participants?.length === 1
+  const title = payload.delete ? 'Delete Shared Session' : dissolve ? 'Return to an independent meeting'
+    : rotating ? 'Instructor Assigned to Multiple Rooms' : 'Confirm Combined Class'
+  const action = payload.delete ? 'Delete Shared Session' : dissolve ? 'Confirm Removal'
+    : rotating ? 'Authorize Shared Schedule' : 'Confirm Combined Class'
+  const message = payload.delete ? 'Delete all the meetings listed below? This cannot be undone.'
+    : dissolve ? 'Remove the other sections and keep the remaining meeting as an independent class?'
+      : !review?.before.length ? 'Review all participating sections, classrooms and hours before authorizing this schedule.'
+      : rotating ? 'This instructor is already scheduled in another classroom during this time. Are you sure you want to assign this instructor to multiple classrooms simultaneously?'
+        : 'This instructor is already scheduled in the same classroom during this time. Would you like to combine these sections into one shared class?'
   return (
     <dialog ref={dialog} className="share-review" aria-labelledby="review-title"
-      onCancel={e => { e.preventDefault(); e.stopPropagation(); if (!saving) onCancel() }}>
-      <h2 id="review-title">{payload.delete ? 'Delete shared session' : 'Shared Teaching Session'}</h2>
+      onCancel={e => { e.preventDefault(); if (!saving) onCancel() }}>
+      <h2 id="review-title">{title}</h2>
       {error && <p role="alert">{error}</p>}
-      {!review && !error && <p role="status">Checking all sections and rooms…</p>}
-      {review && <ReviewDetails review={review} proposedId={proposedId} />}
-      <div className="wizard-actions">
-        <button type="button" className="wizard-button secondary" disabled={saving} onClick={onCancel}>Cancel</button>
-        {review && <button type="button" className={'wizard-button primary' + (payload.delete ? ' delete-meeting' : '')}
-          onClick={confirm} disabled={saving || Boolean(error)}>{saving ? 'Saving…' : action}</button>}
+      {!review && !error && <DirectorLoading>Checking all sections and rooms…</DirectorLoading>}
+      {review && <>
+        <p>{message}</p>
+        {['before', 'after'].map(key => {
+          const row = review[key][0]
+          const type = key === 'before' ? review.previous_type : review.session_type
+          return row && <section key={key}>
+            <h3>{key === 'before' ? 'Currently scheduled' : 'Proposed schedule'} · {sessionLabels[type] || 'Independent'}</h3>
+            <p>{row.teacher} · {row.day} · {row.start}–{row.end}</p>
+            <AssignmentTable rows={review[key]} />
+          </section>
+        })}
+      </>}
+      <div className="meeting-actions">
+        <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
+        {review && <button type="button" className={payload.delete ? 'delete-meeting' : 'authorize'}
+          onClick={confirm} disabled={saving || Boolean(error)}>{action}</button>}
       </div>
     </dialog>
   )
@@ -210,7 +154,7 @@ function MemberGrid({ entry, form, type, sessionId, update }) {
   const selected = { ...form, room: type === 'rotating' ? entry.room : form.room }
   const availability = useAvailability(entry.curriculum_subject, selected, null)
   if (availability.failed) return <p role="alert">Could not load availability. <button type="button" onClick={availability.refresh}>Retry</button></p>
-  if (!availability.data) return <p>Checking availability…</p>
+  if (!availability.data) return <DirectorLoading grid>Checking availability…</DirectorLoading>
   const data = { ...availability.data, bookings: availability.data.bookings.filter(row =>
     row.id !== entry.meeting && (!sessionId || row.shared_session !== sessionId)) }
   const conflicts = findConflicts(data, selected)
@@ -268,6 +212,7 @@ export default function SharedSession({ semester, subject, original, draft, teac
   return (
     <section className="share-editor" aria-label="Shared session editor">
       <h2>{sessionId ? 'Edit Shared Session' : 'Create Shared Session'}</h2>
+      {!members.length && !error && <DirectorLoading fields>Loading shared session…</DirectorLoading>}
       {error && <p role="alert">{error}</p>}
       {!members.length && <button type="button" onClick={onCancel}>Cancel</button>}
       {members.length > 0 && <form onSubmit={event => {

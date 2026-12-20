@@ -1,18 +1,24 @@
-import { useCallback, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import PublishedSchedules from './PublishedSchedules'
-import DirectorLayout from './DirectorLayout'
-import SchoolYearsPage from './SchoolYearsPage'
-import SchoolYearCurricula from './SchoolYearCurricula'
-import CurriculumResult from './CurriculumResult'
-import CurriculumWizard from './CurriculumWizard'
+import MeetingEditor from './MeetingEditor'
+import ImportPreview from './ImportPreview'
+import { classTypeError, readImportResponse } from './managementResponses'
+import { DirectorNav, DirectorLoading, WorkspaceSkeleton, EmptyRecords, Overview, RecordList, RecordForm, EditorRegion } from './DirectorWorkspace'
 
-const directorViews = ['director', 'schoolyear', 'curriculum', 'teachers', 'subjects', 'rooms', 'import', 'settings']
+function remainingHours(hours) {
+  const minutes = Math.round(hours * 60)
+  if (minutes % 60 === 0) return String(hours)
+  return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'
+}
 
 async function checkLoginResponse(response) {
   const isJson = response.headers.get('content-type')?.includes('application/json')
   const body = isJson ? await response.json().catch(() => null) : null
   if (response.ok && body) return
+  if (body?.detail === 'Login failed.') {
+    throw new Error('Login failed. Check your username and password, including capital letters and any extra spaces.')
+  }
   if (typeof body?.detail === 'string') throw new Error(body.detail)
   if (response.status === 403) {
     throw new Error('Sign-in request blocked (403). Refresh the page and check the site address before trying again.')
@@ -22,18 +28,29 @@ async function checkLoginResponse(response) {
 
 function App() {
   const [view, setView] = useState('public')
+  const managing = view !== 'public' && view !== 'login'
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false)
+  const [openingId, setOpeningId] = useState(null)
+  const [importProgress, setImportProgress] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [schoolYearId, setSchoolYearId] = useState(null)
-  const [semesterId, setSemesterId] = useState(null)
+  const [showPassword, setShowPassword] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
+  const [semesterId, setSemesterId] = useState('')
   const [managementTeachers, setManagementTeachers] = useState([])
   const [schoolYears, setSchoolYears] = useState([])
   const [semesters, setSemesters] = useState([])
   const [schoolYearName, setSchoolYearName] = useState('')
-  const [statusMessage, setStatusMessage] = useState('')
+  const [status, setStatus] = useState({ message: '', success: false })
+  const statusMessage = status.message
+  const setStatusMessage = (message, success = false) => setStatus({ message, success })
+  const feedback = statusMessage && (
+    <p role="status" className={status.success ? 'status-message success' : 'status-message'}>{statusMessage}</p>
+  )
   const [rooms, setRooms] = useState([])
   const [subjects, setSubjects] = useState([])
   const [classTypes, setClassTypes] = useState([])
+  const [signatoryDefaults, setSignatoryDefaults] = useState({})
   const [signatories, setSignatories] = useState([])
   const [settings, setSettings] = useState({ header_text: '', logo_files: [], footer_logo_files: [], print_options: {} })
   const [teacherForm, setTeacherForm] = useState({ first_name: '', middle_initial: '', last_name: '' })
@@ -51,45 +68,76 @@ function App() {
   const [importWorksheet, setImportWorksheet] = useState('')
   const [importHeaders, setImportHeaders] = useState([])
   const [importMapping, setImportMapping] = useState({ code: '', title: '', lec_units: '', lab_units: '' })
+  const [curriculums, setCurriculums] = useState(null)
   const [selectedCurriculum, setSelectedCurriculum] = useState(null)
-  const [curriculumSearch, setCurriculumSearch] = useState('')
-  const [curriculumFilter, setCurriculumFilter] = useState('all')
-  const [curriculumStage, setCurriculumStage] = useState('details')
-  const wizardGuard = useRef(null)
+  const [subjectSearch, setSubjectSearch] = useState('')
+  const [curriculumForm, setCurriculumForm] = useState({
+    name: '',
+    major: '',
+    student_count: 0,
+    assignment: '',
+    class_type: '',
+    adviser: '',
+  })
+  const [selectedSubjectId, setSelectedSubjectId] = useState(null)
+  const selectedSubject = selectedCurriculum?.curriculum_subjects?.find(item => item.id === selectedSubjectId)
 
-  const navigation = useRef(0)
-  const detailRequest = useRef(0)
-  const session = useRef(0)
-  const [savingYear, setSavingYear] = useState(false)
-  const [yearError, setYearError] = useState('')
-  const [refreshFailed, setRefreshFailed] = useState(false)
-  const selectedYear = schoolYears.find(year => year.id === schoolYearId)
-  const termsFor = yearId => semesters.filter(term => term.school_year === yearId)
-    .sort((a, b) => Number(a.term) - Number(b.term))
+  const navigate = next => {
+    setStatusMessage('')
+    setSelectedSubjectId(null)
+    setOpeningId(null)
+    if (next === 'curriculums') setCurriculums(null)
+    setView(next)
+  }
 
-  const yearsRequest = useRef(0)
+  useEffect(() => {
+    if (!managing) return
+    document.querySelector('.director-main h1')?.focus({ preventScroll: true })
+    window.scrollTo(0, 0)
+  }, [view, managing])
+
+  useEffect(() => {
+    if (!openingId) return
+    const controller = new AbortController()
+    fetch(`/api/management/curricula/${openingId}/`, { credentials: 'include', signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw new Error()
+        return response.json()
+      })
+      .then(data => {
+        if (!controller.signal.aborted) {
+          setSelectedCurriculum(data)
+          setOpeningId(null)
+          setView('curriculum')
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setStatusMessage('Curriculum unavailable. Refresh the semester list.')
+          setOpeningId(null)
+        }
+      })
+    return () => controller.abort()
+  }, [openingId])
 
   const loadManagementData = async () => {
-    const activeSession = session.current
-    const request = ++yearsRequest.current
     const [yearResponse, semesterResponse] = await Promise.all([
       fetch('/api/management/school-years/', { credentials: 'include' }),
       fetch('/api/management/semesters/', { credentials: 'include' }),
     ])
-    if (activeSession !== session.current || request !== yearsRequest.current) return
-    if ([yearResponse, semesterResponse].some(r => [401, 403].includes(r.status))) {
-      onExpired()
-      throw new Error('Your session expired. Please log in again.')
-    }
     if (!yearResponse.ok || !semesterResponse.ok) {
       throw new Error('Management data could not be loaded.')
     }
     const yearData = await yearResponse.json()
     const semesterData = await semesterResponse.json()
-    if (activeSession !== session.current || request !== yearsRequest.current) return
     setSchoolYears(yearData)
     setSemesters(semesterData)
     return semesterData
+  }
+
+  const loadSignatoryDefaults = async () => {
+    const response = await fetch('/api/management/signatory-defaults/', { credentials: 'include' })
+    if (response.ok) setSignatoryDefaults(await response.json())
   }
 
   const loadP2Data = async () => {
@@ -108,78 +156,32 @@ function App() {
     if (settingsResponse.ok) setSettings(await settingsResponse.json())
   }
 
-  const endSession = useCallback((expired = false) => {
-    session.current++
-    navigation.current++
-    setSelectedCurriculum(null)
-    setSchoolYearId(null)
-    setSemesterId(null)
-    setSchoolYears([])
-    setSemesters([])
-    setSavingYear(false)
-    setYearError('')
-    setRefreshFailed(false)
-    setCurriculumSearch('')
-    setCurriculumFilter('all')
-    setUsername('')
-    setPassword('')
-    setStatusMessage(expired ? 'Your session expired. Please log in again.' : '')
-    setView(expired ? 'login' : 'public')
-  }, [])
+  useEffect(() => {
+    if (!semesterId || view !== 'curriculums') return
+    let active = true
+    fetch(`/api/management/semesters/${semesterId}/curricula/`, { credentials: 'include' })
+      .then(response => {
+        if (!response.ok) throw new Error('Could not load this semester.')
+        return response.json()
+      })
+      .then(rows => { if (active) setCurriculums(rows) })
+      .catch(error => {
+        if (active) {
+          setCurriculums([])
+          setStatusMessage(error.message)
+        }
+      })
+    return () => { active = false }
+  }, [semesterId, view])
 
-  const onExpired = useCallback(() => endSession(true), [endSession])
-
-  function navigate(next) {
-    if (wizardGuard.current && !wizardGuard.current.canLeave()) return
-    setCurriculumStage('details')
-    if (view === 'curriculum' && (next === 'schoolyear' || next === 'director')) void refreshYears()
-    navigation.current++
-    setStatusMessage('')
-    setSelectedCurriculum(null)
-    setView(next)
-  }
-
-  function selectSemester(id) {
-    if (id === semesterId && view === 'schoolyear') return
-    setCurriculumSearch('')
-    setCurriculumFilter('all')
-    setSemesterId(id)
-    navigate('schoolyear')
-  }
-
-  function openSchoolYear(year) {
-    setSchoolYearId(year.id)
-    selectSemester(termsFor(year.id)[0]?.id ?? null)
-  }
-
-  const loadCurriculumDetail = async (curriculumId, open = false) => {
-    const context = navigation.current
-    const request = ++detailRequest.current
-    const current = () => context === navigation.current && request === detailRequest.current
-    if (open) setStatusMessage('Opening curriculum…')
-    try {
-      const response = await fetch(`/api/management/curricula/${curriculumId}/`, { credentials: 'include' })
-      if (!current()) return false
-      if ([401, 403].includes(response.status)) {
-        onExpired()
-        return false
-      }
-      if (!response.ok) throw new Error()
-      const data = await response.json()
-      if (!current()) return false
-      if (data.semester !== semesterId) throw new Error()
-      if (open) {
-        navigate('curriculum')
-        setCurriculumStage(data.curriculum_subjects.length ? 'schedule' : 'subjects')
-        setSelectedCurriculum(data)
-      } else {
-        setSelectedCurriculum(previous => previous?.id === curriculumId ? data : previous)
-      }
-      return data
-    } catch {
-      if (current()) setStatusMessage('Curriculum unavailable. Please try again.')
+  const loadCurriculumDetail = async (curriculumId) => {
+    const response = await fetch(`/api/management/curricula/${curriculumId}/`, { credentials: 'include' })
+    if (!response.ok) {
+      setStatusMessage('Curriculum unavailable. Refresh the semester list.')
       return false
     }
+    setSelectedCurriculum(await response.json())
+    return true
   }
 
   const getCsrfToken = () => {
@@ -191,6 +193,9 @@ function App() {
 
   const submitLogin = async (event) => {
     event.preventDefault()
+    if (signingIn) return
+    setSigningIn(true)
+    setShowPassword(false)
     setStatusMessage('')
     try {
       const csrf = await fetch('/api/csrf/', { credentials: 'include' })
@@ -207,17 +212,20 @@ function App() {
         body: JSON.stringify({ username, password }),
       })
       await checkLoginResponse(response)
+      setLoadingWorkspace(true)
       await loadManagementData()
-      await loadP2Data()
+      await Promise.all([loadP2Data(), loadSignatoryDefaults()])
       setPassword('')
       setView('director')
     } catch (error) {
-      setStatusMessage(error.message)
+      setStatusMessage(error instanceof TypeError ? 'Unable to connect. Check your connection and try again.' : error.message)
+    } finally {
+      setLoadingWorkspace(false)
+      setSigningIn(false)
     }
   }
 
   const submitLogout = async () => {
-    if (wizardGuard.current && !wizardGuard.current.canLeave()) return
     await fetch('/api/csrf/', { credentials: 'include' })
     const response = await fetch('/api/management/auth/logout/', {
       method: 'POST',
@@ -228,96 +236,118 @@ function App() {
       setStatusMessage('Log out failed. Please retry.')
       return
     }
-    setSchoolYearName('')
-    endSession()
-  }
-
-  async function refreshYears() {
-    const activeSession = session.current
-    try {
-      await loadManagementData()
-      if (activeSession !== session.current) return
-      setRefreshFailed(false)
-      setYearError('')
-    } catch {
-      if (activeSession !== session.current) return
-      setRefreshFailed(true)
-      setYearError('Could not refresh school years. Retry to load the latest records.')
-    }
+    setSelectedCurriculum(null)
+    setSelectedSubjectId(null)
+    setSemesterId('')
+    setOpeningId(null)
+    setCurriculums(null)
+    setView('public')
+    setSignatoryDefaults({})
+    setCurriculumForm({ name: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
+    setUsername('')
+    setPassword('')
+    setStatusMessage('')
   }
 
   const createSchoolYear = async (event) => {
     event.preventDefault()
-    if (savingYear) return
-    const activeSession = session.current
-    setSavingYear(true)
-    setYearError('')
-    try {
-      const csrf = await fetch('/api/csrf/', { credentials: 'include' })
-      if (activeSession !== session.current) return
-      if (!csrf.ok) throw new Error()
-      const response = await fetch('/api/management/school-years/', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-        body: JSON.stringify({ name: schoolYearName }),
-      })
-      if (activeSession !== session.current) return
-      if (await expiredWrite(response, activeSession)) return
-      if (!response.ok) {
-        const body = await response.json()
-        if (activeSession === session.current) setYearError(body.name?.[0] || body.detail || 'School year could not be created.')
-        return
+    setStatusMessage('')
+    await fetch('/api/csrf/', { credentials: 'include' })
+    const response = await fetch('/api/management/school-years/', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': getCsrfToken(),
+      },
+      body: JSON.stringify({ name: schoolYearName }),
+    })
+    const body = await response.json()
+    if (!response.ok) {
+      const message = body.name?.[0] || body.detail || 'School year could not be created.'
+      setStatusMessage(message)
+      return
+    }
+    setSchoolYearName('')
+    await loadManagementData()
+  }
+
+  const createCurriculum = async (event) => {
+    event.preventDefault()
+    if (!semesterId) return
+    await fetch('/api/csrf/', { credentials: 'include' })
+    const response = await fetch(`/api/management/semesters/${semesterId}/curricula/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({
+        ...signatoryDefaults,
+        ...curriculumForm,
+        student_count: Number(curriculumForm.student_count),
+      }),
+    })
+    const body = await response.json()
+    if (!response.ok) {
+      const field = Object.keys(body).find(key => /^(maker|checker|approver)_(full_name|position)$/.test(key))
+      if (field) {
+        event.target.elements.namedItem(field)?.focus()
+        setStatusMessage(field.replaceAll('_', ' ') + ' - ' + body[field][0])
+      } else {
+        setStatusMessage(body.detail || body.name?.[0] || 'Curriculum could not be created.')
       }
-      setSchoolYearName('')
-      await refreshYears()
-    } catch {
-      if (activeSession === session.current) setYearError('Could not confirm school year creation. Check the list before retrying.')
-    } finally {
-      if (activeSession === session.current) setSavingYear(false)
+    } else {
+      setCurriculumForm({ name: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
+      await loadSignatoryDefaults()
+      setSelectedSubjectId(null)
+      setSelectedCurriculum(body)
+      setView('curriculum')
     }
   }
 
-  async function expiredWrite(response, activeSession) {
-    if (![401, 403].includes(response.status)) return false
-    const status = await fetch('/api/management/status/', { credentials: 'include' })
-    if (activeSession !== session.current) return true
-    if (![401, 403].includes(status.status)) return false
-    onExpired()
-    return true
+  const addCurriculumSubject = async (subjectId) => {
+    if (!selectedCurriculum) return
+    await fetch('/api/csrf/', { credentials: 'include' })
+    const response = await fetch(`/api/management/curricula/${selectedCurriculum.id}/subjects/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({ subject: subjectId }),
+    })
+    if (response.ok) await loadCurriculumDetail(selectedCurriculum.id)
+  }
+
+  const removeCurriculumSubject = async (item) => {
+    if (!window.confirm(`Remove ${item.subject_code} and all its meetings from this curriculum?`)) return
+    await fetch('/api/csrf/', { credentials: 'include' })
+    const response = await fetch(`/api/management/curriculum-subjects/${item.id}/`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: { 'X-CSRFToken': getCsrfToken() },
+    })
+    if (!response.ok) {
+      const body = await response.json()
+      setStatusMessage(body.detail || 'Subject could not be removed.')
+      return
+    }
+    if (selectedSubjectId === item.id) setSelectedSubjectId(null)
+    setStatusMessage('')
+    await loadCurriculumDetail(selectedCurriculum.id)
   }
 
   const publishCurriculum = async () => {
-    const active = session.current
-    const { id, schedule_digest } = selectedCurriculum
-    let failure = 'Publication could not be confirmed. Check the saved status before retrying.'
-    try {
-      const csrf = await fetch('/api/csrf/', { credentials: 'include' })
-      if (active !== session.current) return
-      if (!csrf.ok || !schedule_digest) throw new Error()
-      const response = await fetch('/api/management/curricula/' + id + '/publish/', {
-        method: 'POST', credentials: 'include',
-        headers: { 'X-CSRFToken': getCsrfToken(), 'If-Match': '"' + schedule_digest + '"' },
-      })
-      if (active !== session.current || await expiredWrite(response, active)) return
-      const data = await response.json()
-      if (active !== session.current) return
-      if (response.ok && data.id === id && data.status === 'Published' && data.schedule_ready) {
-        setSelectedCurriculum(data)
-        setStatusMessage('Schedule published for ' + data.name + '. Students and teachers can now view it.')
-        void refreshYears()
-        return
-      }
-      failure = data.detail || failure
-    } catch {
-      // A lost response can follow a committed publication. Read back before retrying.
+    if (!selectedCurriculum) return
+    await fetch('/api/csrf/', { credentials: 'include' })
+    const response = await fetch(`/api/management/curricula/${selectedCurriculum.id}/publish/`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-CSRFToken': getCsrfToken() },
+    })
+    const body = await response.json()
+    if (!response.ok) setStatusMessage(body.detail || 'Curriculum could not be published.')
+    else {
+      setStatusMessage('Curriculum published.', true)
+      await loadCurriculumDetail(selectedCurriculum.id)
     }
-    if (active !== session.current) return
-    const latest = await loadCurriculumDetail(id)
-    if (active !== session.current) return
-    setStatusMessage(latest ? failure : 'Schedule unavailable. Reopen it to check the latest status.')
-    setCurriculumStage('schedule')
-    void refreshYears()
   }
 
   const submitTeacher = async (event) => {
@@ -337,7 +367,6 @@ function App() {
     else {
       setTeacherForm({ first_name: '', middle_initial: '', last_name: '' })
       setEditingTeacherId(null)
-      setStatusMessage('')
       await loadP2Data()
     }
   }
@@ -367,7 +396,6 @@ function App() {
     else {
       setRoomForm({ name: '' })
       setEditingRoomId(null)
-      setStatusMessage('')
       await loadP2Data()
     }
   }
@@ -397,7 +425,6 @@ function App() {
     else {
       setSubjectForm({ code: '', title: '', lec_units: 0, lab_units: 0 })
       setEditingSubjectId(null)
-      setStatusMessage('')
       await loadP2Data()
     }
   }
@@ -414,6 +441,7 @@ function App() {
 
   const submitClassType = async (event) => {
     event.preventDefault()
+    setStatusMessage('')
     await fetch('/api/csrf/', { credentials: 'include' })
     const response = await fetch('/api/management/class-types/', {
       method: 'POST',
@@ -421,11 +449,14 @@ function App() {
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
       body: JSON.stringify(classTypeForm),
     })
-    if (response.ok) {
-      setStatusMessage('')
-      setClassTypeForm({ name: '', starts_at: '07:00', ends_at: '19:00' })
-      await loadP2Data()
-    } else setStatusMessage('Class type could not be saved. Check the name and operating hours.')
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      setStatusMessage(classTypeError(body))
+      return
+    }
+    setClassTypeForm({ name: '', starts_at: '07:00', ends_at: '19:00' })
+    setStatusMessage('Class type saved.', true)
+    await loadP2Data()
   }
 
   const submitSignatory = async (event) => {
@@ -443,9 +474,8 @@ function App() {
     if (response.ok) {
       setSignatoryForm({ role: '', full_name: '', position: '' })
       setEditingSignatoryId(null)
-      setStatusMessage('')
       await loadP2Data()
-    } else setStatusMessage('Signatory could not be saved.')
+    }
   }
 
   const removeSignatory = async (signatoryId) => {
@@ -467,12 +497,24 @@ function App() {
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
       body: JSON.stringify({ header_text: settings.header_text, print_options: settings.print_options }),
     })
-    setStatusMessage(response.ok ? 'School settings saved.' : 'School settings could not be saved.')
+    setStatusMessage(response.ok ? 'School settings saved.' : 'School settings could not be saved.', response.ok)
   }
 
-  const previewImport = async (event) => {
-    event.preventDefault()
-    if (!importFile) return
+  const runImportStep = async (label, action) => {
+    if (importProgress) return
+    setStatusMessage('')
+    setImportProgress(label)
+    try {
+      await action()
+    } catch (error) {
+      setStatusMessage(error instanceof TypeError ? 'Connection interrupted. Check the subject list before retrying.' : error.message)
+    } finally {
+      setImportProgress('')
+    }
+  }
+
+  const previewImport = async () => {
+    setImportPreview(null)
     await fetch('/api/csrf/', { credentials: 'include' })
     const form = new FormData()
     form.append('file', importFile)
@@ -484,12 +526,26 @@ function App() {
       headers: { 'X-CSRFToken': getCsrfToken() },
       body: form,
     })
-    const body = await response.json()
+    const body = await readImportResponse(response)
+    if (!response.ok || !Array.isArray(body.rows)) {
+      throw new Error(body.detail || body.errors?.[0] || 'Could not preview the subject rows.')
+    }
     setImportPreview(body)
   }
 
   const analyzeImport = async (file, worksheet = '') => {
+    setImportPreview(null)
+    setImportHeaders([])
+    setStatusMessage('')
+    if (!worksheet) {
+      setImportWorksheet('')
+      setImportWorksheets([])
+    }
     if (!file) return
+    await runImportStep('Reading subject columns…', () => readColumns(file, worksheet))
+  }
+
+  const readColumns = async (file, worksheet) => {
     await fetch('/api/csrf/', { credentials: 'include' })
     const form = new FormData()
     form.append('file', file)
@@ -500,9 +556,12 @@ function App() {
       headers: { 'X-CSRFToken': getCsrfToken() },
       body: form,
     })
-    const body = await response.json()
+    const body = await readImportResponse(response)
     setImportWorksheets(body.worksheets || [])
-    setImportWorksheet((body.worksheets || [])[0] || '')
+    setImportWorksheet(worksheet || body.worksheets?.[0] || '')
+    if (!response.ok || !body.headers?.length) {
+      throw new Error(body.detail || 'Could not read the file. Check its format and try again.')
+    }
     setImportHeaders(body.headers || [])
     setImportMapping({
       code: body.suggested_mapping?.code || '',
@@ -514,6 +573,7 @@ function App() {
 
   const confirmImport = async () => {
     if (!importFile || !importPreview?.can_confirm) return
+    setImportPreview(null)
     await fetch('/api/csrf/', { credentials: 'include' })
     const form = new FormData()
     form.append('file', importFile)
@@ -525,16 +585,17 @@ function App() {
       headers: { 'X-CSRFToken': getCsrfToken() },
       body: form,
     })
-    const body = await response.json()
-    setStatusMessage(body.confirmed ? `Imported ${body.imported_count} subjects.` : body.detail || 'Import blocked.')
-    if (body.confirmed) await loadP2Data()
+    const body = await readImportResponse(response)
+    if (!response.ok || !body.confirmed) {
+      throw new Error(body.detail || body.errors?.[0] || 'Import blocked. Preview the file again.')
+    }
+    setStatusMessage(`Imported ${body.imported_count} ${body.imported_count === 1 ? 'subject' : 'subjects'}.`, true)
+    await loadP2Data()
   }
 
-  const director = directorViews.includes(view)
-
   return (
-    <main className="app-shell">
-      <header className={director ? "app-header app-header--director" : "app-header"}>
+    <main className={managing || loadingWorkspace ? 'app-shell director-shell' : 'app-shell'}>
+      <header className="app-header">
         <div className="app-header-inner">
           <span className="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round">
@@ -544,14 +605,29 @@ function App() {
           </span>
           <div className="brand-text">
             <strong>SPA Scheduling System</strong>
-            <span>CTU Ginatilan · {director ? 'Campus Director' : 'Class and teacher schedules'}</span>
+            <span>CTU Ginatilan · Class and teacher schedules</span>
           </div>
-          {director ? (
+          {loadingWorkspace ? (
+            <span className="workspace-account-placeholder" aria-hidden="true" />
+          ) : managing ? (
             <button type="button" className="login-action" onClick={submitLogout}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                 <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
               </svg>
               Log out
+            </button>
+          ) : view === 'login' ? (
+            <button type="button" className="login-action" disabled={signingIn} onClick={() => {
+              setUsername('')
+              setPassword('')
+              setShowPassword(false)
+              setStatusMessage('')
+              setView('public')
+            }}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M20 12H4m7-7-7 7 7 7" />
+              </svg>
+              Schedules
             </button>
           ) : (
             <button type="button" className="login-action" onClick={() => setView('login')}>
@@ -566,40 +642,70 @@ function App() {
 
       {view === 'public' && <PublishedSchedules />}
 
-      {view === 'login' && (
+      {loadingWorkspace && <WorkspaceSkeleton />}
+
+      {view === 'login' && !loadingWorkspace && (
         <section className="login-shell">
-          <nav className="breadcrumbs" aria-label="Breadcrumb"><a href="#public" onClick={() => setView('public')}>Public</a> / Log in</nav>
+          <svg className="login-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <rect x="5" y="10" width="14" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+          </svg>
           <h1>Campus Director</h1>
-          {statusMessage && <p className="status-message">{statusMessage}</p>}
-          <form onSubmit={submitLogin}>
-            <label>Username<input name="username" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" /></label>
-            <label>Password<input name="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" /></label>
-            <button type="submit">Log in</button>
+          <p>Log in to manage schedules and school records.</p>
+          <form onSubmit={submitLogin} aria-busy={signingIn}>
+            <label>Username<input required readOnly={signingIn} name="username" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" autoCapitalize="none" spellCheck="false" /></label>
+            <label>Password<input required readOnly={signingIn} name="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" autoCapitalize="none" spellCheck="false" /></label>
+            <label className="password-toggle">
+              <input type="checkbox" checked={showPassword} disabled={signingIn} onChange={event => setShowPassword(event.target.checked)} />
+              Show password
+            </label>
+            {statusMessage && <p role="alert" className="status-message">{statusMessage}</p>}
+            <button type="submit" disabled={signingIn}>{signingIn ? 'Logging in…' : 'Log in'}</button>
           </form>
         </section>
       )}
 
-      {director && (
-        <DirectorLayout view={view} onNavigate={navigate}>
+      {managing && (
+        <div className="director-layout">
+          <DirectorNav view={view} navigate={navigate} />
+
           {view === 'director' && (
-            <SchoolYearsPage years={schoolYears} name={schoolYearName} onNameChange={setSchoolYearName}
-              onCreate={createSchoolYear} saving={savingYear} error={yearError || statusMessage}
-              onOpen={openSchoolYear} onRetry={refreshFailed ? refreshYears : null} />
+            <section className="director-main">
+              <nav className="breadcrumbs" aria-label="Breadcrumb">Director / School Year</nav>
+              <h1 tabIndex={-1}>School Years</h1>
+              <Overview teachers={managementTeachers} rooms={rooms} subjects={subjects} navigate={navigate} />
+              <h2>Add a school year</h2>
+              <p>Each school year includes a first and second semester.</p>
+              <RecordForm className="school-year-form" onSubmit={createSchoolYear}>
+                <label>School year<input value={schoolYearName} onChange={(event) => setSchoolYearName(event.target.value)} placeholder="2026-2027" /></label>
+                <button type="submit">New</button>
+              </RecordForm>
+              {feedback}
+              <h2>School years on file</h2>
+              <div className="folder-list">
+                {!schoolYears.length && <EmptyRecords illustrated>Add your first school year to start a curriculum.</EmptyRecords>}
+                {schoolYears.map(year => (
+                  <article key={year.id}>
+                    <strong>{year.name}</strong>
+                    <span>{semesters.filter(semester => semester.school_year === year.id).length} semesters</span>
+                  </article>
+                ))}
+              </div>
+            </section>
           )}
 
           {view === 'teachers' && (
-            <>
+            <section className="director-main">
               <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Teachers</nav>
-              <h1>Teachers</h1>
-              <form className="p2-form" onSubmit={submitTeacher}>
-                <input placeholder="First name" value={teacherForm.first_name} onChange={(event) => setTeacherForm({...teacherForm, first_name: event.target.value})} />
-                <input placeholder="Middle initial" value={teacherForm.middle_initial} onChange={(event) => setTeacherForm({...teacherForm, middle_initial: event.target.value})} />
-                <input placeholder="Last name" value={teacherForm.last_name} onChange={(event) => setTeacherForm({...teacherForm, last_name: event.target.value})} />
+              <h1 tabIndex={-1}>Teachers</h1>
+              <RecordForm className="p2-form" onSubmit={submitTeacher}>
+                <label>First name<input placeholder="First name" value={teacherForm.first_name} onChange={(event) => setTeacherForm({...teacherForm, first_name: event.target.value})} /></label>
+                <label>Middle initial<input placeholder="Middle initial" value={teacherForm.middle_initial} onChange={(event) => setTeacherForm({...teacherForm, middle_initial: event.target.value})} /></label>
+                <label>Last name<input placeholder="Last name" value={teacherForm.last_name} onChange={(event) => setTeacherForm({...teacherForm, last_name: event.target.value})} /></label>
                 <button type="submit">{editingTeacherId ? 'Save' : 'Add'}</button>
-              </form>
-              {statusMessage && <p className="status-message">{statusMessage}</p>}
-              <div className="master-list">
-                {managementTeachers.map((teacher) => (
+              </RecordForm>
+              {feedback}
+              <RecordList rows={managementTeachers} name={row => [row.first_name, row.middle_initial, row.last_name].filter(Boolean).join(' ')} empty="No teachers yet. Add a teacher above.">
+                {(teacher) => (
                   <article key={teacher.id}>
                     <span>{teacher.first_name} {teacher.middle_initial} {teacher.last_name}</span>
                     {teacher.is_active ? (
@@ -609,25 +715,25 @@ function App() {
                       </>
                     ) : <span>Inactive</span>}
                   </article>
-                ))}
-              </div>
-            </>
+                )}
+              </RecordList>
+            </section>
           )}
 
           {view === 'subjects' && (
-            <>
+            <section className="director-main">
               <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / All Subjects</nav>
-              <h1>All Subjects</h1>
-              <form className="p2-form" onSubmit={submitSubject}>
-                <input placeholder="Code" value={subjectForm.code} onChange={(event) => setSubjectForm({...subjectForm, code: event.target.value})} />
-                <input placeholder="Title" value={subjectForm.title} onChange={(event) => setSubjectForm({...subjectForm, title: event.target.value})} />
-                <input type="number" min="0" placeholder="LEC units" value={subjectForm.lec_units} onChange={(event) => setSubjectForm({...subjectForm, lec_units: Number(event.target.value)})} />
-                <input type="number" min="0" placeholder="LAB units" value={subjectForm.lab_units} onChange={(event) => setSubjectForm({...subjectForm, lab_units: Number(event.target.value)})} />
+              <h1 tabIndex={-1}>All Subjects</h1>
+              <RecordForm className="p2-form" onSubmit={submitSubject}>
+                <label>Code<input placeholder="Code" value={subjectForm.code} onChange={(event) => setSubjectForm({...subjectForm, code: event.target.value})} /></label>
+                <label>Title<input placeholder="Title" value={subjectForm.title} onChange={(event) => setSubjectForm({...subjectForm, title: event.target.value})} /></label>
+                <label>LEC units<input type="number" min="0" placeholder="LEC units" value={subjectForm.lec_units} onChange={(event) => setSubjectForm({...subjectForm, lec_units: Number(event.target.value)})} /></label>
+                <label>LAB units<input type="number" min="0" placeholder="LAB units" value={subjectForm.lab_units} onChange={(event) => setSubjectForm({...subjectForm, lab_units: Number(event.target.value)})} /></label>
                 <button type="submit">{editingSubjectId ? 'Save' : 'Add'}</button>
-              </form>
-              {statusMessage && <p className="status-message">{statusMessage}</p>}
-              <div className="master-list">
-                {subjects.map((subject) => (
+              </RecordForm>
+              {feedback}
+              <RecordList rows={subjects} name={row => row.code + ' ' + row.title} empty="Add a subject above or use Subject Import.">
+                {(subject) => (
                   <article key={subject.id}>
                     <span>{subject.code} - {subject.title} ({subject.total_units} units, {subject.hours_per_week} hours)</span>
                     {subject.is_active ? (
@@ -637,76 +743,146 @@ function App() {
                       </>
                     ) : <span>Inactive</span>}
                   </article>
+                )}
+              </RecordList>
+            </section>
+          )}
+
+          {view === 'curriculums' && (
+            <section className="director-main">
+              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Curriculums</nav>
+              <h1 tabIndex={-1}>Curriculums</h1>
+              <div className="curriculum-browser">
+                <label className="term-picker">School year and semester
+                  <select required value={semesterId} onChange={(event) => {
+                    setCurriculums(null)
+                    setOpeningId(null)
+                    setSemesterId(event.target.value)
+                    setStatusMessage('')
+                    setSelectedSubjectId(null)
+                  }}>
+                    <option value="">Select a semester</option>
+                    {semesters.map(term => (
+                      <option key={term.id} value={term.id}>
+                        {schoolYears.find(year => year.id === term.school_year)?.name} - {term.term === '1' ? '1st' : '2nd'} Semester
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!semesters.length && <EmptyRecords>Add a school year before creating a curriculum.</EmptyRecords>}
+                {semesterId && !curriculums && <DirectorLoading>Loading curriculums…</DirectorLoading>}
+                {openingId && <DirectorLoading>Opening curriculum…</DirectorLoading>}
+                {semesterId && curriculums && !openingId && (
+                  <div className="folder-list">
+                    {!curriculums.length && !statusMessage && <EmptyRecords>No curriculums in this semester yet.</EmptyRecords>}
+                    {curriculums.map(curriculum => (
+                      <article key={curriculum.id}>
+                        <button type="button" onClick={() => {
+                          setSelectedSubjectId(null)
+                          setStatusMessage('')
+                          setOpeningId(curriculum.id)
+                        }}>{curriculum.name}</button>
+                        <span className="record-status" data-status={curriculum.status}>{curriculum.status}</span>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {feedback}
+              <h2>Create a curriculum</h2>
+              <RecordForm className="p2-form curriculum-form" onSubmit={createCurriculum}>
+                <label>Curriculum name<input placeholder="Curriculum name" value={curriculumForm.name} onChange={(event) => setCurriculumForm({...curriculumForm, name: event.target.value})} /></label>
+                <label>Major<input placeholder="Major" value={curriculumForm.major} onChange={(event) => setCurriculumForm({...curriculumForm, major: event.target.value})} /></label>
+                <label>Students<input type="number" min="0" placeholder="Students" value={curriculumForm.student_count} onChange={(event) => setCurriculumForm({...curriculumForm, student_count: event.target.value})} /></label>
+                <label>Assignment<input placeholder="Assignment" value={curriculumForm.assignment} onChange={(event) => setCurriculumForm({...curriculumForm, assignment: event.target.value})} /></label>
+                <label>Class type<select aria-label="class type" value={curriculumForm.class_type} onChange={(event) => setCurriculumForm({...curriculumForm, class_type: event.target.value})}>
+                  <option value="">Class type</option>
+                  {classTypes.map((classType) => <option key={classType.id} value={classType.id}>{classType.name}</option>)}
+                </select></label>
+                <label>Adviser<select aria-label="adviser" value={curriculumForm.adviser} onChange={(event) => setCurriculumForm({...curriculumForm, adviser: event.target.value})}>
+                  <option value="">Adviser</option>
+                  {managementTeachers.filter((teacher) => teacher.is_active).map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.first_name} {teacher.last_name}</option>)}
+                </select></label>
+                {[
+                  ['maker', 'Prepared by'],
+                  ['checker', 'Certified True & Correct'],
+                  ['approver', 'Approved'],
+                ].map(([role, label]) => (
+                  <fieldset className="schedule-signatory" key={role}>
+                    <legend>{label}</legend>
+                    {['full_name', 'position'].map((field) => {
+                      const key = role + '_' + field
+                      return (
+                        <label key={key}>
+                          {field === 'full_name' ? 'Full name' : 'Position'}
+                          <input required maxLength={200} pattern=".*\p{L}.*" title="Enter a value containing at least one letter." name={key}
+                            value={curriculumForm[key] ?? signatoryDefaults[key] ?? ''}
+                            onChange={(event) => setCurriculumForm({ ...curriculumForm, [key]: event.target.value })} />
+                        </label>
+                      )
+                    })}
+                  </fieldset>
+                ))}
+                <button type="submit" disabled={!semesterId || Boolean(openingId)}>New Curriculum</button>
+              </RecordForm>
+            </section>
+          )}
+
+          {view === 'curriculum' && selectedCurriculum && (
+            <section className="director-main">
+              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('curriculums')}>Back to curriculums</button> / {selectedCurriculum.name}</nav>
+              <h1 tabIndex={-1}>{selectedCurriculum.name}</h1>
+              <p><span className="record-status" data-status={selectedCurriculum.status}>{selectedCurriculum.status}</span> {selectedCurriculum.student_count} students · {selectedCurriculum.major || 'No major'}</p>
+              <p><strong>{selectedCurriculum.total_units}</strong> units | <strong>{selectedCurriculum.hours_per_week}</strong> hours/week | <strong>{selectedCurriculum.preparations}</strong> {selectedCurriculum.preparations === 1 ? 'preparation' : 'preparations'}</p>
+              <div className="curriculum-actions">
+                <button type="button" onClick={publishCurriculum}>Publish</button>
+                <a href={`/api/management/curricula/${selectedCurriculum.id}/print/?semester=${selectedCurriculum.semester}`} target="_blank" rel="noreferrer">Print / Save PDF</a>
+              </div>
+              <h2>Subject catalog</h2>
+              <input type="search" aria-label="Search subjects" placeholder="Search subjects" value={subjectSearch} onChange={(event) => setSubjectSearch(event.target.value)} />
+              <div className="master-list subject-catalog">
+                {subjects.filter((subject) => subject.is_active && `${subject.code} ${subject.title}`.toLowerCase().includes(subjectSearch.toLowerCase())).map((subject) => (
+                  <article key={subject.id}>
+                    <span>{subject.code} - {subject.title} ({subject.total_units} units, {subject.hours_per_week} hours)</span>
+                    <button type="button" onClick={() => addCurriculumSubject(subject.id)}>Select</button>
+                  </article>
                 ))}
               </div>
-            </>
-          )}
-
-          {view === 'schoolyear' && selectedYear && (
-            <SchoolYearCurricula key={semesterId} classTypes={classTypes} message={statusMessage}
-              search={curriculumSearch} onSearch={setCurriculumSearch}
-              filter={curriculumFilter} onFilter={setCurriculumFilter}
-              year={selectedYear} terms={termsFor(schoolYearId)} semesterId={semesterId}
-              onBack={() => navigate('director')} onSelect={selectSemester} onExpired={onExpired}
-              onOpen={id => loadCurriculumDetail(id, true)}
-              onCreate={() => navigate('curriculum')} />
-          )}
-
-          {view === 'curriculum' && selectedYear && curriculumStage === 'result' && (
-            <CurriculumResult curriculum={selectedCurriculum} guard={wizardGuard} navigate={navigate}
-              message={statusMessage} onExpired={onExpired} onPublish={publishCurriculum}
-              onEdit={() => {
-                setStatusMessage('')
-                setCurriculumStage('schedule')
-                void loadCurriculumDetail(selectedCurriculum.id)
-              }} />
-          )}
-
-          {view === 'curriculum' && selectedYear && curriculumStage !== 'result' && (
-            <CurriculumWizard key={curriculumStage}
-              year={selectedYear} semester={semesters.find(term => term.id === semesterId)}
-              navigate={navigate} curriculum={selectedCurriculum} guard={wizardGuard}
-              current={curriculumStage === 'details' ? 0 : curriculumStage === 'subjects' ? 1 : 2}
-              subjects={subjects} rooms={rooms} message={statusMessage}
-              dayStart={classTypes.find(type => type.id === selectedCurriculum?.class_type)?.starts_at?.slice(0, 5)}
-              onRefresh={() => {
-                void refreshYears()
-                return loadCurriculumDetail(selectedCurriculum.id)
-              }}
-              onResult={() => setCurriculumStage('result')} onClearStatus={() => setStatusMessage('')}
-              onEditSubjects={() => {
-                detailRequest.current++
-                setStatusMessage('')
-                setCurriculumStage('subjects')
-              }}
-              onBack={() => {
-                if (wizardGuard.current?.canLeave()) setCurriculumStage('details')
-              }}
-              onConfirmed={data => {
-                detailRequest.current++
-                setSelectedCurriculum(data)
-                setCurriculumStage('schedule')
-                void refreshYears()
-              }}
-              teachers={managementTeachers} classTypes={classTypes} getCsrfToken={getCsrfToken}
-              onSaved={data => {
-                detailRequest.current++
-                setSelectedCurriculum(data)
-                setCurriculumStage('subjects')
-              }} />
+              <h2>Selected Subjects</h2>
+              <div className="master-list selected-subjects">
+                {!selectedCurriculum.curriculum_subjects?.length && <EmptyRecords>Select a subject from the catalog to schedule its meetings.</EmptyRecords>}
+                {(selectedCurriculum.curriculum_subjects || []).map((item) => (
+                  <article key={item.id} className={selectedSubjectId === item.id ? 'selected' : ''}>
+                    <span>{item.subject_code} - {item.subject_title}: LEC {remainingHours(item.lec_remaining)}/{item.copied_lec_hours} remaining, LAB {remainingHours(item.lab_remaining)}/{item.copied_lab_hours} remaining</span>
+                    <button type="button" onClick={() => removeCurriculumSubject(item)}>Remove</button>
+                    <button type="button" onClick={() => { setStatusMessage(''); setSelectedSubjectId(item.id) }}>Select the Teacher and Schedule</button>
+                  </article>
+                ))}
+              </div>
+              {feedback}
+              {selectedSubject && (
+                <EditorRegion key={selectedSubject.id}>
+                  <MeetingEditor subject={selectedSubject} semester={selectedCurriculum.semester}
+                    dayStart={classTypes.find(type => type.id === selectedCurriculum.class_type)?.starts_at.slice(0, 5)}
+                    teachers={managementTeachers} rooms={rooms} getCsrfToken={getCsrfToken}
+                    onRefresh={() => loadCurriculumDetail(selectedCurriculum.id)}
+                    onClearStatus={() => setStatusMessage('')} />
+                </EditorRegion>
+              )}
+            </section>
           )}
 
           {view === 'rooms' && (
-            <>
+            <section className="director-main">
               <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Rooms</nav>
-              <h1>Rooms</h1>
-              <form className="p2-form" onSubmit={submitRoom}>
-                <input placeholder="Room name" value={roomForm.name} onChange={(event) => setRoomForm({ name: event.target.value })} />
+              <h1 tabIndex={-1}>Rooms</h1>
+              <RecordForm className="p2-form" onSubmit={submitRoom}>
+                <label>Room name<input placeholder="Room name" value={roomForm.name} onChange={(event) => setRoomForm({ name: event.target.value })} /></label>
                 <button type="submit">{editingRoomId ? 'Save' : 'Add'}</button>
-              </form>
-              {statusMessage && <p className="status-message">{statusMessage}</p>}
-              <div className="master-list">
-                {rooms.map((room) => (
+              </RecordForm>
+              {feedback}
+              <RecordList rows={rooms} name={row => row.name} empty="No rooms yet. Add a room above.">
+                {(room) => (
                   <article key={room.id}>
                     <span>{room.name}</span>
                     {room.is_active ? (
@@ -716,24 +892,44 @@ function App() {
                       </>
                     ) : <span>Inactive</span>}
                   </article>
-                ))}
-              </div>
-            </>
+                )}
+              </RecordList>
+            </section>
           )}
 
           {view === 'import' && (
-            <>
+            <section className="director-main">
               <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Subject Import</nav>
-              <h1>Subject Import</h1>
-              {statusMessage && <p role="status" className={'status-message' + (statusMessage.startsWith('Imported ') ? ' success' : '')}>{statusMessage}</p>}
+              <h1 tabIndex={-1}>Subjectcodes Import</h1>
+              <p>Choose a CSV or XLSX file, check the column mapping and preview the rows before confirming.</p>
+              {feedback}
               <a href="/api/management/import/subjectcodes/template/" target="_blank" rel="noreferrer">Download standard XLSX template</a>
-              <form className="p2-form" onSubmit={previewImport}>
-                <input aria-label="Subject import file" type="file" accept=".xlsx,.csv" onChange={(event) => { setImportPreview(null); setStatusMessage(''); const file = event.target.files?.[0] || null; setImportFile(file); analyzeImport(file) }} />
-                <button type="submit">Preview</button>
-              </form>
+              <RecordForm className="p2-form" onSubmit={() => runImportStep('Checking subject rows…', previewImport)}>
+                <label>Subject file
+                  <span className="subject-picker">
+                    <input type="file" disabled={!!importProgress} accept=".xlsx,.csv"
+                      aria-describedby="subject-filename"
+                      onChange={event => {
+                        const file = event.target.files?.[0] || null
+                        setImportFile(file)
+                        analyzeImport(file)
+                      }} />
+                    <span className="choose-file" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5" />
+                      </svg>
+                      Choose File
+                    </span>
+                    <span id="subject-filename" aria-hidden="true">{importFile?.name || 'No file chosen'}</span>
+                  </span>
+                </label>
+                <button type="submit" disabled={!importFile || !importHeaders.length || !!importProgress}>Preview</button>
+              </RecordForm>
+              {importProgress && <DirectorLoading fields={!importHeaders.length}>{importProgress}</DirectorLoading>}
               {importWorksheets.length > 0 && (
                 <label>Worksheet
-                  <select value={importWorksheet} onChange={(event) => { setImportWorksheet(event.target.value); analyzeImport(importFile, event.target.value) }}>
+                  <select disabled={!!importProgress} value={importWorksheet} onChange={(event) => { setImportWorksheet(event.target.value); analyzeImport(importFile, event.target.value) }}>
                     {importWorksheets.map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}
                   </select>
                 </label>
@@ -747,7 +943,7 @@ function App() {
                     ['lab_units', 'Laboratory units'],
                   ].map(([field, label]) => (
                     <label key={field}>{label}
-                      <select value={importMapping[field] || ''} onChange={(event) => setImportMapping({...importMapping, [field]: event.target.value})}>
+                      <select disabled={!!importProgress} value={importMapping[field] || ''} onChange={(event) => { setImportPreview(null); setImportMapping({...importMapping, [field]: event.target.value}) }}>
                         <option value="">Not mapped</option>
                         {importHeaders.map((header) => <option key={header} value={header}>{header}</option>)}
                       </select>
@@ -755,42 +951,38 @@ function App() {
                   ))}
                 </div>
               )}
-              {importPreview && (
-                <>
-                  <p>{importPreview.row_count} valid rows; {importPreview.errors?.length || 0} errors</p>
-                  {(importPreview.errors || []).map((error, index) => <p className="status-message" key={index}>{error}</p>)}
-                  <button type="button" disabled={!importPreview.can_confirm} onClick={confirmImport}>Confirm Import</button>
-                </>
-              )}
-            </>
+              {importPreview && <ImportPreview preview={importPreview} busy={!!importProgress}
+                onConfirm={() => runImportStep('Importing subjects…', confirmImport)} />}
+            </section>
           )}
 
           {view === 'settings' && (
-            <>
+            <section className="director-main">
               <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / School Settings</nav>
-              <h1>School Settings</h1>
-              {statusMessage && <p role="status" className={'status-message' + (statusMessage === 'School settings saved.' ? ' success' : '')}>{statusMessage}</p>}
-              <form className="p2-form" onSubmit={saveSettings}>
-                <input placeholder="Institution header" value={settings.header_text || ''} onChange={(event) => setSettings({...settings, header_text: event.target.value})} />
+              <h1 tabIndex={-1}>School Settings</h1>
+              {feedback}
+              <RecordForm className="p2-form" onSubmit={saveSettings}>
+                <label>Institution header<input placeholder="Institution header" value={settings.header_text || ''} onChange={(event) => setSettings({...settings, header_text: event.target.value})} /></label>
                 <button type="submit">Save Header</button>
-              </form>
-              <form className="p2-form" onSubmit={submitClassType}>
-                <input placeholder="Class type" value={classTypeForm.name} onChange={(event) => setClassTypeForm({...classTypeForm, name: event.target.value})} />
-                <input aria-label="Class start time" type="time" value={classTypeForm.starts_at} onChange={(event) => setClassTypeForm({...classTypeForm, starts_at: event.target.value})} />
-                <input aria-label="Class end time" type="time" value={classTypeForm.ends_at} onChange={(event) => setClassTypeForm({...classTypeForm, ends_at: event.target.value})} />
+              </RecordForm>
+              <h2>Class types</h2>
+              <RecordForm className="p2-form" onSubmit={submitClassType}>
+                <label>Class type<input placeholder="Class type" value={classTypeForm.name} onChange={(event) => setClassTypeForm({...classTypeForm, name: event.target.value})} /></label>
+                <label>Start time<input type="time" value={classTypeForm.starts_at} onChange={(event) => setClassTypeForm({...classTypeForm, starts_at: event.target.value})} /></label>
+                <label>End time<input type="time" value={classTypeForm.ends_at} onChange={(event) => setClassTypeForm({...classTypeForm, ends_at: event.target.value})} /></label>
                 <button type="submit">Add Class Type</button>
-              </form>
+              </RecordForm>
               <div className="master-list">
                 {classTypes.map((classType) => <article key={classType.id}><span>{classType.name}: {classType.starts_at}-{classType.ends_at}</span></article>)}
               </div>
-              <h3>Legacy signatories</h3>
+              <h2>Legacy signatories</h2>
               <p>Set names and positions on the new curriculum form. These legacy records do not change schedule PDFs.</p>
-              <form className="p2-form" onSubmit={submitSignatory}>
-                <input placeholder="Role" value={signatoryForm.role} onChange={(event) => setSignatoryForm({...signatoryForm, role: event.target.value})} />
-                <input placeholder="Full name (pending approval)" value={signatoryForm.full_name} onChange={(event) => setSignatoryForm({...signatoryForm, full_name: event.target.value})} />
-                <input placeholder="Position (pending approval)" value={signatoryForm.position} onChange={(event) => setSignatoryForm({...signatoryForm, position: event.target.value})} />
+              <RecordForm className="p2-form" onSubmit={submitSignatory}>
+                <label>Role<input placeholder="Role" value={signatoryForm.role} onChange={(event) => setSignatoryForm({...signatoryForm, role: event.target.value})} /></label>
+                <label>Full name<input placeholder="Full name (pending approval)" value={signatoryForm.full_name} onChange={(event) => setSignatoryForm({...signatoryForm, full_name: event.target.value})} /></label>
+                <label>Position<input placeholder="Position (pending approval)" value={signatoryForm.position} onChange={(event) => setSignatoryForm({...signatoryForm, position: event.target.value})} /></label>
                 <button type="submit">{editingSignatoryId ? 'Save Signatory' : 'Add Signatory'}</button>
-              </form>
+              </RecordForm>
               <div className="master-list">
                 {signatories.map((signatory) => (
                   <article key={signatory.id}>
@@ -800,9 +992,9 @@ function App() {
                   </article>
                 ))}
               </div>
-            </>
+            </section>
           )}
-        </DirectorLayout>
+        </div>
       )}
     </main>
   )

@@ -64,7 +64,7 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 |---|---|---|
 | DEC-01 | Scheduling approach | Approved. Manual plotting with automatic calculations and validation. Automatic generation is deferred. |
 | DEC-02 | Scope | Approved by the owner. One school, one director. Multi-campus and versioning are removed. |
-| DEC-03 | Terminology | The screens say "Curriculums". Day or Night is "class type". |
+| DEC-03 | Terminology | The Director uses “Curriculums” and “class type”. The public page uses “Curriculum”, “Teachers” and “Shift”. |
 | DEC-04 | Shared teaching | The Director can authorize one combined classroom or a rotating instructor across distinct classrooms. Independent bookings still conflict. |
 | DEC-05 | Day and night hours | Approved. Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. |
 | DEC-06 | Contact hours and teachers | Approved: 1 LEC unit = 1 hour per week, 1 LAB unit = 3 hours per week. LEC and LAB may have different instructors. |
@@ -83,7 +83,7 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 
 Use an original file-manager style workspace, inspired by the folder navigation in your screenshot. It is not a pixel copy of Google Drive and uses no Google logo or icons. Design for the director's laptop. Public pages must also work on phones.
 
-- **Public homepage:** school header, semester selector, search, and two folders: Curriculum Schedules and Teacher Schedules. Small Log in button at the top left. No New, edit or delete controls.
+- **Public homepage** — The header has Log in at the right. Visitors select a published semester, switch between Curriculum and Teachers, search, view meetings by day or print. There are no New, edit or delete controls. See the [public interface design](design/UI_UX.md#public-schedule-reconciliation).
 - **Director workspace:** light blue-gray page, white rounded content panel, pill-shaped search bar, rounded New button, sidebar with School Year, Teachers and All Subjects, breadcrumbs, filter chips, list and grid toggle.
 - **Curriculum page:** summary at the top (students, adviser, class type, preparations, total units, hours per week). Subject list with teacher, LEC and LAB remaining hours, and the label **Select the Teacher and Schedule**. Warnings use words, not color alone.
 - **Scheduling modal:** teacher, component and room fields, and a Monday to Sunday grid. Days and times can be clicked in either order. Colors: gray for the teacher's classes, amber for curriculum or room, light blue for the selection, red border for a conflict, with a legend and a View link that opens a small pop-up. Classes outside the visible rows are listed under the grid. Keyboard use, sticky headings and sideways scroll on small screens.
@@ -141,6 +141,8 @@ If the school later wants program names separate from class sections (BIT-CT and
 ## 5. Roadmap and gates
 
 **34/34 tasks complete (100%).** The owner closed P0-02 and P0-03. All phases including P5-S are accepted. [Operational requirements](Pre_Deployment.md) remain separate.
+
+**Current focus, 21 December 2026** — The public schedules, sign-in and [Director workspace](design/UI_UX.md#campus-director-workspace) await visual review. The [local UI checks](testing/Test_Matrix.md#director-workspace-21-december-2026) are separate from the completed phase gates. Final release acceptance, release regeneration and institutional deployment remain on hold.
 
 ### Supplementary corrective roadmap
 

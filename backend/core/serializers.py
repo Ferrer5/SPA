@@ -64,6 +64,17 @@ class ClassTypeSerializer(serializers.ModelSerializer):
         model = ClassType
         fields = ['id', 'name', 'starts_at', 'ends_at']
 
+    def validate(self, attrs):
+        start = attrs.get('starts_at', getattr(self.instance, 'starts_at', None))
+        end = attrs.get('ends_at', getattr(self.instance, 'ends_at', None))
+        if start >= end:
+            raise serializers.ValidationError({'ends_at': 'End time must be later than start time on the same day.'})
+        if self.instance and Meeting.objects.filter(
+            curriculum_subject__curriculum__class_type=self.instance,
+        ).exclude(start_time__gte=start, end_time__lte=end).exists():
+            raise serializers.ValidationError({'ends_at': 'These hours would exclude existing meetings.'})
+        return attrs
+
 
 class SignatorySerializer(serializers.ModelSerializer):
     class Meta:
@@ -114,6 +125,7 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CurriculumSubject
+        read_only_fields = ('subject', 'copied_lec_units', 'copied_lab_units', 'copied_lec_hours', 'copied_lab_hours')
         fields = [
             'id',
             'subject',

@@ -1,0 +1,85 @@
+.schedule-skeleton,
+.skeleton-term {
+  --placeholder: #e1eaf3;
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-term,
+.skeleton-switch,
+.skeleton-search {
+  height: 48px;
+  border-radius: 10px;
+  background: var(--placeholder);
+}
+
+.skeleton-term { width: 260px; background: #d5e2ed; }
+.skeleton-switch { width: 230px; }
+.skeleton-search { flex: 1; max-width: 380px; height: 44px; margin-left: auto; }
+.skeleton-head { height: 44px; background: #f5f8fb; }
+
+.skeleton-row,
+.skeleton-identity,
+.skeleton-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.skeleton-row { padding: 16px 24px; border-top: 1px solid #e4ebf1; }
+.skeleton-identity { width: 36%; }
+.skeleton-icon { width: 26px; height: 22px; border-radius: 6px; background: var(--placeholder); }
+.skeleton-shift { width: 62px; height: 28px; border-radius: 20px; background: var(--placeholder); }
+.skeleton-actions { width: 280px; margin-left: auto; gap: 8px; }
+.skeleton-actions::before,
+.skeleton-actions::after {
+  content: '';
+  height: 44px;
+  flex: 1;
+  background: var(--placeholder);
+  border-radius: 10px;
+}
+.skeleton-actions::after { flex: 2; }
+
+.skeleton-summary,
+.skeleton-name,
+.skeleton-lines::before,
+.skeleton-lines::after {
+  display: block;
+  height: 14px;
+  border-radius: 5px;
+  background: var(--placeholder);
+}
+.skeleton-name, .skeleton-lines { width: min(75%, 180px); }
+.skeleton-lines::before { content: ''; width: 85%; }
+.skeleton-lines::after { content: ''; height: 11px; margin-top: 8px; }
+.skeleton-row:nth-child(even) .skeleton-identity { --placeholder: #e6edf5; }
+.skeleton-row:nth-child(even) .skeleton-lines::before { width: 60%; }
+
+.skeleton-summary { width: min(75%, 250px); margin: 4px 0; }
+.skeleton-weekday { background: #e7f0fa; }
+.skeleton-day .skeleton-lines { width: min(70%, 320px); margin: 20px 16px; }
+
+@media (max-width: 720px) {
+  .skeleton-term, .skeleton-switch, .skeleton-identity, .skeleton-actions { width: 100%; }
+  .skeleton-search { flex-basis: 100%; max-width: none; }
+  .skeleton-head { display: none; }
+  .skeleton-row { flex-direction: column; align-items: start; padding: 14px 16px; }
+  .skeleton-weekday { height: 40px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .schedule-skeleton::after,
+  .skeleton-term::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 25%, #ffffffa6 50%, transparent 75%);
+    transform: translateX(-100%);
+    animation: schedule-shimmer 1.6s ease-in-out 150ms infinite;
+  }
+}
+
+@keyframes schedule-shimmer {
+  to { transform: translateX(100%); }
+}

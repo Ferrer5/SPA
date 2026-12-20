@@ -119,7 +119,7 @@ OPS-01 requires a development-only backup with an isolated restore and compariso
 
 ## P7 term isolation and teacher print
 
-UC-01 and UC-02 use an account-free semester list derived from Published curricula. The UI loads the newest published term initially, then scopes lists, details and print links to the visitor's selection. Switching folders or changing terms discards previous detail state. A teacher print requires a valid semester and at least one published meeting for that teacher. Publication is checked on each request.
+UC-01 and UC-02 use an account-free semester list derived from Published curricula. The UI loads the newest published term initially, then scopes lists, details and print links to the visitor's selection. Changing the semester closes the open schedule and preserves the search. Switching between Curriculum and Teachers closes the schedule and clears the search. A teacher print requires a valid semester and at least one published meeting for that teacher. Publication is checked on each request.
 
 UC-08 requires an explicit semester on the director form. The selected semester in the URL controls the saved curriculum. All copied schedule data remains scoped to that curriculum. LEC and LAB remaining time uses minute differences for partial hours.
 
