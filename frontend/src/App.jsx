@@ -319,15 +319,29 @@ function App() {
   const removeCurriculumSubject = async (item) => {
     if (!window.confirm(`Remove ${item.subject_code} and all its meetings from this curriculum?`)) return
     await fetch('/api/csrf/', { credentials: 'include' })
-    const response = await fetch(`/api/management/curriculum-subjects/${item.id}/`, {
+    const remove = (confirmation) => fetch(`/api/management/curriculum-subjects/${item.id}/`, {
       method: 'DELETE',
       credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({ confirmation }),
     })
+    let response = await remove()
     if (!response.ok) {
       const body = await response.json()
-      setStatusMessage(body.detail || 'Subject could not be removed.')
-      return
+      const affected = body.removals?.[0]
+      if (response.status !== 409 || !body.confirmation || !affected) {
+        setStatusMessage(body.detail || 'Subject could not be removed.')
+        return
+      }
+      const warning = body.published ? 'This change affects a published schedule. ' : ''
+      if (!window.confirm(`${warning}Confirm removal of ${affected.code} (${affected.title})?\n` +
+        `Meetings to delete: ${affected.meeting_count}\nAssigned teachers to unlink: ${affected.teacher_count}`)) return
+      response = await remove(body.confirmation)
+      if (!response.ok) {
+        const error = await response.json()
+        setStatusMessage(error.detail || 'Subject could not be removed.')
+        return
+      }
     }
     if (selectedSubjectId === item.id) setSelectedSubjectId(null)
     setStatusMessage('')

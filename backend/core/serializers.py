@@ -222,6 +222,7 @@ class CurriculumSerializer(serializers.ModelSerializer):
     def validate_class_type(self, value):
         if not self.instance or value.pk == self.instance.class_type_id:
             return value
+        value = ClassType.objects.select_for_update().get(pk=value.pk)
         meetings = Meeting.objects.filter(curriculum_subject__curriculum=self.instance)
         participants = SharedTeachingSessionParticipant.objects.filter(curriculum=self.instance)
         if meetings.exclude(start_time__gte=value.starts_at, end_time__lte=value.ends_at).exists() or (

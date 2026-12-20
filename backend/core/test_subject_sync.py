@@ -77,6 +77,25 @@ class SubjectSyncTests(TestCase):
         self.meeting.delete()
         self.assertEqual(self.client.delete(url).status_code, 409)
 
+    def test_single_subject_removal_requires_current_review(self):
+        url = f'/api/management/curriculum-subjects/{self.item.pk}/'
+        self.section.status = 'Published'
+        self.section.save()
+        review = self.client.delete(url)
+        self.assertEqual(review.status_code, 409)
+        self.assertEqual(review.data['removals'][0]['meeting_count'], 1)
+        self.assertTrue(review.data['published'])
+        self.meeting.day = 'Friday'
+        self.meeting.save()
+        stale = self.client.delete(url, {'confirmation': review.data['confirmation']}, format='json')
+        self.assertEqual(stale.status_code, 409)
+        self.assertTrue(Meeting.objects.filter(pk=self.meeting.pk).exists())
+        current = self.client.delete(url).data['confirmation']
+        self.assertEqual(self.client.delete(url, {'confirmation': current}, format='json').status_code, 204)
+        self.section.refresh_from_db()
+        self.assertEqual(self.section.status, 'Draft')
+        self.assertFalse(self.section.curriculum_subjects.exists())
+
     def test_removal_consent_and_atomic_rollback(self):
         ids = [self.new.pk, self.extra.pk]
         review = self.sync(ids)
