@@ -13,6 +13,18 @@ export function clock(value) {
   return [Math.floor(value / 60), value % 60].map(n => String(n).padStart(2, '0')).join(':')
 }
 
+export function timeLabel(value) {
+  return (Math.floor(value / 60) % 12 || 12) + ':' + String(value % 60).padStart(2, '0') +
+    (value < 720 ? ' AM' : ' PM')
+}
+
+export function timeRange(start, end, compact = false) {
+  const first = timeLabel(start)
+  const last = timeLabel(end)
+  const samePeriod = first.slice(-2) === last.slice(-2)
+  return (compact || samePeriod ? first.slice(0, -3) : first) + '–' + (compact ? last.slice(0, -3) : last)
+}
+
 export function useAvailability(subjectId, form, original) {
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState(null)
@@ -29,6 +41,8 @@ export function useAvailability(subjectId, form, original) {
         const response = await fetch(url, { credentials: 'include', signal: controller.signal })
         if (!response.ok) throw new Error()
         const data = await response.json()
+        if (!Array.isArray(data.bookings) || !Number.isInteger(data.start) || !Number.isInteger(data.end) ||
+            data.end <= data.start) throw new Error()
         if (!controller.signal.aborted) setResult({ key, data })
       } catch {
         if (!controller.signal.aborted) setResult({ key, failed: true })
@@ -45,9 +59,9 @@ export function useAvailability(subjectId, form, original) {
 
 export function resources(row, form, section) {
   const matches = []
-  if (row.instructor === Number(form.instructor)) matches.push(['instructor', 'Instructor ' + row.teacher])
+  if (row.instructor === Number(form.instructor)) matches.push(['instructor', row.teacher])
   if (row.room === Number(form.room)) matches.push(['room', /^room\b/i.test(row.room_name) ? row.room_name : 'Room ' + row.room_name])
-  if (row.section === section) matches.push(['section', 'Section ' + row.section_name])
+  if (row.section === section) matches.push(['section', row.section_name])
   return matches
 }
 

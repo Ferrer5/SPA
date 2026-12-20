@@ -19,9 +19,13 @@ from .models import (
 
 
 class SchoolYearSerializer(serializers.ModelSerializer):
+    needs_schedule_count = serializers.IntegerField(read_only=True)
+    semester_count = serializers.IntegerField(read_only=True)
+    curriculum_count = serializers.IntegerField(read_only=True)
+
     class Meta:
         model = SchoolYear
-        fields = ['id', 'name']
+        fields = ['id', 'name', 'semester_count', 'curriculum_count', 'needs_schedule_count']
 
 
 class SemesterSerializer(serializers.ModelSerializer):
@@ -89,9 +93,22 @@ class PublicCurriculumSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'major', 'student_count', 'assignment', 'status', 'class_type', 'class_type_name', 'semester']
 
 
+def effective_code(item):
+    return item.copied_subject_code or item.subject.code
+
+
+def preparation_count(items):
+    return len({effective_code(item) for item in items})
+
+
 class CurriculumSubjectSerializer(serializers.ModelSerializer):
-    subject_code = serializers.CharField(source='copied_subject_code', read_only=True)
-    subject_title = serializers.CharField(source='copied_subject_title', read_only=True)
+    subject_code = serializers.SerializerMethodField()
+    subject_title = serializers.SerializerMethodField()
+    get_subject_code = staticmethod(effective_code)
+
+    def get_subject_title(self, item):
+        return item.copied_subject_title or item.subject.title
+
     lec_remaining = serializers.SerializerMethodField()
     lab_remaining = serializers.SerializerMethodField()
 
@@ -128,6 +145,9 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
 
 
 class CurriculumSerializer(serializers.ModelSerializer):
+    subject_count = serializers.IntegerField(read_only=True)
+    scheduled_subject_count = serializers.IntegerField(read_only=True)
+    schedule_state = serializers.CharField(read_only=True)
     curriculum_subjects = CurriculumSubjectSerializer(many=True, read_only=True)
     total_units = serializers.SerializerMethodField()
     hours_per_week = serializers.SerializerMethodField()
@@ -160,6 +180,7 @@ class CurriculumSerializer(serializers.ModelSerializer):
             'total_units',
             'hours_per_week',
             'preparations',
+            'subject_count', 'scheduled_subject_count', 'schedule_state',
         ]
         read_only_fields = [
             'status',
@@ -174,6 +195,30 @@ class CurriculumSerializer(serializers.ModelSerializer):
             'approver_position',
         ]
 
+    def validate_adviser(self, teacher):
+        if not teacher.is_active and teacher.pk != getattr(self.instance, 'adviser_id', None):
+            raise serializers.ValidationError('Choose an active adviser.')
+        return teacher
+
+    def validate_name(self, name):
+        if self.instance and Curriculum.objects.filter(
+            semester_id=self.instance.semester_id, name=name,
+        ).exclude(pk=self.instance.pk).exists():
+            raise serializers.ValidationError('A curriculum with this name already exists in the semester.')
+        return name
+
+    def validate_class_type(self, value):
+        if not self.instance or value.pk == self.instance.class_type_id:
+            return value
+        meetings = Meeting.objects.filter(curriculum_subject__curriculum=self.instance)
+        participants = SharedTeachingSessionParticipant.objects.filter(curriculum=self.instance)
+        if meetings.exclude(start_time__gte=value.starts_at, end_time__lte=value.ends_at).exists() or (
+            participants.exclude(shared_session__start_time__gte=value.starts_at,
+                                 shared_session__end_time__lte=value.ends_at).exists()
+        ):
+            raise serializers.ValidationError('Existing meetings or shared sessions fall outside these class hours.')
+        return value
+
     def get_total_units(self, obj):
         return sum(item.copied_lec_units + item.copied_lab_units for item in obj.curriculum_subjects.all())
 
@@ -181,7 +226,7 @@ class CurriculumSerializer(serializers.ModelSerializer):
         return sum(item.copied_lec_hours + item.copied_lab_hours for item in obj.curriculum_subjects.all())
 
     def get_preparations(self, obj):
-        return obj.curriculum_subjects.values('subject_id').distinct().count()
+        return preparation_count(obj.curriculum_subjects.all())
 
 
 class MeetingSerializer(serializers.ModelSerializer):
@@ -201,6 +246,14 @@ class MeetingSerializer(serializers.ModelSerializer):
             'end_time',
         ]
         read_only_fields = ['end_time', 'shared_session']
+
+
+class ChecklistMeetingSerializer(MeetingSerializer):
+    instructor_name = serializers.StringRelatedField(source='instructor')
+    room_name = serializers.StringRelatedField(source='room')
+
+    class Meta(MeetingSerializer.Meta):
+        fields = MeetingSerializer.Meta.fields + ['instructor_name', 'room_name']
 
 
 class ParticipantInput(serializers.Serializer):

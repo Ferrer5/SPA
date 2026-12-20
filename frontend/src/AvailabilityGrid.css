@@ -13,201 +13,399 @@
 }
 
 .week-scroll {
-  max-height: 65vh;
+  max-height: min(52dvh, max(210px, 100dvh - 530px));
   overflow: auto;
-  border: 1px solid #b9cadb;
-  border-radius: 10px;
-  background: white;
+
+  border: 1px solid #dbe5ee;
+  border-radius: 12px;
+  background: #ffffff;
 }
 
 .week-layout {
   display: grid;
-  grid-template-columns: 66px repeat(7, minmax(114px, 1fr));
-  grid-template-rows: 42px var(--day-height);
+
+  grid-template-columns:
+    112px repeat(7, minmax(92px, 1fr));
 }
 
-.week-layout button, .week-corner {
-  background: white;
-  font: inherit;
-  font-size: 13px;
-  color: inherit;
+.week-layout .week-day {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+
+  height: 40px;
   padding: 0;
-  border: 0;
-  border-right: 1px solid #dae3ed;
-  border-bottom: 1px solid #dae3ed;
-}
 
-.week-layout button:not(:disabled), .booking-conflict button, .booking-dialog button {
+  background: #f5f8fb;
+  color: #1a4a7a;
+
+  border: 0;
+  border-bottom: 1px solid #dbe5ee;
+
+  font-size: 14px;
+  font-weight: 700;
   cursor: pointer;
 }
 
-.week-layout .week-day, .week-corner, .week-hours {
-  position: sticky;
-  z-index: 2;
-  top: 0;
-  background: #f2f6fa;
-  font-weight: 600;
-}
-
-.week-corner {
-  display: grid;
-  place-items: center;
-  left: 0;
-  z-index: 3;
+.week-day[aria-pressed="true"] {
+  background: #e4eefa;
 }
 
 .week-hours {
+  position: sticky;
   left: 0;
-  top: auto;
-  z-index: 1;
+  z-index: 5;
+  background: #f5f8fb;
 }
 
-.week-column {
-  position: relative;
-  isolation: isolate;
+.week-hours button {
+  width: 100%;
+  height: 42px;
+  padding-left: 10px;
+
+  background: #f5f8fb;
+  color: #3f5469;
+
+  border: 0;
+  border-top: 1px solid #e4ebf1;
+
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
+.week-slot {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid #e4ebf1;
+  border-left: 1px solid #e4ebf1;
+  cursor: pointer;
+}
+
+.week-slot:hover {
+  background: #eef4fa;
+}
+
+.week-selection {
+  position: absolute;
+  z-index: 4;
+
+  background: #1a4a7a;
+  color: #ffffff;
+
+  border-radius: 6px;
+  padding: 6px 8px;
+
+  font-size: 13px;
+  font-weight: 700;
+
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.week-layout .week-lunch {
+  background: #f1f3f5;
+  color: #596675;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: not-allowed;
+}
+.week-layout { grid-template-rows: 40px var(--day-height); min-width: 756px; }
+.week-layout button, .week-corner { font-family: inherit; }
+.week-corner {
+  display: grid;
+  place-items: center;
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 7;
+  font-size: 14px;
+  background: #f5f8fb;
+  border-bottom: 1px solid #dbe5ee;
+}
+.week-hours button[aria-pressed=true] { background: #e4eefa; color: #1a4a7a; }
+.week-column { position: relative; isolation: isolate; }
 .week-column button, .week-hours button, .week-selection {
   position: absolute;
   left: 0;
   width: 100%;
   overflow: hidden;
 }
+.week-layout .week-lunch { padding: 0; border: 0; }
+.week-layout .week-booking { border: none; cursor: pointer; }
+.week-selection.short { padding: 2px 5px; white-space: nowrap; }
+.week-selection.short span { text-overflow: ellipsis; overflow: hidden; }
+.week-selection.short span + span { display: none; }
+.week-selection span { display: block; line-height: 16px; }
 
-.week-layout button[aria-pressed=true], .week-layout .week-slot:hover {
-  background: #e0effe;
-  color: #124d86;
-}
-
-.week-layout .week-lunch {
-  background: repeating-linear-gradient(-45deg, #f5f7fa, #f5f7fa 5px, #edf1f6 5px, #edf1f6 10px);
-  color: #526377;
+.week-layout button:disabled { cursor: not-allowed; }
+.week-scroll { scroll-padding: 40px 0 0 112px; }
+@media (max-width: 560px) {
+  .week-scroll { max-height: 45dvh; }
+  .week-selection { font-size: 12px; padding-inline: 4px; }
 }
 
 .week-layout .week-booking {
-  font-size: 12px;
-  line-height: 1.25;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   text-align: left;
-  word-break: break-word;
-  padding-inline: 4px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px #bdc1c6;
+  padding: 5px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
 }
-
-.availability .teacher-busy {
-  background: #e8eaed;
-  color: #273441;
-}
-
-.availability .section-busy {
-  background: #ffedbc;
-  color: #714510;
-  box-shadow: inset 0 0 0 1px #d7a94e;
-}
-
+.week-booking span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+.week-booking, .week-selection { box-sizing: border-box; margin: 0; }
 .week-layout button:focus-visible {
   outline: 3px solid #075985;
   outline-offset: -3px;
+  z-index: 5;
+}
+.week-layout .week-booking:focus-visible { background-color: #eff5fb; }
+.week-slot { background-color: white; }
+.week-layout .week-day[aria-pressed=true] { background: #e4eefa; }
+
+.week-booking.teacher-busy {
+  background: rgba(91,143,199,0.17);
+
+  border: 0;
+  border-left: 3px solid
+    rgba(91,143,199,0.55);
+
+  border-radius: 6px;
+
+  color: #435a73;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+
+  padding: 5px 7px;
+  overflow: hidden;
+
+  cursor: pointer;
 }
 
-.week-selection {
-  pointer-events: none;
-  background: #99cdff80;
-  box-shadow: inset 0 0 0 2px #367ebc;
+.week-booking.room-busy {
+  background: rgba(232,184,61,0.20);
+  border-left: 3px solid #d6a52c;
+  color: #6b4a00;
+  border-radius: 6px;
 }
 
-.week-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-block: 12px;
+.week-booking.section-busy {
+  background: rgba(232,184,61,0.22);
+  border-left: 3px solid #e8b83d;
+  color: #5a4300;
+  border-radius: 6px;
 }
 
-.week-legend span {
-  font-size: .82rem;
-  background: white;
-  padding: 5px 10px;
-  border: 1px solid #bdc1c6;
-  border-radius: 5px;
-}
-
-.week-legend .week-choice {
-  background: #cbe5ff;
-  border-color: #367ebc;
-}
-
-.availability .is-conflict {
-  box-shadow: inset 0 0 0 2px #b91c1c;
-}
-
-.week-detail, .outside-week {
-  padding: 10px 12px;
-  background: #f2f6fa;
+.week-selection.is-conflict {
+  background: #f8d4cf;
+  border: 2px solid #b42318;
+  color: #7a1b12;
   border-radius: 6px;
 }
 
 .booking-conflict {
-  padding: 12px 16px;
-  color: #841c22;
-  background: #fff4f3;
-  border-left: 4px solid #b91c1c;
-  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+
+  background: #fde8e6;
+  border: 1px solid #f2b3ac;
+  border-radius: 12px;
+
+  color: #7a1b12;
+  font-size: 14px;
 }
 
-.booking-conflict p {
-  margin: 8px 0 2px;
+.booking-conflict > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: #b42318;
 }
 
-.booking-conflict span {
-  display: inline-block;
-  margin-right: 14px;
+.conflict-content {
+  flex: 1;
+  min-width: 180px;
+  display: grid;
+  gap: 3px;
 }
 
-.booking-conflict button, .booking-dialog button {
-  padding: 6px;
-  font: inherit;
-  text-decoration: underline;
-  border: none;
+.booking-conflict button {
+  min-height: 44px;
+  padding: 0 6px;
+
   background: transparent;
-  color: #174a84;
+  border: 0;
+
+  color: #7a1b12;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .booking-dialog {
-  width: min(90vw, 620px);
-  max-height: 75vh;
-  color: #213951;
-  border: none;
-  border-radius: 12px;
-  padding: 20px;
+  width: min(380px, calc(100vw - 32px));
+  max-height: 70dvh;
+
+  padding: 18px;
+
+  background: #ffffff;
+  border: 1px solid #dbe5ee;
+  border-radius: 14px;
+
+  color: #14283d;
+
+  box-shadow:
+    0 12px 40px rgba(19,48,79,0.35);
 }
 
 .booking-dialog::backdrop {
-  background: #142c4c66;
+  background: rgba(19,48,79,0.25);
 }
 
-.booking-dialog header {
+.booking-dialog-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.booking-dialog ul {
-  list-style: none;
+.booking-dialog-header h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #14283d;
+}
+
+.booking-dialog-subtitle {
+  margin: 4px 0 14px;
+  font-size: 14px;
+  color: #3f5469;
+}
+
+.booking-dialog-list {
+  display: grid;
+  gap: 6px;
+
+  max-height: 48dvh;
+  overflow-y: auto;
+
   padding: 0;
+  margin: 0;
+  list-style: none;
 }
 
-.booking-dialog li {
-  padding: 12px;
-  border-bottom: 1px solid #dae3ed;
+.booking-dialog-item {
+  display: grid;
+  gap: 4px;
+
+  padding: 10px 12px;
+  border-radius: 8px;
+
+  font-size: 14px;
+  line-height: 1.4;
 }
 
-.booking-dialog .is-conflict {
-  background: #fff4f3;
-  border-left: 3px solid #b91c1c;
+.booking-dialog-item.is-conflict {
+  background: #f8d4cf;
+  color: #7a1b12;
+  font-weight: 700;
 }
 
-.meeting-actions button:disabled {
-  opacity: .55;
-  cursor: not-allowed;
+.week-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+
+  gap: 12px 18px;
+
+  margin-top: 14px;
+
+  font-size: 13px;
+  color: #3f5469;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend-swatch {
+  width: 18px;
+  height: 14px;
+
+  border: 1px solid #dbe5ee;
+  border-radius: 4px;
+}
+
+.week-layout .week-booking.short { padding: 0 4px; justify-content: center; }
+@media (min-width: 901px) {
+  .booking-conflict ~ .availability .week-scroll {
+    max-height: min(52dvh, max(210px, 100dvh - 570px));
+  }
+}
+.week-selection.is-invalid { outline: 2px dashed #b42318; outline-offset: -2px; }
+.week-selection.is-conflict { width: calc(100% - 8px); }
+.week-legend { margin-bottom: 10px; }
+.legend-swatch.free { background: white; }
+.legend-swatch.teacher-busy { background: rgba(91,143,199,.17); border-color: #85abd3; }
+.legend-swatch.room-busy { background: rgba(232,184,61,.22); border-color: #d6a52c; }
+.legend-swatch.week-choice { background: #1a4a7a; border-color: #1a4a7a; }
+.legend-swatch.is-conflict { background: #f8d4cf; border-color: #b42318; }
+.scheduling-panel .booking-conflict { color: #7a1b12; }
+.conflict-summary { color: #b42318; font-weight: 600; }
+.booking-dialog-header button {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #14283d;
+}
+.booking-dialog-header button:hover { background: #eef4fa; }
+.booking-dialog { overflow-wrap: anywhere; overscroll-behavior: contain; }
+.booking-dialog .booking-dialog-subtitle { margin: 4px 0 14px; font-size: 14px; }
+.booking-dialog-item { background: #f5f8fb; min-width: 0; }
+.conflict-label { display: flex; gap: 6px; align-items: center; }
+.conflict-label svg { width: 16px; height: 16px; }
+.outside-week { padding: 10px 12px; background: #f2f6fa; border-radius: 6px; }
+.outside-week button { color: #1a4a7a; text-align: left; border: none; background: transparent; text-decoration: underline; cursor: pointer; }
+.meeting-actions button:disabled { opacity: .55; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .booking-conflict {
+    align-items: flex-start;
+    padding: 12px;
+    gap: 8px;
+  }
+  .booking-dialog {
+    width: calc(100vw - 24px);
+    padding: 16px;
+  }
+  .booking-dialog-item {
+    font-size: 13px;
+  }
+  .week-legend {
+    gap: 10px 14px;
+    font-size: 12px;
+  }
+  .booking-conflict button { margin-left: 22px; }
+  .week-selection.is-conflict { padding-inline: 3px; }
 }

@@ -57,21 +57,116 @@
 .share-review h2 { margin: 0; font-size: 1.38rem; }
 .share-review h3 { font-size: 1rem; margin: 18px 0 4px; }
 .share-review p { margin: 8px 0 12px; line-height: 1.45; }
-.group-table-wrap { overflow-x: auto; }
-.share-review table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-.share-review th, .share-review td {
-  padding: 9px;
-  text-align: left;
-  border-bottom: 1px solid #dae5ee;
-}
-.share-review th { background: #eaf3fb; }
-.share-review .meeting-actions {
-  justify-content: end;
-  margin: 18px 0 0;
-}
-.share-review .authorize { background: #184d77; color: white; }
 @media (max-width: 680px) {
   .share-member { grid-template-columns: minmax(0, 1fr); }
   .share-member button { grid-column: 1; }
   .share-review { padding: 16px; }
+}
+
+.shared-opportunity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+
+  gap: 14px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+
+  background: #eef5fc;
+  border: 1px solid #b8d2ec;
+  border-radius: 12px;
+}
+
+.shared-opportunity strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1a4a7a;
+}
+
+.shared-opportunity p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #3f5469;
+}
+
+.shared-review {
+  display: grid;
+  gap: 18px;
+}
+
+.shared-review-summary {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+
+  gap: 16px;
+  padding: 18px;
+
+  background: #f5f8fb;
+  border: 1px solid #dbe5ee;
+  border-radius: 14px;
+}
+
+.shared-participant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+
+  gap: 12px;
+  padding: 14px 16px;
+
+  border: 1px solid #dbe5ee;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.shared-participant.proposed {
+  background: #eef5fc;
+  border-color: #9dbfdf;
+}
+
+.shared-class-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+
+  padding: 4px 10px;
+  border-radius: 999px;
+
+  background: #e4eefa;
+  color: #1a4a7a;
+
+  font-size: 12px;
+  font-weight: 600;
+}
+.share-review .shared-review { margin-top: 16px; }
+.shared-review-summary strong { display: block; margin-top: 4px; }
+.shared-review h3, .shared-review p { margin: 0; }
+.shared-review h3 { margin-bottom: 10px; }
+.shared-review-summary, .shared-participant { font-size: 14px; line-height: 1.45; }
+.shared-participant > div { flex: 1 1 220px; min-width: 0; }
+.shared-participant > strong { color: #1a4a7a; }
+.shared-participant + .shared-participant { margin-top: 8px; }
+.shared-class-badge svg { width: 15px; height: 15px; }
+.shared-class-badge { margin-left: 6px; }
+.shared-opportunity > div { flex: 1 1 260px; }
+.share-review, .shared-review, .schedule-confirm-dialog { overflow-wrap: anywhere; }
+.share-review .delete-meeting { background: #b42318; border-color: #b42318; }
+.share-editor button { min-height: 44px; }
+@media (max-width: 560px) {
+  .shared-review-summary {
+    grid-template-columns: 1fr;
+  }
+  .shared-opportunity {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .shared-opportunity button {
+    width: 100%;
+  }
+  .shared-opportunity > div { flex: auto; }
+  .shared-review-summary { gap: 8px; padding: 12px; }
+  .share-review { max-height: calc(100dvh - 20px); }
 }

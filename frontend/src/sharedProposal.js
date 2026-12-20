@@ -41,3 +41,16 @@ export function invitation(subject, form, conflicts, section, editing) {
   if (editing) data.participants.at(-1).editing = editing
   return data
 }
+
+// Only the visual layer merges simultaneous participant rows. Validation needs all IDs.
+export function physicalBookings(rows) {
+  const groups = new Map()
+  for (const row of rows) {
+    const key = row.shared_session
+      ? [row.shared_session, row.instructor, row.day, row.start, row.end, row.component].join('/')
+      : 'meeting/' + row.id
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(row)
+  }
+  return [...groups.values()]
+}

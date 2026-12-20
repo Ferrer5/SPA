@@ -39,6 +39,52 @@ class SemesterAcceptanceTests(TestCase):
         cls.public = Curriculum.objects.get(name='Second Section')
         cls.draft = Curriculum.objects.get(name='Draft Section')
 
+    def test_details_updates(self):
+        client = APIClient()
+        client.force_authenticate(self.director)
+        path = f'/api/management/curricula/{self.public.pk}/'
+        original = list(Meeting.objects.values())
+        night = ClassType.objects.create(name='Night', starts_at=time(18), ends_at=time(22))
+        self.other.is_active = False
+        self.other.save()
+        for field, value in [('semester', self.first.pk), ('name', self.draft.name),
+                             ('class_type', night.pk), ('student_count', -1), ('student_count', 3.5),
+                             ('adviser', self.other.pk)]:
+            response = client.patch(path, {field: value}, format='json')
+            self.assertEqual(response.status_code, 400, response.data)
+            self.assertIn(field, response.data)
+        self.teacher.is_active = False
+        self.teacher.save()
+        self.public.maker_full_name = 'Original'
+        self.public.save()
+        data = dict(name='Updated', student_count=55, major='Design', assignment='Hall',
+                    adviser=self.teacher.pk, maker_full_name='Replacement', status='Draft')
+        response = client.patch(path, data, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['maker_full_name'], 'Original')
+        self.assertEqual(response.data['status'], 'Published')
+        self.assertEqual(response.data['semester'], self.second.pk)
+        for key in ['name', 'student_count', 'adviser', 'major', 'assignment']:
+            self.assertEqual(response.data[key], data[key])
+        self.assertEqual(list(Meeting.objects.values()), original)
+        self.other.is_active = True
+        self.other.save()
+        self.assertEqual(client.patch(path, {'adviser': self.other.pk}, format='json').data['adviser'],
+                         self.other.pk)
+
+    def test_night_to_day(self):
+        client = APIClient()
+        client.force_authenticate(self.director)
+        section = self.draft
+        section.class_type = ClassType.objects.create(name='Night', starts_at=time(18), ends_at=time(22))
+        section.save()
+        Meeting.objects.filter(curriculum_subject__curriculum=section).update(
+            start_time=time(19), end_time=time(20))
+        path = f'/api/management/curricula/{section.pk}/'
+        self.assertIn('class_type', client.patch(path, {'class_type': self.day.pk}, format='json').data)
+        section.refresh_from_db()
+        self.assertEqual(section.class_type.name, 'Night')
+
     def test_only_published_terms_and_lists(self):
         terms = self.client.get('/api/public/semesters/').json()
         self.assertEqual([term['id'] for term in terms], [self.second.pk, self.first.pk])
@@ -73,6 +119,103 @@ class SemesterAcceptanceTests(TestCase):
             self.assertEqual(self.client.get(path + suffix, {'semester': self.second.pk}).status_code, 404)
         self.assertEqual(self.client.get(path + 'print/').status_code, 400)
 
+    def test_director_year_summaries(self):
+        client = APIClient()
+        client.force_authenticate(self.director)
+        path = '/api/management/school-years/'
+        created = client.post(path, {'name': '2028-2029', 'semester_count': 9, 'curriculum_count': 9})
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.data['needs_schedule_count'], 0)
+        self.assertEqual((created.data['semester_count'], created.data['curriculum_count']), (2, 0))
+        with self.assertNumQueries(4):
+            rows = client.get(path).json()
+        self.assertEqual([(r['name'], r['semester_count'], r['curriculum_count']) for r in rows], [
+            ('2028-2029', 2, 0), ('2027-2028', 1, 1), ('2026-2027', 2, 4),
+        ])
+        self.assertEqual([r['needs_schedule_count'] for r in rows], [0, 0, 3])
+        for term in [self.first, self.second, self.hidden]:
+            response = client.get(f'/api/management/semesters/{term.pk}/curricula/')
+            self.assertEqual(response.status_code, 200)
+            self.assertCountEqual([row['id'] for row in response.data],
+                                  Curriculum.objects.filter(semester=term).values_list('pk', flat=True))
+
+    def test_readiness_balances_and_integrity(self):
+        client = APIClient()
+        client.force_authenticate(self.director)
+        path = f'/api/management/semesters/{self.first.pk}/curricula/'
+        section = self.first.curricula.get()
+        section.status = 'Draft'
+        section.save()
+        item = section.curriculum_subjects.get()
+        meeting = item.meetings.get()
+
+        def check(state, count, scheduled):
+            row = client.get(path).data[0]
+            self.assertEqual((row['schedule_state'], row['subject_count'], row['scheduled_subject_count']),
+                             (state, count, scheduled))
+
+        check('complete', 1, 1)
+        item.copied_lab_hours = 1
+        item.save()
+        check('partial', 1, 0)
+        meeting.end_time = time(10, 15)  # Extra LEC cannot replace LAB.
+        meeting.save()
+        check('partial', 1, 0)
+        item.copied_lab_hours = 0
+        item.save()
+        check('partial', 1, 0)
+        meeting.end_time = time(8, 45)
+        meeting.save()
+        check('partial', 1, 0)
+        split = Meeting.objects.create(curriculum_subject=item, instructor=meeting.instructor, room=meeting.room,
+                                       component='LEC', day=meeting.day, start_time=time(8, 45), end_time=time(9, 15))
+        check('complete', 1, 1)
+        Meeting.objects.filter(pk=split.pk).update(start_time=time(8, 30), end_time=time(9))
+        check('partial', 1, 0)
+        Meeting.objects.filter(pk=split.pk).update(start_time=time(12), end_time=time(12, 30))
+        check('partial', 1, 0)
+        Meeting.objects.filter(pk=split.pk).update(start_time=time(9), end_time=time(9, 30))
+        meeting.room.is_active = False
+        meeting.room.save()
+        check('partial', 1, 0)
+        meeting.room.is_active = True
+        meeting.room.save()
+        meeting.instructor.is_active = False
+        meeting.instructor.save()
+        check('partial', 1, 0)
+        meeting.instructor.is_active = True
+        meeting.instructor.save()
+        extra = CurriculumSubject.objects.create(curriculum=section, subject=self.draft.curriculum_subjects.get().subject,
+                                                  copied_lab_hours=1)
+        check('partial', 2, 1)
+        extra.copied_lab_hours = 0
+        extra.save()
+        check('complete', 2, 1)
+        item.meetings.all().delete()
+        check('empty', 2, 0)
+        item.delete()
+        check('empty', 1, 0)
+        extra.delete()
+        check('empty', 0, 0)
+
+    def test_readiness_query_count_is_bounded(self):
+        client = APIClient()
+        client.force_authenticate(self.director)
+        path = f'/api/management/semesters/{self.first.pk}/curricula/'
+        for size in (1, 9):
+            with self.assertNumQueries(4):
+                rows = client.get(path).json()
+            self.assertEqual(len(rows), size)
+            with self.assertNumQueries(4):
+                years = client.get('/api/management/school-years/').json()
+            self.assertEqual(years[-1]['needs_schedule_count'], 3 + size - 1)
+            if size == 1:
+                for n in range(8):
+                    section = Curriculum.objects.create(name=f'Extra {n}', semester=self.first, class_type=self.day,
+                                                        adviser=self.teacher, student_count=10)
+                    CurriculumSubject.objects.create(curriculum=section, subject=self.draft.curriculum_subjects.get().subject,
+                                                     copied_lec_hours=1)
+
     def test_director_creation_uses_selected_term(self):
         client = APIClient()
         client.force_authenticate(self.director)
@@ -87,6 +230,64 @@ class SemesterAcceptanceTests(TestCase):
         path = f"/api/management/curricula/{response.data['id']}/print/"
         self.assertEqual(client.get(path, {'semester': self.first.pk}).status_code, 404)
         self.assertContains(client.get(path, {'semester': self.second.pk}), 'New term')
+
+    def test_availability_scope_and_edit_exclusion(self):
+        client = APIClient()
+        item = self.draft.curriculum_subjects.get()
+        booking = item.meetings.get()
+        url = f'/api/management/curriculum-subjects/{item.pk}/availability/'
+        self.assertEqual(client.get(url).status_code, 403)
+        client.force_authenticate(self.director)
+        params = {'instructor': booking.instructor_id}
+        rows = client.get(url, params).json()['bookings']
+        self.assertCountEqual([row['section'] for row in rows], [self.public.pk, self.draft.pk])
+        self.assertEqual((rows[0]['start'], rows[0]['end']), (495, 555))
+        params['room'] = booking.room_id
+        rows = client.get(url, params).json()['bookings']
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(len({row['id'] for row in rows}), 3)
+        params['editing'] = booking.pk
+        self.assertNotIn(booking.pk, [r['id'] for r in client.get(url, params).json()['bookings']])
+        params['editing'] = self.public.curriculum_subjects.get().meetings.get().pk
+        self.assertEqual(client.get(url, params).status_code, 404)
+
+    def test_checklist_detail(self):
+        client = APIClient()
+        client.force_authenticate(self.director)
+        section = self.first.curricula.get()
+        item = section.curriculum_subjects.get()
+        url = f'/api/management/curricula/{section.pk}/'
+
+        def detail(state, ready=False):
+            with self.assertNumQueries(4):
+                response = client.get(url).json()
+            self.assertEqual(response['schedule_ready'], ready)
+            self.assertEqual(response['adviser_name'], str(section.adviser))
+            row = response['curriculum_subjects'][0]
+            self.assertEqual(row['schedule_state'], state)
+            return row
+
+        detail('complete', True)
+        item.copied_lab_hours = 3
+        item.save()
+        room = item.meetings.get().room
+        for start, end in [(15, 16), (13, 15)]:
+            Meeting.objects.create(curriculum_subject=item, instructor=self.other, room=room,
+                                   day='Monday', component='LAB', start_time=time(start), end_time=time(end))
+            if start == 15:
+                self.assertEqual(detail('partial')['lab_remaining'], 2)
+        rows = detail('complete', True)['meetings']
+        self.assertEqual([r['start_time'] for r in rows], ['13:00:00', '15:00:00', '08:15:00'])
+        self.assertEqual([r['instructor_name'] for r in rows], [str(self.other), str(self.other), str(self.teacher)])
+        self.assertEqual(rows[0]['room_name'], room.name)
+        item.copied_lab_hours = 1
+        item.save()
+        self.assertIn('exceeds', detail('invalid')['schedule_error'])
+        item.meetings.all().delete()
+        self.assertEqual(detail('empty')['meetings'], [])
+        item.copied_lec_hours = item.copied_lab_hours = 0
+        item.save()
+        self.assertIn('No required', detail('invalid')['schedule_error'])
 
     def test_partial_component_minutes_in_curriculum_detail(self):
         item = self.draft.curriculum_subjects.get()

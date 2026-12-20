@@ -81,6 +81,135 @@ class SharedAPI(TestCase):
         self.assertEqual(response.status_code, status, response.data)
         return response.data
 
+    def test_private_preview_and_conditional_publication(self):
+        self.confirm(self.preview(dict(self.data, duration_minutes=300)), status=201)
+        section = self.items[0].curriculum
+        url = f'/api/management/curricula/{section.pk}/'
+        preview = url + 'print/?preview=1'
+        self.assertIn(APIClient().get(preview).status_code, [401, 403])
+        self.assertEqual(APIClient().get(f'/api/public/curricula/{section.pk}/print/').status_code, 404)
+        self.assertEqual(self.client.get(url + 'print/')['X-Frame-Options'], 'DENY')
+        digest = self.client.get(url).json()['schedule_digest']
+        response = self.client.get(preview)
+        self.assertEqual(response['X-Frame-Options'], 'SAMEORIGIN')
+        self.assertEqual(response['Content-Security-Policy'], "frame-ancestors 'self'")
+        self.assertIn('no-store', response['Cache-Control'])
+        self.assertContains(response, f'data-schedule="{digest}"')
+        self.assertContains(response, 'renderSectionPrint(printData)')
+        section.student_count += 1
+        section.save()
+        publish = url + 'publish/'
+        self.assertEqual(self.client.post(publish, HTTP_IF_MATCH=f'"{digest}"').status_code, 412)
+        section.refresh_from_db()
+        self.assertEqual(section.status, 'Draft')
+        fresh = self.client.get(url).json()['schedule_digest']
+        self.assertEqual(self.client.post(publish, HTTP_IF_MATCH=f'"{fresh}"').status_code, 200)
+        self.assertEqual(self.client.post(publish, HTTP_IF_MATCH=f'"{fresh}"').status_code, 412)
+        SharedTeachingSession.objects.update(authorization_status='Invalid')
+        self.assertEqual(self.client.post(publish).status_code, 400)
+
+    def test_review_and_confirmation_are_read_only(self):
+        preview = self.client.post(self.url + 'preview/', self.data, format='json').json()
+        self.assertEqual(preview['review']['after'][0]['title'], 'Studio practice')
+        self.assertFalse(SharedSessionAuthorization.objects.exists())
+        self.assertFalse(Meeting.objects.exists())
+        data = dict(self.data, duration_minutes=300)
+        sid = self.confirm(self.preview(data), status=201)['id']
+        section = self.items[0].curriculum
+        path = f'/api/management/curricula/{section.pk}/'
+        for status in ['Draft', 'Published']:
+            section.status = status
+            section.save()
+            before = list(Meeting.objects.order_by('pk').values())
+            detail = self.client.get(path).json()
+            self.assertTrue(detail['schedule_ready'])
+            self.assertEqual(detail['school_year_name'], '2026-2027')
+            self.assertEqual(detail['class_type_name'], 'Day')
+            self.assertEqual(detail['status'], status)
+            row = detail['curriculum_subjects'][0]['meetings'][0]
+            self.assertEqual(row['shared_session'], sid)
+            self.assertEqual([p['section'] for p in row['shared_participants']],
+                             ['Section A', 'Section B', 'Section C'])
+            self.assertEqual(detail, self.client.get(path).json())
+            self.assertEqual(before, list(Meeting.objects.order_by('pk').values()))
+            self.assertEqual(SharedSessionAuthorization.objects.count(), 1)
+            section.refresh_from_db()
+            self.assertEqual(section.status, status)
+        SharedTeachingSession.objects.filter(pk=sid).update(authorization_status='Invalid')
+        stale = self.client.get(path).json()
+        self.assertFalse(stale['schedule_ready'])
+        self.assertIn('authorization', stale['curriculum_subjects'][0]['schedule_error'])
+
+    def test_shared_subject_sync(self):
+        self.confirm(self.preview(self.data), status=201)
+        item = self.items[0]
+        url = f'/api/management/curricula/{item.curriculum_id}/subjects/sync/'
+        extra = Subject.objects.create(code='New', title='New', lec_units=1)
+        data = {'assignments': [[item.pk, item.subject_id]], 'subject_ids': [extra.pk]}
+        before = list(Meeting.objects.values())
+        response = self.client.put(url, data, format='json')
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('shared session', response.data['detail'])
+        data['subject_ids'].append(item.subject_id)
+        self.assertEqual(self.client.put(url, data, format='json').status_code, 200)
+        self.assertEqual(list(Meeting.objects.values()), before)
+
+    def test_shared_details_change(self):
+        self.confirm(self.preview(self.data), status=201)
+        path = f'/api/management/curricula/{self.items[0].curriculum_id}/'
+        night = ClassType.objects.create(name='Night', starts_at='18:00', ends_at='22:00')
+        before = list(Meeting.objects.values())
+        response = self.client.patch(path, {'class_type': night.pk}, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('class_type', response.data)
+        self.assertEqual(self.client.patch(path, {'name': 'Renamed'}, format='json').status_code, 200)
+        self.assertEqual(list(Meeting.objects.values()), before)
+
+    def test_availability_excludes_authorized_partners_only(self):
+        self.confirm(self.preview(self.data), status=201)
+        item = self.items[0]
+        meeting = item.meetings.get()
+        url = f'/api/management/curriculum-subjects/{item.pk}/availability/'
+        params = {'instructor': self.teacher.pk, 'editing': meeting.pk}
+        self.assertEqual(self.client.get(url, params).json()['bookings'], [])
+        group = meeting.shared_session
+        group.authorization_status = 'Invalid'
+        group.save()
+        rows = self.client.get(url, params).json()['bookings']
+        self.assertEqual(len(rows), 2)
+        self.assertNotIn(meeting.pk, [row['id'] for row in rows])
+
+    def test_shared_folder_readiness(self):
+        path = f'/api/management/semesters/{self.term.pk}/curricula/'
+        for session_type in ['rotating', 'combined']:
+            data = dict(self.data, session_type=session_type, duration_minutes=300)
+            if session_type == 'combined':
+                data['room'] = self.rooms[0].pk
+                data['participants'] = [{'curriculum_subject': i.pk} for i in self.items[:3]]
+            session = self.confirm(self.preview(data), status=201)
+            with self.assertNumQueries(5):
+                rows = self.client.get(path).json()
+            self.assertCountEqual([(r['schedule_state'], r['scheduled_subject_count']) for r in rows],
+                                  [('complete', 1)] * 3 + [('empty', 0)])
+            with self.assertNumQueries(5):
+                year = self.client.get('/api/management/school-years/').json()[0]
+            self.assertEqual(year['needs_schedule_count'], 1)
+            detail_url = f'/api/management/curricula/{self.items[0].curriculum_id}/'
+            with self.assertNumQueries(5):
+                detail = self.client.get(detail_url).json()
+            self.assertTrue(detail['schedule_ready'])
+            meeting = detail['curriculum_subjects'][0]['meetings'][0]
+            self.assertEqual(meeting['shared_session'], session['id'])
+            self.assertEqual(meeting['session_type'], session_type)
+            group = SharedTeachingSession.objects.get(pk=session['id'])
+            group.authorization_status = 'Invalid'
+            group.save()
+            self.assertCountEqual([r['schedule_state'] for r in self.client.get(path).json()],
+                                  ['partial'] * 3 + ['empty'])
+            group.authorization_status = 'Authorized'
+            group.save()
+            self.confirm(self.preview({'session_id': group.pk, 'delete': True}), group.pk, delete=True, status=204)
+
     def test_minimum_individual_and_conversion(self):
         url = f'/api/management/curriculum-subjects/{self.items[0].pk}/meetings/'
         data = dict(instructor=self.teacher.pk, room=self.rooms[0].pk, component='LEC',

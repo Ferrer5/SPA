@@ -36,6 +36,7 @@ urlpatterns = [
     path('management/curricula/<int:curriculum_id>/', views.curriculum_detail, name='curriculum-detail'),
     path('management/curricula/<int:curriculum_id>/publish/', views.curriculum_publish, name='curriculum-publish'),
     path('management/curricula/<int:curriculum_id>/print/', views.curriculum_print, name='curriculum-print'),
+    path('management/curricula/<int:curriculum_id>/subjects/sync/', views.curriculum_subject_sync, name='curriculum-subject-sync'),
     path('management/curricula/<int:curriculum_id>/subjects/', views.curriculum_subject_list_create, name='curriculum-subject-list-create'),
     path('management/curriculum-subjects/<int:item_id>/', views.curriculum_subject_detail, name='curriculum-subject-detail'),
     path('management/curriculum-subjects/<int:curriculum_subject_id>/meetings/', views.curriculum_subject_meeting_list_create, name='curriculum-subject-meeting-list-create'),
