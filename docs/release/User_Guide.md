@@ -7,6 +7,10 @@
 3. Use **Print / Save PDF** on the desired row. For a teacher, click the print button in the new tab. For a section, open the browser print dialog. Choose Legal portrait, 100% scale, no browser headers or footers, and honor the page's CSS margins. Use background graphics for the teacher table shading. Review the preview before saving or printing.
 4. Check year, semester, teacher or section, day, time, room and LEC/LAB. The teacher table groups each authorized shared interval once with its published sections and corresponding classrooms. The section form uses the signatories copied during creation. An unassigned historical role is blank. Never add a signature image. If printing is refused, review the identified meeting, day and interval. Check the data for errors. Keep accurate full names and room assignments. If valid details still cannot fit, refer the case to the owner. Never issue the diagnostic as a schedule.
 
+## Refresh or leave the workspace
+
+Refreshing with an active Director session reopens **School Years**. Save your work first because refreshing clears unsaved entries. If a connection problem interrupts the check, select **Retry session**. Use **Log out** when finished, especially on a shared computer. After logout or session expiry, refreshing opens public schedules.
+
 ## Prepare the term
 
 1. Choose **Log in** at the top right and use the authorized Campus Director account. If login fails, check capitalization and extra spaces. Use **Show password** only in private. **Schedules** returns to the public page and clears the form. After login, open **School Year**, enter consecutive years such as 2026-2027 and select **New**. Each year creates two semesters.

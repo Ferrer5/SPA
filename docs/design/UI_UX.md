@@ -1,10 +1,16 @@
 # SPA interface and interaction design, version 1
 
+## Opening transition
+
+Opening or refreshing the page shows the calendar mark, SPA Scheduling System and CTU Ginatilan, then fades into the current view over 1.15 seconds in total. Schedule requests and the session check start immediately. Slow requests keep their existing skeletons visible after the fade. A click, tap or keyboard focus dismisses the introduction early. Reduced motion skips it. Switching pages, signing in and signing out do not replay it.
+
 ## Campus Director workspace
+
+On page load the header shows an account placeholder while the app checks the existing Django session. A verified Director sees the workspace skeleton while records reload, then **School Years**. An expired or missing session leaves the visitor on public schedules. If the check or workspace request fails, **Retry session** repeats the check. The app does not store a password or a login flag in browser storage.
 
 After authentication, **School Years** opens with shortcuts showing the numbers of active teachers, subjects and rooms. Each shortcut opens its record list. The lists include inactive records and support case-insensitive search. Teachers are searchable by displayed name, subjects by code or title, and rooms by name.
 
-The sidebar remains available in each section. Its current item has a dark blue background, gold icon and programmatic current-page indicator. At 900 CSS pixels and below, **Menu** opens the same seven destinations. Escape closes it. Choosing a different page moves focus to its heading.
+The sidebar remains available in each section. Its current item has a dark blue background, gold icon and programmatic current-page indicator. At 900 CSS pixels and below, **Menu** opens the same seven destinations. Escape closes it. Keyboard navigation moves focus to the new page heading. Refreshing or navigating by mouse or touch leaves the heading unfocused. Pointer clicks hide the typing caret on static text while editable fields retain it. Keyboard navigation restores the normal browser caret and focus indicators.
 
 **Curriculums** places the semester selector and existing sections above the creation form. Text badges distinguish Draft and Published. Selecting a section opens its catalog, selected subjects and component balances. **Select the Teacher and Schedule** moves focus to the editor. The availability grid and saved meetings can scroll horizontally within the page.
 

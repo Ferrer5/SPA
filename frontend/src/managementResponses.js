@@ -1,3 +1,22 @@
+export async function hasDirectorSession(signal) {
+  const response = await fetch('/api/management/status/', {
+    credentials: 'include', cache: 'no-store', signal,
+  })
+  if (response.status === 401 || response.status === 403) return false
+  if (!response.ok || (await response.json()).authenticated !== true) {
+    throw new Error('Could not verify your session.')
+  }
+  return true
+}
+
+export async function directorData(resource, signal) {
+  const response = await fetch(`/api/management/${resource}/`, {
+    credentials: 'include', cache: 'no-store', signal,
+  })
+  if (!response.ok) throw new Error('Management data could not be loaded.')
+  return response.json()
+}
+
 export async function readImportResponse(response) {
   const body = await response.json().catch(() => null)
   if (!body || typeof body !== 'object' || Array.isArray(body)) {

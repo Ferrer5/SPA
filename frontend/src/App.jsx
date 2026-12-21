@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import PublishedSchedules from './PublishedSchedules'
 import MeetingEditor from './MeetingEditor'
 import ImportPreview from './ImportPreview'
-import { classTypeError, readImportResponse } from './managementResponses'
+import { classTypeError, directorData, hasDirectorSession, readImportResponse } from './managementResponses'
 import { DirectorNav, DirectorLoading, WorkspaceSkeleton, EmptyRecords, Overview, RecordList, RecordForm, EditorRegion } from './DirectorWorkspace'
 
 function remainingHours(hours) {
@@ -27,6 +27,9 @@ async function checkLoginResponse(response) {
 }
 
 function App() {
+  const shell = useRef(null)
+  const [showIntro, setShowIntro] = useState(true)
+  const [sessionCheck, setSessionCheck] = useState('checking')
   const [view, setView] = useState('public')
   const managing = view !== 'public' && view !== 'login'
   const [loadingWorkspace, setLoadingWorkspace] = useState(false)
@@ -91,8 +94,23 @@ function App() {
   }
 
   useEffect(() => {
+    const root = shell.current
+    const keyboard = () => { root.dataset.input = 'keyboard' }
+    const pointer = () => { root.dataset.input = 'pointer' }
+    // After a click on static text the next key can target the document body.
+    document.addEventListener('keydown', keyboard, true)
+    root.addEventListener('pointerdown', pointer, true)
+    return () => {
+      document.removeEventListener('keydown', keyboard, true)
+      root.removeEventListener('pointerdown', pointer, true)
+    }
+  }, [])
+
+  useEffect(() => {
     if (!managing) return
-    document.querySelector('.director-main h1')?.focus({ preventScroll: true })
+    if (shell.current.dataset.input === 'keyboard') {
+      shell.current.querySelector('.director-main h1')?.focus({ preventScroll: true })
+    }
     window.scrollTo(0, 0)
   }, [view, managing])
 
@@ -120,41 +138,57 @@ function App() {
     return () => controller.abort()
   }, [openingId])
 
-  const loadManagementData = async () => {
-    const [yearResponse, semesterResponse] = await Promise.all([
-      fetch('/api/management/school-years/', { credentials: 'include' }),
-      fetch('/api/management/semesters/', { credentials: 'include' }),
+  const loadManagementData = useCallback(async (signal) => {
+    const [years, terms] = await Promise.all([
+      directorData('school-years', signal),
+      directorData('semesters', signal),
     ])
-    if (!yearResponse.ok || !semesterResponse.ok) {
-      throw new Error('Management data could not be loaded.')
-    }
-    const yearData = await yearResponse.json()
-    const semesterData = await semesterResponse.json()
-    setSchoolYears(yearData)
-    setSemesters(semesterData)
-    return semesterData
-  }
+    setSchoolYears(years)
+    setSemesters(terms)
+  }, [])
 
-  const loadSignatoryDefaults = async () => {
-    const response = await fetch('/api/management/signatory-defaults/', { credentials: 'include' })
-    if (response.ok) setSignatoryDefaults(await response.json())
-  }
+  const loadSignatoryDefaults = useCallback(async (signal) => {
+    setSignatoryDefaults(await directorData('signatory-defaults', signal))
+  }, [])
 
-  const loadP2Data = async () => {
+  const loadP2Data = useCallback(async (signal) => {
     const paths = [
-      ['/api/management/teachers/', setManagementTeachers],
-      ['/api/management/rooms/', setRooms],
-      ['/api/management/subjects/', setSubjects],
-      ['/api/management/class-types/', setClassTypes],
-      ['/api/management/signatories/', setSignatories],
+      ['teachers', setManagementTeachers],
+      ['rooms', setRooms],
+      ['subjects', setSubjects],
+      ['class-types', setClassTypes],
+      ['signatories', setSignatories],
+      ['settings', setSettings],
     ]
-    await Promise.all(paths.map(async ([path, setter]) => {
-      const response = await fetch(path, { credentials: 'include' })
-      if (response.ok) setter(await response.json())
-    }))
-    const settingsResponse = await fetch('/api/management/settings/', { credentials: 'include' })
-    if (settingsResponse.ok) setSettings(await settingsResponse.json())
-  }
+    const records = await Promise.all(paths.map(([path]) => directorData(path, signal)))
+    paths.forEach(([, setter], index) => setter(records[index]))
+  }, [])
+
+  const openWorkspace = useCallback(async (signal) => {
+    setLoadingWorkspace(true)
+    try {
+      await Promise.all([loadManagementData(signal), loadP2Data(signal), loadSignatoryDefaults(signal)])
+      if (!signal?.aborted) setView('director')
+    } finally {
+      if (!signal?.aborted) setLoadingWorkspace(false)
+    }
+  }, [loadManagementData, loadP2Data, loadSignatoryDefaults])
+
+  useEffect(() => {
+    if (sessionCheck !== 'checking') return
+    const controller = new AbortController()
+    const { signal } = controller
+    async function restoreSession() {
+      try {
+        if (await hasDirectorSession(signal) && !signal.aborted) await openWorkspace(signal)
+        if (!signal.aborted) setSessionCheck('done')
+      } catch {
+        if (!signal.aborted) setSessionCheck('failed')
+      }
+    }
+    restoreSession()
+    return () => controller.abort()
+  }, [sessionCheck, openWorkspace])
 
   useEffect(() => {
     if (!semesterId || view !== 'curriculums') return
@@ -212,15 +246,12 @@ function App() {
         body: JSON.stringify({ username, password }),
       })
       await checkLoginResponse(response)
-      setLoadingWorkspace(true)
-      await loadManagementData()
-      await Promise.all([loadP2Data(), loadSignatoryDefaults()])
       setPassword('')
-      setView('director')
+      setSessionCheck('done')
+      await openWorkspace()
     } catch (error) {
       setStatusMessage(error instanceof TypeError ? 'Unable to connect. Check your connection and try again.' : error.message)
     } finally {
-      setLoadingWorkspace(false)
       setSigningIn(false)
     }
   }
@@ -608,7 +639,26 @@ function App() {
   }
 
   return (
-    <main className={managing || loadingWorkspace ? 'app-shell director-shell' : 'app-shell'}>
+    <main ref={shell} className={managing || loadingWorkspace ? 'app-shell director-shell' : 'app-shell'}
+      onFocusCapture={showIntro ? () => setShowIntro(false) : undefined}>
+      {showIntro && (
+        <div className="spa-intro" aria-hidden="true" onPointerDown={() => setShowIntro(false)}
+          onAnimationEnd={event => {
+            if (event.target === event.currentTarget) setShowIntro(false)
+          }}>
+          <svg viewBox="0 0 80 80" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="78" height="78" rx="21" fill="#fff" fillOpacity=".1" stroke="#ffffff38" />
+            <g stroke="white" strokeWidth="3.5" strokeLinecap="round">
+              <rect x="18" y="21" width="44" height="41" rx="7" />
+              <path d="M18 34h44M29 16v11M51 16v11" />
+            </g>
+            <rect x="27" y="42" width="10" height="10" rx="2.5" fill="#ffffff66" />
+            <rect className="intro-date" x="43" y="42" width="10" height="10" rx="2.5" fill="#ffcf56" />
+          </svg>
+          <strong>SPA Scheduling System</strong>
+          <span>CTU Ginatilan</span>
+        </div>
+      )}
       <header className="app-header">
         <div className="app-header-inner">
           <span className="brand-mark" aria-hidden="true">
@@ -621,7 +671,7 @@ function App() {
             <strong>SPA Scheduling System</strong>
             <span>CTU Ginatilan · Class and teacher schedules</span>
           </div>
-          {loadingWorkspace ? (
+          {loadingWorkspace || sessionCheck === 'checking' ? (
             <span className="workspace-account-placeholder" aria-hidden="true" />
           ) : managing ? (
             <button type="button" className="login-action" onClick={submitLogout}>
@@ -654,7 +704,13 @@ function App() {
         </div>
       </header>
 
-      {view === 'public' && <PublishedSchedules />}
+      {view === 'public' && sessionCheck === 'failed' && (
+        <div className="public-message is-error">
+          <span role="alert">Could not restore your session. Check your connection and try again.</span>
+          <button type="button" className="public-retry" onClick={() => setSessionCheck('checking')}>Retry session</button>
+        </div>
+      )}
+      {view === 'public' && !loadingWorkspace && <PublishedSchedules />}
 
       {loadingWorkspace && <WorkspaceSkeleton />}
 

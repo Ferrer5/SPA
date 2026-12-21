@@ -1,5 +1,17 @@
 # SPA Test Matrix, version 1
 
+## Pointer and keyboard focus, 21 December 2026
+
+Chrome reproduced a focused, outlined **School Years** heading after session restoration. The corrected build left it unfocused with no outline on reload. Clicking the heading kept the outline hidden and set the static text caret to transparent. The school year field retained its caret and supported typing and selection. Pointer navigation left the destination heading unfocused. Keyboard activation focused the destination heading, then Tab visibly highlighted each of the three dashboard shortcuts and the school year field in order.
+
+## Director session on refresh, 21 December 2026
+
+Chrome reproduced the original issue with a synthetic Director on the isolated Django test server. After refresh the session endpoint returned 200 while the UI showed **Log in**. With the correction, refreshing from Curriculums restored **School Years** on desktop and mobile without another login request. Explicit logout and a missing session cookie both kept management records closed on refresh. Delayed data showed the workspace skeleton. Simulated HTTP 503 responses during session verification and room loading both recovered through **Retry session**. All 50 frontend tests, lint and the production frontend build passed.
+
+## Opening transition, 21 December 2026
+
+Chrome checks passed at 1280 and 320 CSS pixels on the local frontend build. A delayed semester request started during the opening and the skeleton remained after the animation ended. Clicking or focusing **Log in** with Tab dismissed the opening. Returning from login kept it dismissed. Reloading replayed it. At 390 CSS pixels with reduced motion, the opening was hidden and the skeleton stayed static. All 46 frontend tests, lint and the frontend build passed.
+
 ## Cross-workflow QA, 21 December 2026
 
 All ten findings passed local retesting, including the three high-priority publication checks. The [functional QA report](QA_2026-12-21.md) records the corrections, original reproductions and local test adaptations. The rerun passed 76 Django tests, 14 supplemental checks, 16 frontend tests, nine browser and admin cases, two adapted P6 cases and a Director walkthrough. The earlier results below describe their original checkpoints. Release acceptance, packaging and deployment remain on hold.

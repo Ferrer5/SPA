@@ -1,11 +1,38 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import ImportPreview from './ImportPreview'
-import { classTypeError, readImportResponse } from './managementResponses'
+import { classTypeError, directorData, hasDirectorSession, readImportResponse } from './managementResponses'
 import ScheduleWeek from './ScheduleWeek'
 import { ListSkeleton, WeekSkeleton } from './ScheduleSkeleton'
 import { DirectorNav, DirectorLoading, WorkspaceSkeleton, Overview } from './DirectorWorkspace'
+
+describe('Director session restoration', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('verifies the current session with Django without replaying credentials', async () => {
+    const request = vi.fn().mockResolvedValue(Response.json({ authenticated: true }))
+    vi.stubGlobal('fetch', request)
+    const { signal } = new AbortController()
+    await expect(hasDirectorSession(signal)).resolves.toBe(true)
+    expect(request).toHaveBeenCalledExactlyOnceWith('/api/management/status/', {
+      credentials: 'include', cache: 'no-store', signal,
+    })
+  })
+
+  it.each([401, 403])('keeps a visitor on public schedules after HTTP %i', async status => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status }))
+    await expect(hasDirectorSession()).resolves.toBe(false)
+  })
+
+  it('rejects an unverified session or an unavailable workspace', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({ authenticated: 'true' }))
+    await expect(hasDirectorSession()).rejects.toThrow('Could not verify')
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 503 }))
+    await expect(hasDirectorSession()).rejects.toThrow('Could not verify')
+    await expect(directorData('teachers')).rejects.toThrow('Management data')
+  })
+})
 
 describe('Director request errors', () => {
   it('replaces a non-JSON import response with a readable error', async () => {
@@ -55,10 +82,18 @@ describe('Director subject preview', () => {
 })
 
 describe('P1 application shell', () => {
-  it('renders the public schedule heading and login action', () => {
+  it('keeps the opening decorative while the homepage loads underneath', () => {
+    const markup = renderToStaticMarkup(<App />)
+    expect(markup).toContain('class="spa-intro" aria-hidden="true"')
+    expect(markup).toContain('SPA Scheduling System</strong><span>CTU Ginatilan</span>')
+    expect(markup).toContain('Loading semesters…')
+  })
+
+  it('loads public schedules while the account check is pending', () => {
     const markup = renderToStaticMarkup(<App />)
     expect(markup).toContain('Published Schedules')
-    expect(markup).toContain('Log in')
+    expect(markup).toContain('workspace-account-placeholder')
+    expect(markup).not.toContain('Log in')
   })
 
   it('renders the public and login shell without management data', () => {

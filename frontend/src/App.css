@@ -4,6 +4,69 @@
   background: linear-gradient(180deg, #eaf1f6 0%, #dde8ef 100%);
 }
 
+.spa-intro { display: none; }
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .spa-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    padding: 20px;
+    background: radial-gradient(ellipse at 50% 42%, #245e96, #174777 58%, #10365e);
+    color: white;
+    text-align: center;
+    visibility: hidden;
+    animation: intro-reveal 1150ms ease-in-out;
+  }
+  .spa-intro svg {
+    width: clamp(58px, 12vmin, 84px);
+    margin-bottom: 18px;
+    filter: drop-shadow(0 8px 16px #08284642);
+    animation: intro-calendar 380ms cubic-bezier(.2,.75,.3,1) both;
+  }
+  .intro-date {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: intro-calendar 260ms 240ms ease-out both;
+  }
+  .spa-intro strong {
+    font-size: clamp(22px, 5.8vw, 36px);
+    letter-spacing: -.035em;
+    line-height: 1.2;
+    animation: schedule-appear 320ms 100ms ease-out both;
+  }
+  .spa-intro span {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    color: #e2efff;
+    animation: schedule-appear 280ms 200ms ease-out both;
+  }
+  .spa-intro span::before, .spa-intro span::after {
+    content: '';
+    width: 28px;
+    height: 2px;
+    background: #f3c458;
+  }
+}
+
+@keyframes intro-calendar {
+  from { opacity: 0; transform: translateY(8px) scale(.86); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes intro-reveal {
+  0%, 66% { visibility: visible; opacity: 1; }
+  100% { visibility: visible; opacity: 0; }
+}
+
 .login-shell {
   width: min(440px, calc(100% - 32px));
   margin: clamp(24px, 7vh, 72px) auto;
@@ -196,6 +259,11 @@
 
 .schedule-signatory input {
   min-width: 0;
+}
+
+.app-shell[data-input="pointer"] { caret-color: transparent; }
+.app-shell[data-input="pointer"] :is(input, textarea, [contenteditable]:not([contenteditable="false"])) {
+  caret-color: auto;
 }
 
 .app-shell :focus-visible {
