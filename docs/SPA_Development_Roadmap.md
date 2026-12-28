@@ -374,8 +374,10 @@ then apply `python manage.py migrate` and serve the matching frontend.
 Migration `0011_subject_subcode` copies each existing subject code into its
 new workbook identifier. It leaves saved curriculum data and meetings intact.
 
-Open **Subjects** to add a record above the list, edit a subject, or choose
-**Import subjects**. The template and Excel exports follow this column order.
+Open **Subjects** to see the list. **Add subject** opens the manual form.
+Use a row's **Actions** menu to edit it. **Import subjects** opens the file
+picker and the **Download standard XLSX template** link. The template and
+Excel exports follow this column order.
 
 | A | B | C | D | E | F | G | H | I | J |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -391,7 +393,11 @@ Open **Subjects** to add a record above the list, edit a subject, or choose
   For older formats, explicitly enable **Use custom mapping** and check the
   source columns. Preview checks duplicates and required values. The current
   campus settings determine the calculated values shown for confirmation.
-  Correct errors before confirming. The entire batch saves together.
+  **Preview subjects** shows issues beside their rows. **Back to file** keeps
+  the current worksheet and column selection. For corrections, choose
+  **Change file** and preview again. Canceling a preview saves nothing.
+  The final import button shows the number of subjects and saves the entire
+  batch together. Wait for confirmation before starting another action.
 - Export all or selected subjects for interchange. The ten columns exclude
   activation state, curriculum assignments and bookings. Keep database backups
   separately. Editing the catalog preserves existing schedule snapshots.

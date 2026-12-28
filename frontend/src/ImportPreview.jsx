@@ -1,3 +1,4 @@
+import { Fragment, useState } from 'react'
 import { columns } from './subjectFields'
 
 function rowStatus(row) {
@@ -15,45 +16,76 @@ function downloadErrors(errors) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
 
-export default function ImportPreview({ preview, busy, onConfirm }) {
+function messagesByRow(errors) {
+  const result = new Map()
+  for (const message of errors) {
+    const match = message.match(/^Row (\d+): /)
+    const key = match ? Number(match[1]) : 'file'
+    if (!result.has(key)) result.set(key, [])
+    result.get(key).push(message)
+  }
+  return result
+}
+
+const reviewFields = [...columns, ['calculated_hours', 'Weekly hours']]
+
+export default function ImportPreview({ preview, busy, fileName, worksheet, onBack, onCancel, onConfirm }) {
   const { rows, errors = [], warnings = [], can_confirm: allowed } = preview
+  const [issuesOnly, setIssuesOnly] = useState(false)
   const valid = rows.filter(row => row.valid).length
   const ready = allowed && rows.length > 0 && valid === rows.length && !errors.length
-  return (
-    <>
-      <h2 id="import-preview-heading">Subject preview</h2>
-      <p role="status">{valid} valid {valid === 1 ? 'row' : 'rows'} · {errors.length} {errors.length === 1 ? 'error' : 'errors'}
-        {warnings.length > 0 && ' · ' + warnings.length + (warnings.length === 1 ? ' notice' : ' notices')}</p>
-      {rows.length > 0 && (
-        <div className="import-results" role="region" aria-labelledby="import-preview-heading" tabIndex={0}>
-          <table aria-labelledby="import-preview-heading">
-            <thead>
-              <tr>{['Row', ...columns.map(([,label]) => label), 'Weekly hours', 'Status'].map(label =>
-                <th key={label} scope="col">{label}</th>)}</tr>
-            </thead>
-            <tbody>
-              {rows.map(row => (
-                <tr key={row.row}>
-                  <th scope="row">{row.row}</th>
-                  {columns.map(([key])=><td key={key}>{row[key] ?? '—'}</td>)}
-                  <td>{row.calculated_hours ?? '—'}</td>
-                  <td><span className={!row.valid ? 'invalid' : row.notes?.length ? 'review' : 'valid'}>{rowStatus(row)}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+  const hasErrors = valid !== rows.length
+  const issues = rows.filter(r => hasErrors ? !r.valid : r.notes?.length)
+  const messages = messagesByRow(errors)
+  const visible = issuesOnly ? issues : rows
+  return <>
+    <div className="subject-dialog-body review-body">
+      <div className="review-summary">
+        <p className="review-source">{fileName}{worksheet && ' · ' + worksheet}</p>
+        <div className="review-tools">
+          <strong role="status">{valid} valid {valid === 1 ? 'row' : 'rows'} · {errors.length} {errors.length === 1 ? 'error' : 'errors'}
+            {warnings.length > 0 && ' · ' + warnings.length + (warnings.length === 1 ? ' notice' : ' notices')}</strong>
+          {!!issues.length && issues.length < rows.length && <label>
+            <input type="checkbox" disabled={busy} checked={issuesOnly} onChange={e=>setIssuesOnly(e.target.checked)}/>
+            {hasErrors ? 'Errors only' : 'Notices only'} ({issues.length})
+          </label>}
+          {!!errors.length && <button type="button" className="quiet" onClick={()=>downloadErrors(errors)}>Download error list</button>}
         </div>
-      )}
-      {warnings.length > 0 && <ul className="import-errors import-notes" aria-label="Import notices">
-        {warnings.map((warning,i) => <li key={i}>{warning}</li>)}
-      </ul>}
-      {errors.length > 0 && <ul className="status-message import-errors" aria-label="Import errors">
-        {errors.map((error, index) => <li key={index}>{error}</li>)}
-      </ul>}
-      <div className="subject-controls">
-        <button type="button" className="primary" disabled={!ready || busy} onClick={onConfirm}>Confirm Import</button>
-        {!!errors.length && <button type="button" onClick={()=>downloadErrors(errors)}>Download error list</button>}
+        {messages.get('file')?.map((message,i)=><p role="alert" key={i}>{message}</p>)}
+        {!ready && <p role="alert">Nothing has been imported. Correct the file and go back to select it again.</p>}
       </div>
-    </>
-  )
+      {!!rows.length && <div key={String(issuesOnly)} className="import-results" role="region" aria-label="Subject preview" tabIndex={0}>
+        <table aria-label="Subject preview">
+          <thead><tr>
+            {['Row', ...reviewFields.map(([,label]) => label), 'Status'].map(label =>
+              <th key={label} scope="col">{label}</th>)}
+          </tr></thead>
+          <tbody>{visible.map(row => {
+            const problems = messages.get(row.row) || []
+            const notes = row.notes || []
+            return <Fragment key={row.row}>
+              <tr className="review-record">
+                <th scope="row">{row.row}</th>
+                {reviewFields.map(([key,label]) => <td key={key} data-label={label}>{row[key] ?? '—'}</td>)}
+                <td><span className={!row.valid ? 'invalid' : notes.length ? 'review' : 'valid'}>{rowStatus(row)}</span></td>
+              </tr>
+              {(problems.length > 0 || notes.length > 0) && <tr className="review-messages">
+                <td colSpan={reviewFields.length+2}>
+                  {problems.map((message,i) => <div key={i} className="invalid">{message}</div>)}
+                  {notes.map((note,i) => <div key={i} className="review">{note}</div>)}
+                </td>
+              </tr>}
+            </Fragment>
+          })}</tbody>
+        </table>
+      </div>}
+    </div>
+    <footer className="subject-controls">
+      <button type="button" disabled={busy} onClick={onBack}>Back to file</button>
+      <button type="button" className="quiet" disabled={busy} onClick={onCancel}>Cancel</button>
+      <button type="button" className="primary" disabled={!ready || busy} onClick={onConfirm}>
+        {busy ? 'Importing…' : ready ? 'Import ' + rows.length + (rows.length === 1 ? ' subject' : ' subjects') : 'Import subjects'}
+      </button>
+    </footer>
+  </>
 }

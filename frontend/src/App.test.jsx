@@ -56,9 +56,11 @@ describe('Director subject preview', () => {
   it('shows the subject, both unit values and calculated hours before confirmation', () => {
     const html = render([row])
     expect(html).toContain('1 valid row · 0 errors')
-    expect(html).toContain('QA101</td><td>Sample Unit')
-    expect(html).toContain('<td>3</td><td>QA101LAB</td><td>1</td><td>QA101LEC</td><td>2</td><td>2</td><td>3</td><td>5</td>')
-    expect(html).toContain('<button type="button" class="primary">Confirm Import')
+    const values = Array.from(html.matchAll(/<td data-label="[^"]+">([^<]+)<\/td>/g), match => match[1])
+    expect(values).toEqual(['QA101','Sample Unit','3','QA101LAB','1','QA101LEC','2','2','3','5'])
+    expect(html).toContain('<button type="button" class="primary">Import 1 subject</button>')
+    expect(html).toContain('Back to file')
+    expect(html).not.toContain('Preview subjects')
   })
 
   it('excludes duplicate and invalid rows from the valid count and displays the row error', () => {

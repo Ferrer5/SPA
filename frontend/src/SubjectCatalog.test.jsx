@@ -36,12 +36,15 @@ describe('Director Subjects', () => {
     expect(rows('CC', 'active', 'lec')).toEqual(['CC 112'])
   })
 
-  it('puts the manual form above the list, keeps Excel order, and shows only one official code', () => {
+  it('opens on the list with add and import actions above it, keeps Excel order, and shows only one official code', () => {
     const html = renderToStaticMarkup(<SubjectCatalog subjects={[sample]} selected={[]} check={()=>null} />)
-    expect(html.indexOf('Save subject')).toBeGreaterThan(0)
-    expect(html.indexOf('Save subject')).toBeLessThan(html.indexOf('Subjects on file'))
-    expect(html).toContain('Import subjects')
-    expect(html).toContain('Download standard XLSX template')
+    expect(html).not.toContain('Save subject')
+    expect(html).not.toContain('<dialog')
+    expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(2)
+    for (const label of ['Add subject', 'Import subjects']) {
+      expect(html.indexOf(label)).toBeGreaterThan(0)
+      expect(html.indexOf(label)).toBeLessThan(html.indexOf('Subjects on file'))
+    }
     expect(html).toContain('Export all to Excel')
     expect(html).not.toMatch(/SUBCODE|Private-42/i)
     expect(html).toContain('Usage &amp; instructors')
@@ -55,12 +58,38 @@ describe('Director Subjects', () => {
   it('gates import confirmation and keeps private identifiers out of the review table', () => {
     const start = renderToStaticMarkup(<SubjectImport />)
     expect(start).toContain('accept=".csv,.xlsx"')
-    expect(start).toContain('disabled="">Preview')
+    expect(start).toContain('Download standard XLSX template')
+    expect(start).toContain('Step 1 of 2')
+    expect(start).toContain('disabled="">Preview subjects')
+    expect(start).not.toContain('Back to file')
     const html = renderToStaticMarkup(<ImportPreview preview={{
       rows: [{ ...sample, row: 2, valid: false }], can_confirm: false, errors: ['Row 2 is invalid'],
     }}/>)
     expect(html).toContain('Download error list')
-    expect(html).toContain('disabled="">Confirm Import')
+    expect(html).toContain('disabled="">Import subjects')
     expect(html).not.toContain('Private-42')
+  })
+
+  it('shows the exact commit size and disables cancel and back while the import is saving', () => {
+    const preview = { rows: [2,3].map(row => ({ ...sample, row, valid:true })), can_confirm:true }
+    const ready = renderToStaticMarkup(<ImportPreview preview={preview} fileName="list.csv"/>)
+    expect(ready).toContain('Import 2 subjects')
+    expect(ready).toContain('list.csv')
+    const busy = renderToStaticMarkup(<ImportPreview preview={preview} busy/>)
+    expect(busy).toContain('disabled="">Back to file')
+    expect(busy).toContain('disabled="">Cancel')
+    expect(busy).toContain('disabled="">Importing…')
+  })
+
+  it('places errors next to the affected subject, offers a filter and keeps global errors visible', () => {
+    const preview = {
+      rows: [{ ...sample, row:2, valid:false }, { ...sample, row:3, code:'NEXT', valid:true }],
+      errors: ['Row 2: LAB units missing.', 'Check your file.'], can_confirm:false,
+    }
+    const html = renderToStaticMarkup(<ImportPreview preview={preview}/>)
+    expect(html).toContain('Errors only (1)')
+    expect(html).toContain('Check your file.')
+    expect(html.indexOf('Row 2: LAB units missing.')).toBeGreaterThan(html.indexOf('CC 112L'))
+    expect(html.indexOf('Row 2: LAB units missing.')).toBeLessThan(html.indexOf('NEXT'))
   })
 })

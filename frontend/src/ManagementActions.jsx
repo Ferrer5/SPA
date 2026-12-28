@@ -129,7 +129,9 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   const detail = kind === 'curricula' && ['publish','validate','reset'].includes(action)
   const query = resource || (kind === 'years' && ['delete','rename'].includes(action)) || ['history','summary','usage','hours'].includes(action)
   const needsData = detail || query
-  const ready = !needsData || report !== null
+  // History and the year list refresh separately. Wait for both before displaying the result.
+  const restoring = action === 'history' && busy
+  const ready = !restoring && (!needsData || report !== null)
   const sections = detail ? report : rows
   const save = !['terms','history','usage','summary','validate','schedule','print'].includes(action) &&
     !(resource && (!term || report?.readonly))
@@ -240,7 +242,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
       setTerm(e.target.value);setReport(null);setError('')
     }}>{terms.map(t => <option key={t.id} value={t.id}>{t.display}</option>)}</select></label>}
     {resource && !term ? <p>Create an academic term first.</p> : !ready ?
-      !error && <p role="status">Loading records…</p> : save ?
+      !error && <p role="status">{restoring ? 'Restoring record…' : 'Loading records…'}</p> : save ?
         <form onSubmit={submit} onChange={() => {dirty.current=true}}>
           <fieldset disabled={busy} className="action-body">{content}</fieldset>
           {action === 'publish' && blocked && <p>Select complete drafts only.</p>}

@@ -3,6 +3,7 @@ import { ActionMenu, BulkBar } from './ManagementActions'
 import { request } from './actionClient'
 import { directorData } from './managementResponses'
 import { columns, subjectRows, subjectValues } from './subjectFields'
+import SubjectDialog from './SubjectDialog'
 import SubjectImport from './SubjectImport'
 import './SubjectCatalog.css'
 
@@ -20,12 +21,15 @@ function Summary({ subject, rates }) {
 }
 
 function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }) {
-  const [form,setForm] = useState(() => edit ? Object.fromEntries(Object.keys(empty).map(k=>[k,edit[k]])) : empty)
+  const [initial] = useState(() => edit ? Object.fromEntries(Object.keys(empty).map(k=>[k,edit[k]])) : empty)
+  const [form,setForm] = useState(initial)
+  const changed = values => Object.keys(initial).some(key => String(initial[key]) !== String(values[key]))
   const [busy,setBusy] = useState(false)
   const [problem,setProblem] = useState('')
   const change = event => {
-    setForm({...form, [event.target.name]:event.target.value})
-    dirtyRef.current = true
+    const next = {...form, [event.target.name]:event.target.value}
+    setForm(next)
+    dirtyRef.current = changed(next)
     setProblem('')
     notify('')
   }
@@ -35,49 +39,63 @@ function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }) {
     setProblem('')
     notify('')
   }
+  function cancel() {
+    if (busy || (changed(form) && !window.confirm('Discard unsaved subject changes?'))) return
+    dirtyRef.current = false
+    onCancel()
+  }
   const save = async event => {
     event.preventDefault()
     if (busy) return
+    if (!form.code.trim() || !form.title.trim()) {
+      setProblem('Enter a subject code and descriptive title.')
+      return
+    }
     setBusy(true)
     setProblem('')
     try {
       const saved = await request(edit ? 'subjects/'+edit.id+'/' : 'subjects/', edit ? 'PATCH' : 'POST',
         {...form, code:form.code.trim(), title:form.title.trim(), lab_units:Number(form.lab_units), lec_units:Number(form.lec_units)})
-      reset()
+      dirtyRef.current = false
       onSaved(saved)
     } catch (err) { setProblem(err.message) }
     finally { setBusy(false) }
   }
-  return <form className="subject-panel" onSubmit={save} aria-busy={busy}>
-    <h2>{edit ? 'Edit ' + edit.code : 'Add a subject'}</h2>
-    <fieldset disabled={busy}>
-      <div className="subject-fields">
-        <label>Subject code<input name="code" required maxLength={50} placeholder="CC 111" value={form.code} onChange={change}/></label>
-        <label>Descriptive title<input name="title" required maxLength={200} placeholder="Introduction to Computing" value={form.title} onChange={change}/></label>
-        {['lab','lec'].map(c => <label key={c}>{c.toUpperCase()} units
-          <input name={c+'_units'} required type="number" min="0" max="2147483647" step="1" value={form[c+'_units']} onChange={change}/>
-        </label>)}
-      </div>
-      <Summary subject={form} rates={rates}/>
-      {form.code && Number(form.lab_units) === 0 && Number(form.lec_units) === 0 &&
-        <p role="status">Both units are zero. This subject has no schedulable hours.</p>}
-      {problem && <p role="alert" className="status-message">{problem}</p>}
-      <div className="subject-controls">
-        <button className="primary" type="submit">{busy ? 'Saving…' : edit ? 'Save changes' : 'Save subject'}</button>
-        {!edit && <button type="button" onClick={reset}>Clear</button>}
-        <button type="button" onClick={onCancel}>Cancel</button>
-      </div>
-    </fieldset>
-  </form>
+  return <SubjectDialog title={edit ? 'Edit ' + edit.code : 'Add a subject'} onCancel={cancel} locked={busy}>
+    <form className="subject-dialog-body" id="subject-record" onSubmit={save}>
+      <fieldset disabled={busy}>
+        <div className="subject-fields">
+          <label>Subject code<input data-initial-focus="" name="code" required maxLength={50} placeholder="CC 111" value={form.code} onChange={change}/></label>
+          <label>Descriptive title<input name="title" required maxLength={200} placeholder="Introduction to Computing" value={form.title} onChange={change}/></label>
+          {['lab','lec'].map(c => <label key={c}>{c.toUpperCase()} units
+            <input name={c+'_units'} required type="number" min="0" max="2147483647" step="1" value={form[c+'_units']} onChange={change}/>
+          </label>)}
+        </div>
+        <Summary subject={form} rates={rates}/>
+        {form.code && Number(form.lab_units) === 0 && Number(form.lec_units) === 0 &&
+          <p role="status">Both units are zero. This subject has no schedulable hours.</p>}
+        {problem && <p role="alert" className="status-message">{problem}</p>}
+      </fieldset>
+    </form>
+    <footer className="subject-controls">
+      {!edit && <button className="quiet" type="button" disabled={busy || !changed(form)} onClick={reset}>Clear</button>}
+      <button type="button" onClick={cancel} disabled={busy}>Cancel</button>
+      <button className="primary" type="submit" form="subject-record" disabled={busy || Boolean(edit && !changed(form))}>
+        {busy ? 'Saving…' : edit ? 'Save changes' : 'Save subject'}
+      </button>
+    </footer>
+  </SubjectDialog>
 }
 
 export default function SubjectCatalog({ subjects, setSubjects, navigate, selected, setSelected, check, showAction,
   feedback, getCsrfToken, dirtyRef, notify }) {
-  const [panel,setPanel] = useState('add')
+  const [panel,setPanel] = useState('')
   const [current,setCurrent] = useState(null)
   const [search,setSearch] = useState('')
+  const [filtersOpen,setFiltersOpen] = useState(false)
   const [status,setStatus] = useState('all')
   const [type,setType] = useState('all')
+  const filterCount = Number(type !== 'all') + Number(status !== 'all')
   const [sort,setSort] = useState({key:'code',direction:1})
   const [page,setPage] = useState(1)
   const [size,setSize] = useState(10)
@@ -104,22 +122,28 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
     setPage(n)
     viewport.current?.scrollTo(0,0)
   }
+  function turnPage(n) {
+    go(n)
+    viewport.current?.scrollIntoView({block:'start'})
+    viewport.current?.focus({preventScroll:true})
+  }
   function filter(setter, value) {
     setter(value)
     setSelected([])
     go(1)
   }
   function open(next, row = null) {
-    if (next === 'edit' && panel === 'edit' && current?.id === row?.id) {
-      top.current?.scrollIntoView({block:'start'})
-      return
-    }
-    if (dirtyRef.current && !window.confirm('Discard unsaved subject changes?')) return
-    dirtyRef.current = false
     setCurrent(row)
     setPanel(next)
     notify('')
-    if (next) top.current?.scrollIntoView({block:'start'})
+  }
+  function close() {
+    setCurrent(null)
+    setPanel('')
+  }
+  function showResult(message, success = true) {
+    notify(message, success)
+    top.current?.scrollIntoView({block:'start'})
   }
   function action(kind, key, rows) {
     if (key === 'edit' || key === 'details') open(key, rows[0])
@@ -129,22 +153,29 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
     const editing = panel === 'edit'
     const updated = editing ? subjects.map(s => s.id === saved.id ? saved : s) : [...subjects,saved]
     setSubjects(updated)
-    setSearch(''); setType('all'); setStatus('all'); setSelected([])
-    const index = subjectRows(updated,rates,'','all','all',sort).findIndex(s => s.id === saved.id)
-    go(1 + Math.floor(index / size))
-    if (editing) open('')
-    notify(saved.code + (editing ? ' updated.' : ' added.'),true)
+    setSelected([])
+    const index = subjectRows(updated,rates,search,status,type,sort).findIndex(s => s.id === saved.id)
+    if (index < 0) {
+      setSearch(''); setType('all'); setStatus('all')
+      const unfiltered = subjectRows(updated,rates,'','all','all',sort)
+      go(1 + Math.floor(unfiltered.findIndex(s => s.id === saved.id) / size))
+    } else go(1 + Math.floor(index / size))
+    close()
+    showResult(saved.code + (editing ? ' updated.' : ' added.'))
   }
   async function imported(count) {
-    dirtyRef.current = false
-    setPanel('')
-    setSearch(''); setType('all'); setStatus('all'); setSelected([])
-    go(1)
     try {
-      setSubjects(await directorData('subjects'))
+      const records = await directorData('subjects')
+      setSubjects(records)
       setAttempt(n => n+1)
-      notify('Imported ' + count + (count === 1 ? ' subject.' : ' subjects.'),true)
-    } catch { notify('Import saved. Reload the page to refresh the list.') }
+      setSearch(''); setType('all'); setStatus('all'); setSelected([])
+      go(1)
+      showResult('Imported ' + count + (count === 1 ? ' subject.' : ' subjects.'))
+    } catch { showResult('Import saved. Reload the page to refresh the list.',false) }
+    finally {
+      dirtyRef.current = false
+      close()
+    }
   }
   async function exportAll() {
     setExporting(true)
@@ -157,34 +188,42 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
   return <section className="director-main catalog" ref={top}>
     <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Subjects</nav>
     <div className="catalog-heading">
-      <h1 tabIndex={-1}>Subjects</h1>
+      <h1 tabIndex={-1}>Subjects <span className="catalog-count">{subjects.length}</span></h1>
       <div className="subject-controls">
-        <button type="button" aria-expanded={panel === 'add'} onClick={() => open(panel === 'add' ? '' : 'add')}>Add subject</button>
-        <button type="button" aria-expanded={panel === 'import'} onClick={() => open(panel === 'import' ? '' : 'import')}>Import subjects</button>
-        <button type="button" disabled={exporting || !subjects.length} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export all to Excel'}</button>
+        <button type="button" className="primary" aria-haspopup="dialog" onClick={() => open('add')}>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 3v14M3 10h14"/></svg>Add subject
+        </button>
+        <button type="button" aria-haspopup="dialog" onClick={() => open('import')}>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 13V2m-5 5 5-5 5 5M3 13v4h14v-4"/></svg>Import subjects
+        </button>
+        <button className="catalog-export" type="button" disabled={exporting || !subjects.length} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export all to Excel'}</button>
       </div>
     </div>
     <div className="catalog-info">
       {rates && <span>Minutes per unit <strong>LAB {rates.lab_minutes_per_unit} · LEC {rates.lec_minutes_per_unit}</strong></span>}
-      <a href="/api/management/import/subjectcodes/template/" download>Download standard XLSX template</a>
     </div>
     {failed && <p role="alert">Unable to load conversion rates. <button type="button" onClick={() => setAttempt(n => n+1)}>Retry</button></p>}
     {(panel === 'add' || panel === 'edit') && <SubjectForm key={current?.id || 'new'} edit={current}
-      {...{rates, dirtyRef, notify}} onSaved={showSaved} onCancel={() => open('')}/>}
-    {panel === 'import' && <SubjectImport {...{dirtyRef,getCsrfToken}} onImported={imported} onCancel={() => open('')}/>}
-    {panel === 'details' && <div className="subject-panel">
-      <h2>{current.code} · {current.title}</h2>
-      <p>{current.lab_units} LAB units · {current.lec_units} LEC units · {current.is_active ? 'Active' : 'Inactive'}</p>
-      <Summary subject={current} rates={rates}/>
-      <div className="subject-controls">
-        <button type="button" onClick={() => open('edit',current)}>Edit subject</button>
-        <button type="button" onClick={() => open('')}>Close</button>
+      {...{rates, dirtyRef, notify}} onSaved={showSaved} onCancel={close}/>}
+    {panel === 'import' && <SubjectImport {...{dirtyRef,getCsrfToken}} onImported={imported} onCancel={close}/>}
+    {panel === 'details' && <SubjectDialog title={current.code} onCancel={close}>
+      <div className="subject-dialog-body">
+        <h3>{current.title}</h3>
+        <p>{current.lab_units} LAB units · {current.lec_units} LEC units · {current.is_active ? 'Active' : 'Inactive'}</p>
+        <Summary subject={current} rates={rates}/>
       </div>
-    </div>}
+      <footer className="subject-controls">
+        <button type="button" onClick={close}>Close</button>
+        <button type="button" className="primary" onClick={() => open('edit',current)}>Edit subject</button>
+      </footer>
+    </SubjectDialog>}
     {feedback}
-    <h2>Subjects on file <span className="catalog-count">{subjects.length}</span></h2>
     <div className="subject-filters">
       <label>Search subjects<input type="search" placeholder="Subject code or title" value={search} onChange={e=>filter(setSearch,e.target.value)}/></label>
+      <button type="button" className="filter-toggle" aria-expanded={filtersOpen}
+        onClick={() => setFiltersOpen(!filtersOpen)}>
+        Filter &amp; sort{filterCount ? ' ('+filterCount+')' : ''}<span aria-hidden="true">{filtersOpen ? ' ▴' : ' ▾'}</span>
+      </button>
       <label>Component<select aria-label="Component" value={type} onChange={e=>filter(setType,e.target.value)}>
         <option value="all">All types</option><option value="combined">LEC and LAB</option>
         <option value="lec">LEC only</option><option value="lab">LAB only</option><option value="none">No units</option>
@@ -192,9 +231,19 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
       <label>Status<select aria-label="Status" value={status} onChange={e=>filter(setStatus,e.target.value)}>
         <option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option>
       </select></label>
+      <label className="compact-sort">Sort by
+        <select aria-label="Sort by" value={sort.key + ':' + sort.direction} onChange={event => {
+          const [key, direction] = event.target.value.split(':')
+          setSort({key, direction:Number(direction)})
+          go(1)
+        }}>
+          {columns.flatMap(([key,label]) => [1,-1].map(direction =>
+            <option key={key+direction} value={key+':'+direction}>{label} {direction === 1 ? '↑' : '↓'}</option>))}
+        </select>
+      </label>
     </div>
     <BulkBar rows={filtered} kind="subjects" {...{selected,setSelected,show:action}}/>
-    {!filtered.length ? <p>{subjects.length ? 'No subjects match your filters.' : 'Add a subject or import a workbook above.'}</p> :
+    {!filtered.length ? <p>{subjects.length ? 'No subjects match your filters.' : 'Use Add subject or Import subjects to get started.'}</p> :
       <div className="subject-scroll" role="region" aria-label="Subjects on file" tabIndex={0} ref={viewport}>
         <table className="subject-table">
           <thead><tr>{columns.map(([key,label]) => <th key={key} scope="col"
@@ -206,7 +255,7 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
           <tbody>{visible.map(subject => <tr key={subject.id} className={selected.includes(subject.id) ? 'marked' : ''}>
             <th scope="row"><div>{check(subject)}<button type="button" onClick={()=>open('details',subject)}>{subject.code}</button></div>
               {!subject.is_active && <small>Inactive</small>}</th>
-            {columns.slice(1).map(([key]) => <td key={key}>{subject[key]}</td>)}
+            {columns.slice(1).map(([key,label]) => <td key={key} data-label={label}>{subject[key]}</td>)}
             <td><ActionMenu kind="subjects" row={subject} show={action}/></td>
           </tr>)}</tbody>
         </table>
@@ -216,9 +265,9 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
       <label>Rows<select aria-label="Rows per page" value={size} onChange={e => { setSize(Number(e.target.value));go(1) }}>
         {[10,25,50,100].map(n=><option key={n}>{n}</option>)}
       </select></label>
-      <button type="button" disabled={pageNumber === 1} onClick={() => go(pageNumber-1)}>Previous</button>
+      <button type="button" disabled={pageNumber === 1} onClick={() => turnPage(pageNumber-1)}>Previous</button>
       <span>{pageNumber} / {pages}</span>
-      <button type="button" disabled={pageNumber === pages} onClick={() => go(pageNumber+1)}>Next</button>
+      <button type="button" disabled={pageNumber === pages} onClick={() => turnPage(pageNumber+1)}>Next</button>
     </div>}
   </section>
 }

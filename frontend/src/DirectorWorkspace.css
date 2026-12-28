@@ -86,14 +86,14 @@
 .director-stats button:nth-child(3) svg { background: #d8f1ec; color: #136757; }
 
 /* Forms and record lists */
-.director-main :is(.school-year-form, .p2-form, .mapping-grid) {
+.director-main :is(.school-year-form, .p2-form) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 16px 12px;
   align-items: end;
   margin: 16px 0 22px;
 }
-.director-main > form:not(.curriculum-form), .director-main .mapping-grid, .curriculum-browser {
+.director-main > form:not(.curriculum-form), .curriculum-browser {
   padding: 18px;
   border-radius: 14px;
   border: 1px solid var(--line);
@@ -122,47 +122,6 @@
   font-weight: 400;
   font-size: 16px;
   color: #14283d;
-}
-.subject-picker {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  border-radius: 9px;
-  background: white;
-  box-shadow: inset 0 0 0 1px #95aabe;
-}
-.director-main .subject-picker input {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-.subject-picker input::file-selector-button { cursor: pointer; }
-.choose-file {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 16px;
-  min-height: 44px;
-  border-radius: 9px 0 0 9px;
-  color: white;
-  background: var(--navy);
-  font-size: 15px;
-}
-.subject-picker input:enabled:hover + .choose-file { background: #123c66; }
-.subject-picker:has(input:focus-visible) { outline: 3px solid #174b80; outline-offset: 3px; }
-.subject-picker:has(input:disabled) { opacity: .65; }
-.subject-picker input:disabled, .subject-picker input:disabled::file-selector-button { cursor: wait; }
-#subject-filename { padding: 8px 12px 8px 0; color: #405b75; font-weight: 400; overflow-wrap: anywhere; }
-@media (max-width: 480px) {
-  .subject-picker { flex-direction: column; align-items: stretch; gap: 0; }
-  .choose-file { border-radius: 9px 9px 0 0; }
-  #subject-filename { padding: 10px 12px; text-align: center; }
 }
 .director-main .schedule-signatory { margin: 0; padding: 12px 16px 16px; border-color: var(--line); border-radius: 12px; }
 .schedule-signatory legend { color: #1a4a7a; padding: 0 6px; font-weight: 600; }
@@ -204,23 +163,6 @@
   border-radius: 9px;
 }
 .director-main .status-message.success, .scheduling-panel p[role=status] { background: #e4f5ef; color: #17644f; padding: 12px; border-radius: 9px; }
-.import-results {
-  max-height: 25rem;
-  overflow: auto;
-  margin: 14px 0 18px;
-  border: 1px solid #d7e4ef;
-  border-radius: 12px;
-}
-.import-results table { width: 100%; min-width: 35rem; border-spacing: 0; text-align: center; font-size: 14px; }
-.import-results :is(th, td) { padding: 12px 10px; }
-.import-results thead th { position: sticky; top: 0; background: #edf4fb; color: #344e69; }
-.import-results tbody :is(th, td) { border-top: 1px solid #e1ebf4; }
-.import-results tr > :nth-child(2) { width: 34%; text-align: left; }
-.import-results strong { display: block; color: var(--navy); margin-bottom: 3px; }
-.import-results span { display: inline-block; padding: 4px 9px; border-radius: 8px; font-weight: 600; }
-.import-results .valid { background: #e4f5ef; color: #17644f; }
-.import-results .invalid { background: #fff0e9; color: #84322c; }
-.director-main .import-errors { max-height: 12rem; overflow: auto; padding-left: 34px; line-height: 1.6; }
 .folder-list, .master-list { display: grid; gap: 8px; }
 .curriculum-browser .folder-list, .subject-catalog { margin-top: 14px; }
 .folder-list article, .master-list article, .curriculum-actions, .record-search {
@@ -340,7 +282,7 @@
 @media (max-width: 640px) {
   .director-layout { padding: 12px; }
   .director-main { padding: 18px 14px; border-radius: 14px; }
-  .director-main > form:not(.curriculum-form), .director-main .mapping-grid, .curriculum-browser { padding: 12px; }
+  .director-main > form:not(.curriculum-form), .curriculum-browser { padding: 12px; }
   .director-main .meeting-fields, .director-main .curriculum-form, .loading-fields,
   .director-main form:has(> label:only-of-type):not(.curriculum-form) { grid-template-columns: minmax(0, 1fr); }
   .director-stats { gap: 6px; }
