@@ -153,11 +153,18 @@ class Room(models.Model):
 
 
 class Subject(models.Model):
+    # The source workbook carries an independent SUBCODE. Schedules use code.
+    subcode = models.CharField(max_length=50, editable=False)
     code = models.CharField(max_length=50, unique=True)
     title = models.CharField(max_length=200)
     lec_units = models.PositiveIntegerField(default=0)
     lab_units = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+
+    def save(self, *args, **kwargs):
+        if not self.subcode:
+            self.subcode = self.code
+        return super().save(*args, **kwargs)
 
     @property
     def total_units(self):

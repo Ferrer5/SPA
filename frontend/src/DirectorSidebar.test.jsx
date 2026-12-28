@@ -7,9 +7,8 @@ import SchoolYearCurricula from './SchoolYearCurricula'
 const destinations = [
   ['director', 'School Year'],
   ['teachers', 'Teachers'],
-  ['subjects', 'All Subjects'],
+  ['subjects', 'Subjects'],
   ['rooms', 'Rooms'],
-  ['import', 'Subject Import'],
   ['settings', 'School Settings'],
 ]
 
@@ -20,6 +19,12 @@ it.each([...destinations, ['schoolyear', 'School Year'], ['curriculum', 'School 
   const selected = buttons.filter(button => button.includes('aria-current="page"'))
   expect(selected).toHaveLength(1)
   expect(selected[0]).toContain(label)
+})
+
+it('keeps subject import inside the single Subjects destination', () => {
+  const html = renderToStaticMarkup(<DirectorSidebar view="subjects" />)
+  expect(html).toContain('Subjects')
+  expect(html).not.toContain('Subject Import')
 })
 
 it('lists newest years first with server counts and no inferred readiness', () => {

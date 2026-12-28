@@ -1,0 +1,66 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import SubjectCatalog from './SubjectCatalog'
+import SubjectImport from './SubjectImport'
+import ImportPreview from './ImportPreview'
+import { columns, subjectRows, subjectValues } from './subjectFields'
+
+const rates = { lec_minutes_per_unit: 60, lab_minutes_per_unit: 180 }
+const sample = { id: 1, code: 'CC 112L', title: 'Programming (Lab)', subcode: 'Private-42',
+  lab_units: 3, lec_units: 0, is_active: true }
+
+describe('Director Subjects', () => {
+  it('keeps internal spaces and appends both component suffixes to the full subject code', () => {
+    expect(subjectValues(sample, rates)).toMatchObject({
+      lab_code: 'CC 112LLAB', lec_code: 'CC 112LLEC', total_units: 3, lab_hours: 9, lec_hours: 0,
+    })
+    expect(subjectValues({ ...sample, code: ' CC 214 L ' }, rates).lab_code).toBe('CC 214 LLAB')
+  })
+
+  it('uses the configured minutes per unit and waits for the settings before showing hours', () => {
+    expect(subjectValues(sample, null).lab_hours).toBe('—')
+    expect(subjectValues({ ...sample, lab_units: 1, lec_units: 2 },
+      { lec_minutes_per_unit: 45, lab_minutes_per_unit: 125 })).toMatchObject({
+      total_units: 3, lec_hours: 1.5, lab_hours: 2.083333,
+    })
+  })
+
+  it('filters by component and status and orders by calculated values', () => {
+    const mixed = { ...sample, id: 2, code: 'CompTech 111', lab_units: 4, lec_units: 3, is_active: false }
+    const lecture = { ...sample, id: 3, code: 'CC 112', lab_units: 0, lec_units: 2 }
+    const rows = (query, status, kind) => subjectRows([sample, mixed, lecture], rates, query, status, kind,
+      {key:'lab_hours', direction:-1}).map(s => s.code)
+    expect(rows('', 'all', 'all')).toEqual(['CompTech 111', 'CC 112L', 'CC 112'])
+    expect(rows('112llab', 'active', 'lab')).toEqual(['CC 112L'])
+    expect(rows('', 'inactive', 'combined')).toEqual(['CompTech 111'])
+    expect(rows('CC', 'active', 'lec')).toEqual(['CC 112'])
+  })
+
+  it('puts the manual form above the list, keeps Excel order, and shows only one official code', () => {
+    const html = renderToStaticMarkup(<SubjectCatalog subjects={[sample]} selected={[]} check={()=>null} />)
+    expect(html.indexOf('Save subject')).toBeGreaterThan(0)
+    expect(html.indexOf('Save subject')).toBeLessThan(html.indexOf('Subjects on file'))
+    expect(html).toContain('Import subjects')
+    expect(html).toContain('Download standard XLSX template')
+    expect(html).toContain('Export all to Excel')
+    expect(html).not.toMatch(/SUBCODE|Private-42/i)
+    expect(html).toContain('Usage &amp; instructors')
+    expect(columns.map(([,label])=>label)).toEqual(['Subject code','Descriptive title','Total units',
+      'Subject LAB','LAB units','Subject LEC','LEC units','LEC hours','LAB hours'])
+    const header = html.split('<thead>')[1].split('</thead>')[0]
+    const positions = columns.map(([,label]) => header.indexOf(label))
+    expect(positions.every((pos,i) => pos >= 0 && (!i || pos > positions[i-1]))).toBe(true)
+  })
+
+  it('gates import confirmation and keeps private identifiers out of the review table', () => {
+    const start = renderToStaticMarkup(<SubjectImport />)
+    expect(start).toContain('accept=".csv,.xlsx"')
+    expect(start).toContain('disabled="">Preview')
+    const html = renderToStaticMarkup(<ImportPreview preview={{
+      rows: [{ ...sample, row: 2, valid: false }], can_confirm: false, errors: ['Row 2 is invalid'],
+    }}/>)
+    expect(html).toContain('Download error list')
+    expect(html).toContain('disabled="">Confirm Import')
+    expect(html).not.toContain('Private-42')
+  })
+})

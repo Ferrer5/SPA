@@ -1,11 +1,10 @@
-import { BookIcon, BuildingIcon, CalendarIcon, SettingsIcon, UploadIcon, UsersIcon } from './icons'
+import { BookIcon, BuildingIcon, CalendarIcon, SettingsIcon, UsersIcon } from './icons'
 
 const destinations = [
   ['director', 'School Year', CalendarIcon],
   ['teachers', 'Teachers', UsersIcon],
-  ['subjects', 'All Subjects', BookIcon],
+  ['subjects', 'Subjects', BookIcon],
   ['rooms', 'Rooms', BuildingIcon],
-  ['import', 'Subject Import', UploadIcon],
   ['settings', 'School Settings', SettingsIcon],
 ]
 

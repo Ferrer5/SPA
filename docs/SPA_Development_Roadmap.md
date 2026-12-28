@@ -366,3 +366,34 @@ tables. All existing years start unlocked and unarchived with no default
 year selected. Serve the matching frontend build. No new dependencies are
 required. Verify the upgrade on an isolated copy of the campus database
 before deployment.
+
+### Subject catalog and workbook update (0011)
+
+Back up the current installation, review `python manage.py migrate --plan`,
+then apply `python manage.py migrate` and serve the matching frontend.
+Migration `0011_subject_subcode` copies each existing subject code into its
+new workbook identifier. It leaves saved curriculum data and meetings intact.
+
+Open **Subjects** to add a record above the list, edit a subject, or choose
+**Import subjects**. The template and Excel exports follow this column order.
+
+| A | B | C | D | E | F | G | H | I | J |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SUBCODE | SUBJECT CODE | DESCRIPTIVE TITLE | TOTAL UNITS | SUBJECT LAB | LAB UNITS | SUBJECT LEC | LEC UNITS | LEC hours | LAB hours |
+
+- Fill the yellow cells in B, C, F and H. Use whole units and enter zero for
+  an absent component. A mirrors B by default. A separate workbook identifier
+  stays in A on export. Forms, subject lists and schedules use B.
+- The template has 1,000 prepared rows. D adds F and H. E and G append LAB
+  and LEC to the full code, including any existing L. Each row stays separate.
+  I and J use the minutes per unit configured when the template was downloaded.
+- Use XLSX or UTF-8 CSV with headers in the first row. Choose the desired sheet.
+  For older formats, explicitly enable **Use custom mapping** and check the
+  source columns. Preview checks duplicates and required values. The current
+  campus settings determine the calculated values shown for confirmation.
+  Correct errors before confirming. The entire batch saves together.
+- Export all or selected subjects for interchange. The ten columns exclude
+  activation state, curriculum assignments and bookings. Keep database backups
+  separately. Editing the catalog preserves existing schedule snapshots.
+  **Update assigned hours** applies current rates to the saved units of the
+  selected editable drafts after review.

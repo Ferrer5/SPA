@@ -132,6 +132,20 @@ class SubjectSerializer(serializers.ModelSerializer):
     def get_hours_per_week(self, obj):
         return hours_from_minutes(self.rates.minutes(obj.lec_units, obj.lab_units))
 
+    def validate_code(self, code):
+        existing = Subject.objects.filter(code__iexact=code)
+        if self.instance:
+            existing = existing.exclude(pk=self.instance.pk)
+        if existing.exists():
+            raise serializers.ValidationError('This subject code already exists.')
+        return code
+
+    def update(self, instance, validated_data):
+        # Only mirrored codes follow a rename. Preserve distinct imported identifiers.
+        if instance.subcode == instance.code and 'code' in validated_data:
+            validated_data['subcode'] = validated_data['code']
+        return super().update(instance, validated_data)
+
     class Meta:
         model = Subject
         fields = ['id', 'code', 'title', 'lec_units', 'lab_units', 'total_units', 'hours_per_week', 'is_active']

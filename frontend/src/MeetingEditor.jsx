@@ -25,7 +25,7 @@ function interval(row) {
 }
 
 function newMeeting(subject, rows, dayStart) {
-  const component = balance(subject, rows, 'LEC') > 0 ? 'LEC' : 'LAB'
+  const component = balance(subject, rows, 'LEC') > 0 || !Number(subject.copied_lab_hours) ? 'LEC' : 'LAB'
   return {
     instructor: subject[component.toLowerCase() + '_instructor'] || '', room: '', component, day: 'Monday', start_time: dayStart,
     duration_minutes: Math.max(0, balance(subject, rows, component)) || '',
@@ -197,7 +197,8 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
           </label>
           <label>Component
             <select aria-label="component" value={form.component} onChange={e => change('component', e.target.value)}>
-              <option>LEC</option><option>LAB</option>
+              <option disabled={!Number(copied_lec_hours)}>LEC</option>
+              <option disabled={!Number(copied_lab_hours)}>LAB</option>
             </select>
           </label>
           <label>Day

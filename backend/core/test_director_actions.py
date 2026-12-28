@@ -196,5 +196,36 @@ class DirectorActionTests(TestCase):
         response = self.action('subjects', 'export', ids=[self.subject.pk])
         sheet = load_workbook(BytesIO(response.content)).active
         self.assertEqual(sheet.max_row, 2)
-        self.assertEqual(sheet['B2'].data_type, 's')
-        self.assertEqual(sheet['B2'].value, '=1+2')
+        self.assertEqual(sheet['C2'].data_type, 's')
+        self.assertEqual(sheet['C2'].value, '=1+2')
+
+    def test_public_and_print_schedules_use_only_the_saved_subject_code(self):
+        self.subject.subcode = 'WORKBOOK-ONLY'
+        self.subject.save()
+        self.book()
+        self.section.status = 'Published'
+        self.section.save()
+        self.client.force_authenticate(None)
+        for path in (f'curricula/{self.section.pk}/', f'curricula/{self.section.pk}/print/',
+                     f'teachers/{self.teacher.pk}/schedule/', f'teachers/{self.teacher.pk}/print/'):
+            response = self.client.get('/api/public/' + path, {'semester': self.term.pk})
+            self.assertEqual(response.status_code, 200, path)
+            self.assertIn(b'TEST', response.content, path)
+            self.assertNotIn(b'WORKBOOK-ONLY', response.content, path)
+
+    def test_bulk_hour_review_is_scoped_to_the_selected_subjects(self):
+        lab = Subject.objects.create(code='CC 112L', title='Programming', lab_units=3)
+        second = CurriculumSubject.objects.create(
+            curriculum=self.section, subject=lab, copied_subject_code=lab.code, copied_lab_units=3, copied_lab_hours=9)
+        self.client.patch('/api/management/scheduling-settings/', {
+            'lec_minutes_per_unit': 90, 'lab_minutes_per_unit': 120}, format='json')
+        report = self.client.get('/api/management/actions/subjects/', {'ids': f'{self.subject.pk},{lab.pk}'})
+        self.assertEqual({row['code'] for row in report.data}, {'TEST', 'CC 112L'})
+        data = dict(ids=[self.item.pk, second.pk], review={r['id']: r['proposed'] for r in report.data})
+        self.action('subjects', 'hours', 409, subject_ids=[self.subject.pk], **data)
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.required_minutes('LEC'), 60)
+        self.action('subjects', 'hours', subject_ids=[self.subject.pk, lab.pk], **data)
+        self.item.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((self.item.required_minutes('LEC'), second.required_minutes('LAB')), (90, 360))

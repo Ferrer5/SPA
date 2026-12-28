@@ -21,6 +21,7 @@ from .models import (
 )
 from .serializers import CurriculumCreateSerializer, CurriculumSerializer, SchoolYearSerializer, effective_code
 from .signatories import ROLES, select_signatories
+from .subject_files import subject_workbook
 
 RESOURCES = {'teachers': Teacher, 'rooms': Room, 'subjects': Subject}
 
@@ -354,16 +355,16 @@ def transfer_meeting(meeting, field, target):
     meeting.save(update_fields=[field])
 
 
-def usage(subject):
+def usage(subjects):
     rates = SchedulingSettings.load()
     rows = []
-    for item in CurriculumSubject.objects.filter(subject=subject).select_related(
+    for item in CurriculumSubject.objects.filter(subject__in=subjects).select_related(
             'curriculum__semester__school_year', 'lec_instructor', 'lab_instructor').prefetch_related('meetings__instructor'):
         teachers = {str(m.instructor) for m in item.meetings.all()}
         teachers.update(str(t) for t in [item.lec_instructor, item.lab_instructor] if t)
         year = item.curriculum.semester.school_year
         rows.append({
-            'id': item.pk, 'section': str(item.curriculum.name), 'term': str(item.curriculum.semester),
+            'id': item.pk, 'code': effective_code(item), 'section': item.curriculum.name, 'term': str(item.curriculum.semester),
             'status': item.curriculum.status, 'instructors': ', '.join(sorted(teachers)),
             'editable': not (year.archived or year.locked) and item.curriculum.status == 'Draft',
             'current': [item.required_minutes(c) for c in ('LEC', 'LAB')],
@@ -374,7 +375,8 @@ def usage(subject):
 
 def refresh_hours(data):
     rates = SchedulingSettings.load()
-    rows = selected(CurriculumSubject.objects.filter(subject_id=identifier(data.get('id'))), data.get('ids'))
+    subjects = selected(Subject.objects.all(), data.get('subject_ids', [data.get('id')]))
+    rows = selected(CurriculumSubject.objects.filter(subject__in=subjects), data.get('ids'))
     review = data.get('review')
     for item in rows:
         draft(item.curriculum)
@@ -390,10 +392,11 @@ def refresh_hours(data):
 
 
 def export_records(kind, rows):
+    if kind == 'subjects':
+        return subject_workbook(rows)
     fields = {
         'teachers': ['first_name', 'middle_initial', 'last_name', 'is_active'],
         'rooms': ['name', 'is_active'],
-        'subjects': ['code', 'title', 'lec_units', 'lab_units', 'is_active'],
     }[kind]
     workbook = Workbook()
     sheet = workbook.active
@@ -417,11 +420,13 @@ def report(kind, params):
                 'created', 'action', 'description', 'director__username')[:100]),
             'trash': list(RecycledRecord.objects.order_by('-pk').values('id', 'created', 'label', 'kind')),
         }
+    if kind == 'subjects' and 'ids' in params:
+        return usage(selected(Subject.objects.all(), params['ids'].split(',')))
     pk = identifier(params.get('id'))
     if kind == 'years':
         return summary(get_object_or_404(SchoolYear, pk=pk))
     if kind == 'subjects':
-        return usage(get_object_or_404(Subject, pk=pk))
+        return usage([get_object_or_404(Subject, pk=pk)])
     if kind in ('teachers', 'rooms'):
         get_object_or_404(RESOURCES[kind], pk=pk)
         return resource_report(kind, pk, get_object_or_404(Semester, pk=identifier(params.get('term'))))

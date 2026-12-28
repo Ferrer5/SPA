@@ -6,9 +6,8 @@ const sections = [
   ['director', 'School Year', 'M3 5h18v16H3zM3 10h18M8 3v4m8-4v4M8 15h2m4 0h2'],
   ['curriculums', 'Curriculums', 'M2 6h8l2 2h10v12H2zM2 11h20'],
   ['teachers', 'Teachers', 'M15 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M8.5 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8M16 4a4 4 0 0 1 0 7m1 3q5 0 5 6'],
-  ['subjects', 'All Subjects', 'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14'],
+  ['subjects', 'Subjects', 'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14'],
   ['rooms', 'Rooms', 'M2 21h20M5 21V3h14v18M14 12h1'],
-  ['import', 'Subject Import', 'M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5'],
   ['settings', 'School Settings', 'M4 7h4m4 0h8M4 17h8m4 0h4M8 4h4v6H8zM12 14h4v6h-4z'],
 ]
 

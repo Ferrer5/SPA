@@ -29,7 +29,7 @@ export function BulkBar({ rows, kind, selected, setSelected, show, locked }) {
   const chosen = rows.filter(row => selected.includes(row.id))
   const all = chosen.length === rows.length
   const options = kind === 'curricula' ? ['validate','copy',...(!locked ? ['publish'] : []),'print'] :
-    ['activate','deactivate','export']
+    ['activate','deactivate',...(kind === 'subjects' ? ['hours'] : []),'export']
   return <div className="bulk-bar">
     <label><input type="checkbox" checked={all} onChange={() => setSelected(all ? [] : rows.map(row=>row.id))}/>
       Select all {rows.length}</label>
@@ -100,7 +100,7 @@ function Usage({ kind, action, data }) {
   return data.map(r => <label key={r.id || r.program_code} className="action-line">
     {action === 'hours' && <input type="checkbox" disabled={!r.editable} name="ids" value={r.id}/>}
     {kind === 'departments' ? <span>{r.program_code} · {r.program_title}</span> :
-      <span>{r.section || r.name} · {r.term} · {r.status}
+      <span>{r.code && <strong>{r.code} · </strong>}{r.section || r.name} · {r.term} · {r.status}
         {kind === 'subjects' && <small>{r.instructors || 'No instructor'}</small>}
         {action === 'hours' && <small>LEC / LAB minutes · {r.current.join(' / ')} → {r.proposed.join(' / ')}</small>}
       </span>}
@@ -149,10 +149,11 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     if (!needsData || (resource && !term)) return
     let active = true
     const load = detail ? Promise.all(rows.map(c => request('curricula/'+c.id+'/'))) :
-      request(url + '?' + new URLSearchParams({id:row?.id || '', term}))
+      request(url + '?' + new URLSearchParams(action === 'hours' ?
+        {ids:rows.map(subject => subject.id).join(',')} : {id:row?.id || '', term}))
     load.then(data => { if (active) setReport(data) }).catch(e => { if (active) setError(e.message) })
     return () => { active = false }
-  },[needsData, resource, detail, rows, row, url, term, revision])
+  },[needsData, resource, detail, rows, row, url, term, revision, action])
 
   async function apply(values) {
     if (busy) return
@@ -201,7 +202,10 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
       if (!keys.length) { setError('Select at least one eligible draft record.'); return }
       if (teacher) values.components = keys.map(k => JSON.parse(k))
       else values.ids = keys.map(Number)
-      if (action === 'hours') values.review = Object.fromEntries(report.map(r => [r.id,r.proposed]))
+      if (action === 'hours') {
+        values.subject_ids = rows.map(subject => subject.id)
+        values.review = Object.fromEntries(report.map(r => [r.id,r.proposed]))
+      }
       if (!window.confirm(labels[action] + ' for ' + keys.length + ' selected records?')) return
     }
     apply(values)

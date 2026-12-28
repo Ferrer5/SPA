@@ -49,16 +49,16 @@ describe('Director request errors', () => {
 })
 
 describe('Director subject preview', () => {
-  const row = { row: 2, code: 'QA101', title: 'Sample Unit', lec_units: 2, lab_units: 1, calculated_hours: 5, valid: true }
+  const row = { row: 2, code: 'QA101', title: 'Sample Unit', lec_units: 2, lab_units: 1, total_units: 3, lab_code: 'QA101LAB', lec_code: 'QA101LEC', lec_hours: 2, lab_hours: 3, calculated_hours: 5, valid: true }
   const render = (rows, errors = [], allowed = true, busy = false) => renderToStaticMarkup(
     <ImportPreview preview={{ rows, errors, row_count: rows.length, can_confirm: allowed }} busy={busy} />)
 
   it('shows the subject, both unit values and calculated hours before confirmation', () => {
     const html = render([row])
     expect(html).toContain('1 valid row · 0 errors')
-    expect(html).toContain('QA101</strong>Sample Unit')
-    expect(html).toContain('<td>2</td><td>1</td><td>5</td>')
-    expect(html).toContain('<button type="button">Confirm Import')
+    expect(html).toContain('QA101</td><td>Sample Unit')
+    expect(html).toContain('<td>3</td><td>QA101LAB</td><td>1</td><td>QA101LEC</td><td>2</td><td>2</td><td>3</td><td>5</td>')
+    expect(html).toContain('<button type="button" class="primary">Confirm Import')
   })
 
   it('excludes duplicate and invalid rows from the valid count and displays the row error', () => {

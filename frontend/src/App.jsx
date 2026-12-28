@@ -4,9 +4,9 @@ import ManagementActions, { ActionMenu, BulkBar } from './ManagementActions'
 import { nameOf, readOnly } from './actionClient'
 import PublishedSchedules from './PublishedSchedules'
 import MeetingEditor from './MeetingEditor'
-import ImportPreview from './ImportPreview'
+import SubjectCatalog from './SubjectCatalog'
 import CampusConfiguration from './CampusConfiguration'
-import { classTypeError, directorData, hasDirectorSession, readImportResponse } from './managementResponses'
+import { classTypeError, directorData, hasDirectorSession } from './managementResponses'
 import { DirectorNav, DirectorLoading, WorkspaceSkeleton, EmptyRecords, Overview, RecordList, RecordForm, EditorRegion } from './DirectorWorkspace'
 
 function remainingHours(hours) {
@@ -37,7 +37,6 @@ function App() {
   const managing = view !== 'public' && view !== 'login'
   const [loadingWorkspace, setLoadingWorkspace] = useState(false)
   const [openingId, setOpeningId] = useState(null)
-  const [importProgress, setImportProgress] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -67,17 +66,9 @@ function App() {
   const [editingTeacherId, setEditingTeacherId] = useState(null)
   const [roomForm, setRoomForm] = useState({ name: '' })
   const [editingRoomId, setEditingRoomId] = useState(null)
-  const [subjectForm, setSubjectForm] = useState({ code: '', title: '', lec_units: 0, lab_units: 0 })
-  const [editingSubjectId, setEditingSubjectId] = useState(null)
   const [classTypeForm, setClassTypeForm] = useState({ name: '', starts_at: '07:00', ends_at: '19:00' })
   const [signatoryForm, setSignatoryForm] = useState({ role: '', full_name: '', position: '' })
   const [editingSignatoryId, setEditingSignatoryId] = useState(null)
-  const [importFile, setImportFile] = useState(null)
-  const [importPreview, setImportPreview] = useState(null)
-  const [importWorksheets, setImportWorksheets] = useState([])
-  const [importWorksheet, setImportWorksheet] = useState('')
-  const [importHeaders, setImportHeaders] = useState([])
-  const [importMapping, setImportMapping] = useState({ code: '', title: '', lec_units: '', lab_units: '' })
   const [curriculums, setCurriculums] = useState(null)
   const [selectedCurriculum, setSelectedCurriculum] = useState(null)
   useEffect(() => {
@@ -120,25 +111,20 @@ function App() {
     return () => window.removeEventListener('beforeunload',warn)
   },[])
   const navigate = next => {
+    if (view === 'subjects' && next === view) return true
     if (!discard()) return false
     if (dirty.current) {
       setSchoolYearName('')
       setEditingTeacherId(null)
-      setEditingSubjectId(null)
       setEditingRoomId(null)
       setEditingClassTypeId(null)
       setEditingSignatoryId(null)
       setTeacherForm({first_name:'',middle_initial:'',last_name:''})
-      setSubjectForm({code:'',title:'',lec_units:0,lab_units:0})
       setRoomForm({name:''})
       setCurriculumForm({name:'',program:'',major:'',student_count:0,assignment:'',class_type:'',adviser:''})
       setSignatoryForm({role:'',full_name:'',position:''})
       setClassTypeForm({name:'',starts_at:'07:00',ends_at:'19:00'})
       setSettings(savedSettings)
-      setImportFile(null)
-      setImportPreview(null)
-      setImportWorksheets([])
-      setImportHeaders([])
     }
     dirty.current = false
     setSelected([])
@@ -524,26 +510,6 @@ function App() {
     }
   }
 
-  const submitSubject = async (event) => {
-    event.preventDefault()
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const path = editingSubjectId ? `/api/management/subjects/${editingSubjectId}/` : '/api/management/subjects/'
-    const response = await fetch(path, {
-      method: editingSubjectId ? 'PATCH' : 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-      body: JSON.stringify(subjectForm),
-    })
-    const body = await response.json()
-    if (!response.ok) setStatusMessage(body.detail || body.code?.[0] || 'Subject could not be saved.')
-    else {
-      setSubjectForm({ code: '', title: '', lec_units: 0, lab_units: 0 })
-      dirty.current = false
-      setEditingSubjectId(null)
-      await loadP2Data()
-    }
-  }
-
   const submitClassType = async (event) => {
     event.preventDefault()
     setStatusMessage('')
@@ -608,100 +574,6 @@ function App() {
     })
     if (response.ok) { const saved = await response.json(); setSettings(saved); setSavedSettings(saved); setSchoolInfo(saved); dirty.current = false }
     setStatusMessage(response.ok ? 'School settings saved.' : 'School settings could not be saved.', response.ok)
-  }
-
-  const runImportStep = async (label, action) => {
-    if (importProgress) return
-    setStatusMessage('')
-    setImportProgress(label)
-    try {
-      await action()
-    } catch (error) {
-      setStatusMessage(error instanceof TypeError ? 'Connection interrupted. Check the subject list before retrying.' : error.message)
-    } finally {
-      setImportProgress('')
-    }
-  }
-
-  const previewImport = async () => {
-    setImportPreview(null)
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const form = new FormData()
-    form.append('file', importFile)
-    if (importWorksheet) form.append('worksheet', importWorksheet)
-    form.append('mapping', JSON.stringify(importMapping))
-    const response = await fetch('/api/management/import/subjectcodes/preview/', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-      body: form,
-    })
-    const body = await readImportResponse(response)
-    if (!response.ok || !Array.isArray(body.rows)) {
-      throw new Error(body.detail || body.errors?.[0] || 'Could not preview the subject rows.')
-    }
-    setImportPreview(body)
-  }
-
-  const analyzeImport = async (file, worksheet = '') => {
-    setImportPreview(null)
-    setImportHeaders([])
-    setStatusMessage('')
-    if (!worksheet) {
-      setImportWorksheet('')
-      setImportWorksheets([])
-    }
-    if (!file) return
-    await runImportStep('Reading subject columns…', () => readColumns(file, worksheet))
-  }
-
-  const readColumns = async (file, worksheet) => {
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const form = new FormData()
-    form.append('file', file)
-    if (worksheet) form.append('worksheet', worksheet)
-    const response = await fetch('/api/management/import/subjectcodes/analyze/', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-      body: form,
-    })
-    const body = await readImportResponse(response)
-    setImportWorksheets(body.worksheets || [])
-    setImportWorksheet(worksheet || body.worksheets?.[0] || '')
-    if (!response.ok || !body.headers?.length) {
-      throw new Error(body.detail || 'Could not read the file. Check its format and try again.')
-    }
-    setImportHeaders(body.headers || [])
-    setImportMapping({
-      code: body.suggested_mapping?.code || '',
-      title: body.suggested_mapping?.title || '',
-      lec_units: body.suggested_mapping?.lec_units || '',
-      lab_units: body.suggested_mapping?.lab_units || '',
-    })
-  }
-
-  const confirmImport = async () => {
-    if (!importFile || !importPreview?.can_confirm) return
-    setImportPreview(null)
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const form = new FormData()
-    form.append('file', importFile)
-    if (importWorksheet) form.append('worksheet', importWorksheet)
-    form.append('mapping', JSON.stringify(importMapping))
-    const response = await fetch('/api/management/import/subjectcodes/confirm/', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-      body: form,
-    })
-    const body = await readImportResponse(response)
-    if (!response.ok || !body.confirmed) {
-      throw new Error(body.detail || body.errors?.[0] || 'Import blocked. Preview the file again.')
-    }
-    dirty.current=false
-    setStatusMessage(`Imported ${body.imported_count} ${body.imported_count === 1 ? 'subject' : 'subjects'}.`, true)
-    await loadP2Data()
   }
 
   return (
@@ -875,34 +747,8 @@ function App() {
           )}
 
           {view === 'subjects' && (
-            <section className="director-main">
-              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / All Subjects</nav>
-              <h1 tabIndex={-1}>All Subjects</h1>
-              <RecordForm className="p2-form" onSubmit={submitSubject}>
-                <label>Code<input placeholder="Code" value={subjectForm.code} onChange={(event) => setSubjectForm({...subjectForm, code: event.target.value})} /></label>
-                <label>Title<input placeholder="Title" value={subjectForm.title} onChange={(event) => setSubjectForm({...subjectForm, title: event.target.value})} /></label>
-                <label>LEC units<input type="number" min="0" placeholder="LEC units" value={subjectForm.lec_units} onChange={(event) => setSubjectForm({...subjectForm, lec_units: Number(event.target.value)})} /></label>
-                <label>LAB units<input type="number" min="0" placeholder="LAB units" value={subjectForm.lab_units} onChange={(event) => setSubjectForm({...subjectForm, lab_units: Number(event.target.value)})} /></label>
-                <button type="submit">{editingSubjectId ? 'Save' : 'Add'}</button>
-                {editingSubjectId && <button type="button" onClick={() => {dirty.current=false; setEditingSubjectId(null);setSubjectForm({ code:'', title:'', lec_units:0, lab_units:0 });setStatusMessage('')}}>Cancel</button>}
-              </RecordForm>
-              {feedback}
-              {bulk('subjects',subjects)}
-              <RecordList rows={subjects} name={row => row.code + ' ' + row.title} empty="Add a subject above or use Subject Import.">
-                {(subject) => (
-                  <article key={subject.id}>
-                    {check(subject)}
-                    <span>{subject.code} - {subject.title} ({subject.total_units} units, {remainingHours(subject.hours_per_week)} hours)</span>
-                    {subject.is_active ? (
-                      <>
-                        <button type="button" onClick={() => { setEditingSubjectId(subject.id); setSubjectForm({ code: subject.code, title: subject.title, lec_units: subject.lec_units, lab_units: subject.lab_units }) }}>Edit</button>
-                      </>
-                    ) : <span>Inactive</span>}
-                    {menu('subjects',subject)}
-                  </article>
-                )}
-              </RecordList>
-            </section>
+            <SubjectCatalog {...{subjects, setSubjects, navigate, selected, setSelected, check, showAction,
+              feedback, getCsrfToken, dirtyRef:dirty, notify: setStatusMessage}}/>
           )}
 
           {view === 'curriculums' && (
@@ -1086,71 +932,6 @@ function App() {
                   </article>
                 )}
               </RecordList>
-            </section>
-          )}
-
-          {view === 'import' && (
-            <section className="director-main">
-              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Subject Import</nav>
-              <h1 tabIndex={-1}>Subjectcodes Import</h1>
-              <p>Choose a CSV or XLSX file, check the column mapping and preview the rows before confirming.</p>
-              {feedback}
-              <a href="/api/management/import/subjectcodes/template/" target="_blank" rel="noreferrer">Download standard XLSX template</a>
-              <RecordForm className="p2-form" onSubmit={() => runImportStep('Checking subject rows…', previewImport)}>
-                <label>Subject file
-                  <span className="subject-picker">
-                    <input type="file" disabled={!!importProgress} accept=".xlsx,.csv"
-                      aria-describedby="subject-filename"
-                      onChange={event => {
-                        const file = event.target.files?.[0] || null
-                        setImportFile(file)
-                        analyzeImport(file)
-                      }} />
-                    <span className="choose-file" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5" />
-                      </svg>
-                      Choose File
-                    </span>
-                    <span id="subject-filename" aria-hidden="true">{importFile?.name || 'No file chosen'}</span>
-                  </span>
-                </label>
-                <button type="submit" disabled={!importFile || !importHeaders.length || !!importProgress}>Preview</button>
-                {importFile && <button type="button" disabled={!!importProgress} onClick={e => {
-                  e.target.form.querySelector('input[type=file]').value=''
-                  setImportFile(null);setImportPreview(null);setImportWorksheets([]);setImportWorksheet('')
-                  setImportHeaders([]);setImportMapping({code:'',title:'',lec_units:'',lab_units:''});setStatusMessage('')
-                  dirty.current=false
-                }}>Reset import</button>}
-              </RecordForm>
-              {importProgress && <DirectorLoading fields={!importHeaders.length}>{importProgress}</DirectorLoading>}
-              {importWorksheets.length > 0 && (
-                <label>Worksheet
-                  <select disabled={!!importProgress} value={importWorksheet} onChange={(event) => { setImportWorksheet(event.target.value); analyzeImport(importFile, event.target.value) }}>
-                    {importWorksheets.map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}
-                  </select>
-                </label>
-              )}
-              {importHeaders.length > 0 && (
-                <div className="mapping-grid">
-                  {[
-                    ['code', 'Subject code'],
-                    ['title', 'Subject title'],
-                    ['lec_units', 'Lecture units'],
-                    ['lab_units', 'Laboratory units'],
-                  ].map(([field, label]) => (
-                    <label key={field}>{label}
-                      <select disabled={!!importProgress} value={importMapping[field] || ''} onChange={(event) => { setImportPreview(null); setImportMapping({...importMapping, [field]: event.target.value}) }}>
-                        <option value="">Not mapped</option>
-                        {importHeaders.map((header) => <option key={header} value={header}>{header}</option>)}
-                      </select>
-                    </label>
-                  ))}
-                </div>
-              )}
-              {importPreview && <ImportPreview preview={importPreview} busy={!!importProgress}
-                onConfirm={() => runImportStep('Importing subjects…', confirmImport)} />}
             </section>
           )}
 

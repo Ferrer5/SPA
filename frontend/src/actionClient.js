@@ -46,7 +46,7 @@ export function optionsFor(kind, row, year) {
     return [['edit', 'Edit details'], ['instructors', 'Assign instructors'], ['signatories', 'Edit signatories'],
       ...actions, ['publish', 'Review & publish'], ['reset', 'Reset schedule'], ['delete', 'Delete draft']]
   }
-  const choices = kind === 'subjects' ? [['usage', 'Usage & instructors'], ['hours', 'Update assigned hours'],
+  const choices = kind === 'subjects' ? [['details', 'View details'], ['edit', 'Edit subject'], ['usage', 'Usage & instructors'], ['hours', 'Update assigned hours'],
     ['duplicate', 'Duplicate subject']] : [
     ['schedule', kind === 'teachers' ? 'Teaching load & subjects' : 'Weekly occupancy'],
     ['availability', 'Availability & vacant times'],

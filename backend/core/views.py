@@ -16,20 +16,17 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 import re
-import csv
-import io
 import base64
 import json
 import hashlib
 from pathlib import Path
 from html import escape
-from openpyxl import load_workbook
-from openpyxl import Workbook as ExcelWorkbook
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from rest_framework.exceptions import NotFound, ValidationError
 
 from .director import editable, managed_write, protect_bookings
+from .subject_files import parse_subjectcodes as _parse_subjectcodes, subject_workbook
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
     CTU_SCHOOL_NAME, MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
@@ -523,272 +520,58 @@ def school_settings(request):
     return Response(SchoolSettingsSerializer(saved).data)
 
 
-def _normalize_header(value):
-    return re.sub(r'[^a-z0-9]+', '', str(value or '').lower())
+def _subject_upload(request, *, analyze=False):
+    upload = request.FILES.get('file')
+    if upload is None or not upload.name.lower().endswith(('.xlsx', '.csv')):
+        raise ValidationError({'detail': 'Choose an .xlsx workbook or a UTF-8 .csv file.'})
+    try:
+        mapping = request.data.get('mapping') or None
+        if isinstance(mapping, str):
+            mapping = json.loads(mapping)
+        if mapping is not None and not isinstance(mapping, dict):
+            raise ValueError
+        return _parse_subjectcodes(upload, worksheet=request.data.get('worksheet') or None,
+                                   mapping=mapping, mode=request.data.get('mode'), analyze=analyze)
+    except Exception as exc:
+        raise ValidationError({'detail': 'File could not be read. Check the format, worksheet and column mapping.'}) from exc
 
 
-def _suggest_mapping(headers):
-    normalized = [_normalize_header(header) for header in headers]
-    suggested = {}
-    patterns = {
-        'code': ('subjectcode', 'subcode', 'code'),
-        'title': ('descriptivetitle', 'subjecttitle', 'subjectname', 'title', 'description'),
-        'lec_units': ('lecunits', 'lectureunits', 'lec', 'lecture'),
-        'lab_units': ('labunits', 'laboratoryunits', 'lab', 'laboratory'),
-    }
-    for field, names in patterns.items():
-        exact_index = None
-        for name in names:
-            normalized_name = _normalize_header(name)
-            if normalized_name in normalized:
-                exact_index = normalized.index(normalized_name)
-                break
-        if exact_index is not None:
-            suggested[field] = headers[exact_index]
-            continue
-        for index, header in enumerate(normalized):
-            if any(_normalize_header(name) in header or header in _normalize_header(name) for name in names):
-                suggested[field] = headers[index]
-                break
-    return suggested
-
-
-def _resolve_mapping(headers, mapping):
-    resolved = {}
-    for field in ('code', 'title', 'lec_units', 'lab_units'):
-        value = mapping.get(field) if isinstance(mapping, dict) else None
-        if value in (None, ''):
-            continue
-        if isinstance(value, int):
-            index = value
-        else:
-            text = str(value).strip()
-            if text.isdigit():
-                index = int(text)
-            else:
-                try:
-                    index = headers.index(text)
-                except ValueError:
-                    continue
-        if 0 <= index < len(headers):
-            resolved[field] = index
-    return resolved
-
-
-def _read_subject_file(upload, worksheet=None):
-    name = str(getattr(upload, 'name', '')).lower()
-    if name.endswith('.xlsx'):
-        workbook = load_workbook(upload, data_only=True, read_only=True)
-        worksheets = workbook.sheetnames
-        selected = worksheet if worksheet in worksheets else (worksheets[0] if worksheets else None)
-        if selected is None:
-            return [], [], [], 'xlsx'
-        sheet = workbook[selected]
-        headers = [str(sheet.cell(1, column).value).strip() if sheet.cell(1, column).value is not None else '' for column in range(1, sheet.max_column + 1)]
-        rows = [
-            [sheet.cell(row, column).value for column in range(1, sheet.max_column + 1)]
-            for row in range(2, sheet.max_row + 1)
-        ]
-        return headers, rows, worksheets, 'xlsx'
-    if name.endswith('.csv'):
-        upload.seek(0)
-        text = upload.read().decode('utf-8-sig')
-        sample = text[:4096]
-        try:
-            dialect = csv.Sniffer().sniff(sample)
-        except csv.Error:
-            dialect = csv.excel
-        reader = csv.reader(io.StringIO(text), dialect)
-        all_rows = [row for row in reader if any(str(value).strip() for value in row)]
-        if not all_rows:
-            return [], [], [], 'csv'
-        headers = [str(value).strip() for value in all_rows[0]]
-        return headers, all_rows[1:], [], 'csv'
-    raise ValueError('Only .xlsx and .csv files are supported.')
-
-
-def _parse_subjectcodes(upload, worksheet=None, mapping=None):
-    headers, source_rows, worksheets, file_format = _read_subject_file(upload, worksheet)
-    if not any(headers):
-        return {
-            'headers': [], 'worksheets': worksheets, 'format': file_format,
-            'suggested_mapping': {}, 'mapping': {}, 'rows': [],
-            'errors': ['A header row is required. Choose a file or worksheet with column names.'],
-        }
-
-    suggested = _suggest_mapping(headers)
-    resolved = _resolve_mapping(headers, mapping or suggested)
-    errors = []
-    missing_fields = [field for field in ('code', 'title', 'lec_units', 'lab_units') if field not in resolved]
-    if missing_fields:
-        errors.append('Unmapped required fields: ' + ', '.join(missing_fields))
-
-    rows = []
-    seen = set()
-    if missing_fields:
-        return {
-            'headers': headers,
-            'worksheets': worksheets,
-            'format': file_format,
-            'suggested_mapping': suggested,
-            'mapping': resolved,
-            'rows': rows,
-            'errors': errors,
-        }
-
-    code_index = resolved['code']
-    title_index = resolved['title']
-    lec_index = resolved['lec_units']
-    lab_index = resolved['lab_units']
-    rates = SchedulingSettings.load()
-    for row_number, values in enumerate(source_rows, start=2):
-        if not any(value not in (None, '') for value in values):
-            continue
-        def value_at(index):
-            return values[index] if 0 <= index < len(values) else None
-
-        code = str(value_at(code_index) or '').strip()
-        title = str(value_at(title_index) or '').strip()
-        lec_raw = value_at(lec_index)
-        lab_raw = value_at(lab_index)
-        try:
-            lec_units = int(lec_raw or 0)
-            lab_units = int(lab_raw or 0)
-        except (TypeError, ValueError):
-            rows.append({
-                'row': row_number,
-                'code': code,
-                'title': title,
-                'lec_units': lec_raw,
-                'lab_units': lab_raw,
-                'calculated_hours': None,
-                'duplicate_in_file': code in seen,
-                'database_duplicate': False,
-                'valid': False,
-            })
-            errors.append(f'Row {row_number}: LEC/LAB units must be whole numbers.')
-            continue
-        if lec_units < 0 or lab_units < 0:
-            rows.append({
-                'row': row_number,
-                'code': code,
-                'title': title,
-                'lec_units': lec_units,
-                'lab_units': lab_units,
-                'calculated_hours': hours_from_minutes(rates.minutes(lec_units, lab_units)) if lec_units >= 0 and lab_units >= 0 else None,
-                'duplicate_in_file': code in seen,
-                'database_duplicate': False,
-                'valid': False,
-            })
-            errors.append(f'Row {row_number}: LEC/LAB units cannot be negative.')
-            continue
-        if not code:
-            errors.append(f'Row {row_number}: Subject code is required.')
-        if not title:
-            errors.append(f'Row {row_number}: Subject title is required.')
-        duplicate_in_file = bool(code) and code in seen
-        if code:
-            seen.add(code)
-        if duplicate_in_file:
-            errors.append(f'Row {row_number}: Duplicate code {code} in file.')
-        database_duplicate = Subject.objects.filter(code=code).exists()
-        if database_duplicate:
-            errors.append(f"Row {row_number}: Code {code} already exists.")
-        valid = bool(code and title) and not duplicate_in_file and not database_duplicate
-        rows.append({
-            'row': row_number,
-            'code': code,
-            'title': title,
-            'lec_units': lec_units,
-            'lab_units': lab_units,
-            'calculated_hours': hours_from_minutes(rates.minutes(lec_units, lab_units)),
-            'duplicate_in_file': duplicate_in_file,
-            'database_duplicate': database_duplicate,
-            'valid': valid,
-        })
-
-    if not rows:
-        errors.append('Add at least one subject below the header row.')
-    return {
-        'headers': headers,
-        'worksheets': worksheets,
-        'format': file_format,
-        'suggested_mapping': suggested,
-        'mapping': resolved,
-        'rows': rows,
-        'errors': errors,
-    }
+def _import_digest(result):
+    # Bind the reviewed rows, identifiers, worksheet and rates to the confirmation.
+    return hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
 
 
 @api_view(['POST'])
 @permission_classes([IsCampusDirector])
+@csrf_protect
 def subjectcodes_preview(request):
-    upload = request.FILES.get('file')
-    if upload is None:
-        return Response({'detail': 'A Subjectcodes workbook file is required.'}, status=400)
-    worksheet = request.data.get('worksheet') or None
-    mapping = request.data.get('mapping')
-    if isinstance(mapping, str):
-        try:
-            mapping = __import__('json').loads(mapping)
-        except Exception:
-            mapping = None
-    try:
-        result = _parse_subjectcodes(upload, worksheet=worksheet, mapping=mapping)
-    except Exception:
-        return Response({'detail': 'Workbook could not be read. Check the file, worksheet and column mapping.'}, status=400)
+    result = _subject_upload(request)
     if not result['headers']:
         return Response({'detail': result['errors'][0], 'can_confirm': False}, status=400)
+    digest = _import_digest(result)
+    for row in result['rows']:
+        row.pop('subcode')
     return Response({
-        'sheet': worksheet,
-        'worksheets': result['worksheets'],
-        'format': result['format'],
-        'headers': result['headers'],
-        'suggested_mapping': result['suggested_mapping'],
-        'mapping': result['mapping'],
-        'row_count': len(result['rows']),
-        'rows': result['rows'],
-        'errors': result['errors'],
-        'can_confirm': not result['errors'] and bool(result['rows']),
+        **result, 'row_count': len(result['rows']),
+        'can_confirm': bool(result['rows']) and not result['errors'], 'review': digest,
     })
 
 
 @api_view(['POST'])
 @permission_classes([IsCampusDirector])
+@csrf_protect
 def subjectcodes_analyze(request):
-    upload = request.FILES.get('file')
-    if upload is None:
-        return Response({'detail': 'A .xlsx or .csv file is required.'}, status=400)
-    try:
-        result = _parse_subjectcodes(upload, worksheet=request.data.get('worksheet') or None, mapping=None)
-    except Exception:
-        return Response({'detail': 'Workbook could not be read. Check the file, worksheet and column mapping.'}, status=400)
+    result = _subject_upload(request, analyze=True)
     if not result['headers']:
         return Response({'detail': result['errors'][0], 'worksheets': result['worksheets']}, status=400)
-    return Response({
-        'worksheets': result['worksheets'],
-        'format': result['format'],
-        'headers': result['headers'],
-        'suggested_mapping': result['suggested_mapping'],
-    })
+    return Response({key: result[key] for key in ('worksheets', 'format', 'headers', 'standard',
+                                                 'expected_headers', 'suggested_mapping')})
 
 
 @api_view(['GET'])
 @permission_classes([IsCampusDirector])
 def subjectcodes_template(request):
-    workbook = ExcelWorkbook()
-    sheet = workbook.active
-    sheet.title = 'Subjectcodes'
-    sheet.append(['SUBJECT CODE', 'DESCRIPTIVE TITLE', 'LEC UNITS', 'LAB UNITS'])
-    output = io.BytesIO()
-    workbook.save(output)
-    output.seek(0)
-    response = HttpResponse(
-        output.getvalue(),
-        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    )
-    response['Content-Disposition'] = 'attachment; filename="Subjectcodes_Template.xlsx"'
-    return response
+    return subject_workbook()
 
 
 @api_view(['POST'])
@@ -796,40 +579,22 @@ def subjectcodes_template(request):
 @csrf_protect
 @managed_write
 def subjectcodes_confirm(request):
-    upload = request.FILES.get('file')
-    if upload is None:
-        return Response({'detail': 'A Subjectcodes workbook file is required.'}, status=400)
-    worksheet = request.data.get('worksheet') or None
-    mapping = request.data.get('mapping')
-    if isinstance(mapping, str):
-        try:
-            mapping = __import__('json').loads(mapping)
-        except Exception:
-            mapping = None
-    try:
-        result = _parse_subjectcodes(upload, worksheet=worksheet, mapping=mapping)
-    except Exception:
-        return Response({'detail': 'Workbook could not be read. Check the file, worksheet and column mapping.'}, status=400)
+    result = _subject_upload(request)
+    if result['errors']:
+        return Response({'errors': result['errors'], 'confirmed': False}, status=400)
+    # Keep previous direct API clients compatible. The new UI always supplies its mode and review.
+    if ('mode' in request.data or 'review' in request.data) and request.data.get('review') != _import_digest(result):
+        return Response({'detail': 'Rows or conversion settings changed. Preview the file again.',
+                         'confirmed': False}, status=409)
     rows = result['rows']
-    errors = result['errors']
-    if errors:
-        return Response({'errors': errors, 'confirmed': False}, status=400)
     try:
         with transaction.atomic():
-            for row in rows:
-                if Subject.objects.filter(code=row['code']).exists():
-                    raise IntegrityError('Duplicate subject code')
-                Subject.objects.create(
-                    code=row['code'],
-                    title=row['title'],
-                    lec_units=row['lec_units'],
-                    lab_units=row['lab_units'],
-                    is_active=True,
-                )
+            Subject.objects.bulk_create([
+                Subject(**{key: row[key] for key in ('subcode', 'code', 'title', 'lec_units', 'lab_units')})
+                for row in rows
+            ])
     except IntegrityError:
         return Response({'detail': 'Import conflict. Check for duplicate codes.', 'confirmed': False}, status=400)
-    except Exception:
-        return Response({'detail': 'Import failed. No rows were saved.', 'confirmed': False}, status=400)
     return Response({'confirmed': True, 'imported_count': len(rows)})
 
 
