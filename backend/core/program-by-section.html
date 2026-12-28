@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SPA - Program by Section</title>
+
+
+</head>
+<body>
+  <main class="sheet" id="print-sheet" aria-label="Program by Section">
+    <header class="institution-header">
+      <img id="ctu-logo" class="ctu-logo" src="" alt="Cebu Technological University seal">
+      <div class="institution-copy">
+        <div>Republic of the Philippines</div>
+        <div id="school-name">CEBU TECHNOLOGICAL UNIVERSITY</div>
+        <div id="campus-heading">ARGAO CAMPUS- GINATILAN EXTENSION</div>
+        <div id="campus-location">Ginatilan, Cebu</div>
+      </div>
+      <div class="program-heading">
+        <div>PROGRAM BY SECTION</div>
+        <div id="program-type"></div>
+        <div id="semester-label"></div>
+      </div>
+      <img id="bagong-logo" class="bagong-logo" src="" alt="Bagong Pilipinas">
+    </header>
+    <section class="academic-details" aria-label="Curriculum details">
+      <div class="detail curriculum"><span>Curriculum and Year:</span><span id="curriculum" class="detail-value"></span></div>
+      <div class="detail major"><span>Major:</span><span id="major" class="detail-value"></span></div>
+      <div class="detail count"><span>No. of Students:</span><span id="students" class="detail-value"></span></div>
+      <div class="detail adviser"><span>Adviser:</span><span id="adviser" class="detail-value"></span></div>
+      <div class="detail preparation"><span>No. of Preparations:</span><span id="preparations" class="detail-value"></span></div>
+      <div class="detail units"><span>Total Units:</span><span id="total-units" class="detail-value"></span></div>
+      <div class="detail hours"><span>Hours/week:</span><span id="hours" class="detail-value"></span></div>
+      <div class="detail assignment"><span>Assignment:</span><span id="assignment" class="detail-value"></span></div>
+    </section>
+    <section class="schedule" aria-label="Weekly schedule">
+      <div class="schedule-columns" id="schedule-columns"></div>
+    </section>
+    <aside class="signatory-rail" id="signatories" aria-label="Signatory sections"></aside>
+    <section class="summary" aria-label="Summary of subjects">
+      <h1>SUMMARY OF SUBJECTS</h1>
+      <table class="subject-table">
+        <colgroup><col class="unit-col"><col class="code-col"><col></colgroup>
+        <thead><tr><th>Units</th><th>Subject code</th><th>Descriptive Title</th></tr></thead>
+        <tbody id="subject-rows"></tbody>
+      </table>
+      <div class="summary-total"><strong>TOTAL</strong><span id="summary-total"></span></div>
+      <img id="footer-logo" class="footer-logo" src="" alt="Institutional accreditation and ranking logos">
+    </section>
+  </main>
+</body>
+</html>

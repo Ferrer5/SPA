@@ -1,8 +1,10 @@
 from datetime import time
+from decimal import Decimal
+from django.core.validators import MinValueValidator
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 
 class SchoolYear(models.Model):
@@ -16,7 +18,16 @@ class Semester(models.Model):
     TERM_CHOICES = [('1', '1st Semester'), ('2', '2nd Semester')]
 
     school_year = models.ForeignKey(SchoolYear, on_delete=models.PROTECT, related_name='semesters')
-    term = models.CharField(max_length=1, choices=TERM_CHOICES)
+    # Retain the existing term code and foreign keys. The code is the term sequence.
+    term = models.CharField(max_length=4)
+    name = models.CharField(max_length=80, blank=True, default='')
+
+    @property
+    def sequence(self):
+        return int(self.term)
+
+    def get_term_display(self):
+        return self.name or dict(self.TERM_CHOICES).get(self.term, f'Term {self.term}')
 
     class Meta:
         constraints = [
@@ -32,8 +43,90 @@ class ClassType(models.Model):
     starts_at = models.TimeField()
     ends_at = models.TimeField()
 
+    def save(self, *args, **kwargs):
+        creating = self._state.adding
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            start = self._meta.get_field('starts_at').to_python(self.starts_at)
+            end = self._meta.get_field('ends_at').to_python(self.ends_at)
+            if creating and self.name == 'Day' and start <= time(12) and end >= time(13):
+                BreakPeriod.objects.get_or_create(class_type=self, break_name='Lunch break',
+                                                  defaults={'start_time': time(12), 'end_time': time(13)})
+
     def __str__(self):
         return self.name
+
+
+class BreakPeriod(models.Model):
+    class_type = models.ForeignKey(ClassType, on_delete=models.CASCADE, related_name='break_periods')
+    break_name = models.CharField(max_length=100)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+
+    class Meta:
+        ordering = ['class_type_id', 'start_time', 'id']
+        constraints = [
+            models.CheckConstraint(condition=models.Q(end_time__gt=models.F('start_time')),
+                                   name='break_end_after_start'),
+            models.UniqueConstraint(fields=['class_type', 'break_name'], name='unique_shift_break_name'),
+        ]
+
+    def __str__(self):
+        return f'{self.class_type} · {self.break_name}'
+
+
+class Department(models.Model):
+    department_code = models.CharField(max_length=50, unique=True)
+    department_name = models.CharField(max_length=200)
+
+    def __str__(self):
+        return self.department_name
+
+
+class Program(models.Model):
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='programs')
+    program_code = models.CharField(max_length=50, unique=True)
+    program_title = models.CharField(max_length=200)
+
+    def __str__(self):
+        return f'{self.program_code} - {self.program_title}'
+
+
+class SchedulingSettings(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    lec_minutes_per_unit = models.PositiveIntegerField(default=60, validators=[MinValueValidator(30)])
+    lab_minutes_per_unit = models.PositiveIntegerField(default=180, validators=[MinValueValidator(30)])
+
+    class Meta:
+        verbose_name_plural = 'scheduling settings'
+        constraints = [
+            models.CheckConstraint(condition=models.Q(id=1), name='only_one_scheduling_settings'),
+            models.CheckConstraint(condition=models.Q(lec_minutes_per_unit__gte=30, lab_minutes_per_unit__gte=30),
+                                   name='unit_minutes_at_least_minimum'),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+    def minutes(self, lec_units, lab_units):
+        return lec_units * self.lec_minutes_per_unit + lab_units * self.lab_minutes_per_unit
+
+
+def hours_from_minutes(minutes):
+    return minutes // 60 if minutes % 60 == 0 else round(minutes / 60, 6)
+
+
+def minutes_from_hours(hours):
+    return round(Decimal(str(hours)) * 60)
+
+
+def format_hours(minutes):
+    return str(minutes // 60) if minutes % 60 == 0 else f'{minutes // 60}h {minutes % 60}m'
 
 
 class Teacher(models.Model):
@@ -67,7 +160,7 @@ class Subject(models.Model):
 
     @property
     def hours_per_week(self):
-        return (self.lec_units * 1) + (self.lab_units * 3)
+        return hours_from_minutes(SchedulingSettings.load().minutes(self.lec_units, self.lab_units))
 
     def __str__(self):
         return f'{self.code} - {self.title}'
@@ -77,6 +170,8 @@ class Curriculum(models.Model):
     STATUS_CHOICES = [('Draft', 'Draft'), ('Published', 'Published')]
 
     semester = models.ForeignKey(Semester, on_delete=models.PROTECT, related_name='curricula')
+    # Existing sections are kept without inventing a program assignment.
+    program = models.ForeignKey(Program, on_delete=models.PROTECT, null=True, blank=True, related_name='curricula')
     class_type = models.ForeignKey(ClassType, on_delete=models.PROTECT)
     adviser = models.ForeignKey(Teacher, on_delete=models.PROTECT)
     name = models.CharField(max_length=100)
@@ -128,8 +223,8 @@ class CurriculumSubject(models.Model):
     )
     copied_lec_units = models.PositiveIntegerField(default=0)
     copied_lab_units = models.PositiveIntegerField(default=0)
-    copied_lec_hours = models.PositiveIntegerField(default=0)
-    copied_lab_hours = models.PositiveIntegerField(default=0)
+    copied_lec_hours = models.DecimalField(max_digits=15, decimal_places=6, default=0)
+    copied_lab_hours = models.DecimalField(max_digits=15, decimal_places=6, default=0)
     copied_subject_code = models.CharField(max_length=50, blank=True)
     copied_subject_title = models.CharField(max_length=200, blank=True)
 
@@ -137,6 +232,9 @@ class CurriculumSubject(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['curriculum', 'subject'], name='unique_curriculum_subject'),
         ]
+
+    def required_minutes(self, component):
+        return minutes_from_hours(self.copied_lec_hours if component == 'LEC' else self.copied_lab_hours)
 
     def __str__(self):
         return f'{self.curriculum.name} · {self.copied_subject_code or self.subject.code}'
@@ -149,8 +247,15 @@ def _interval(start, end):
 LUNCH_ERROR = 'Meetings cannot overlap the lunch break (12:00-13:00).'
 
 
-def overlaps_lunch(start, end):
-    return start < time(13) and end > time(12)
+def break_overlap_error(start, end, class_type_id, periods=None):
+    if periods is None:
+        periods = BreakPeriod.objects.filter(class_type_id=class_type_id)
+    for period in periods:
+        if start < period.end_time and end > period.start_time:
+            if period.break_name == 'Lunch break' and period.start_time == time(12) and period.end_time == time(13):
+                return LUNCH_ERROR
+            return f'Meetings cannot overlap {period.break_name} ({period.start_time:%H:%M}-{period.end_time:%H:%M}).'
+    return ''
 
 
 MIN_MEETING_MINUTES = 30
@@ -165,8 +270,18 @@ class MeetingIntervalMixin:
         end = self._meta.get_field('end_time').to_python(self.end_time)
         if start is None or end is None:
             return
-        if overlaps_lunch(start, end):
-            raise ValidationError(LUNCH_ERROR)
+        if isinstance(self, Meeting) and self.curriculum_subject_id:
+            error = break_overlap_error(start, end, self.curriculum_subject.curriculum.class_type_id)
+        elif isinstance(self, SharedTeachingSession):
+            # A shared session can span shifts. Each participant is checked separately,
+            # including when converting or editing. Reject an interval forbidden in all eligible shifts.
+            shifts = ClassType.objects.filter(starts_at__lt=end, ends_at__gt=start)
+            errors = [break_overlap_error(start, end, shift.pk) for shift in shifts]
+            error = errors[0] if errors and all(errors) else ''
+        else:
+            error = ''
+        if error:
+            raise ValidationError(error)
         seconds = ((end.hour - start.hour) * 3600 + (end.minute - start.minute) * 60
                    + end.second - start.second)
         if seconds < MIN_MEETING_MINUTES * 60:
@@ -298,7 +413,13 @@ class Approver(ScheduleSignatoryBase):
         ]
 
 
+CTU_SCHOOL_NAME = "Cebu Technological University"
+
+
 class SchoolSettings(models.Model):
+    campus_name = models.CharField(max_length=200, blank=True, default='ARGAO CAMPUS- GINATILAN EXTENSION')
+    school_address = models.CharField(max_length=200, default='Ginatilan, Cebu')
+    # Keep legacy storage for backwards compatibility; the CTU print assets stay unchanged.
     header_text = models.CharField(max_length=300, blank=True)
     logo_files = models.JSONField(default=list, blank=True)
     footer_logo_files = models.JSONField(default=list, blank=True)
@@ -310,7 +431,7 @@ class SchoolSettings(models.Model):
         verbose_name_plural = 'school settings'
 
     def __str__(self):
-        return self.header_text or 'School settings'
+        return self.campus_name or CTU_SCHOOL_NAME
 
     def save(self, *args, **kwargs):
         self.pk = 1
@@ -318,7 +439,7 @@ class SchoolSettings(models.Model):
 
     @classmethod
     def load(cls):
-        return cls.objects.first() or cls()
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
 
 
 class SharedTeachingSession(MeetingIntervalMixin, models.Model):

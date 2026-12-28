@@ -1,8 +1,10 @@
 from rest_framework import serializers
+from django.utils.functional import cached_property
 
 from .models import (
+    break_overlap_error,
     MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
-    ClassType,
+    ClassType, BreakPeriod, Department, Program, SchedulingSettings, hours_from_minutes,
     Curriculum,
     CurriculumSubject,
     Meeting,
@@ -29,9 +31,70 @@ class SchoolYearSerializer(serializers.ModelSerializer):
 
 
 class SemesterSerializer(serializers.ModelSerializer):
+    label = serializers.CharField(source='get_term_display', read_only=True)
+    sequence = serializers.IntegerField(read_only=True)
+
     class Meta:
         model = Semester
-        fields = ['id', 'school_year', 'term']
+        fields = ['id', 'school_year', 'term', 'name', 'label', 'sequence']
+
+    def validate_term(self, value):
+        if not value.isascii() or not value.isdecimal() or int(value) < 1 or str(int(value)) != value:
+            raise serializers.ValidationError('Use a positive whole-number term sequence.')
+        return value
+
+
+class DepartmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Department
+        fields = ['id', 'department_code', 'department_name']
+
+
+class ProgramSerializer(serializers.ModelSerializer):
+    department_name = serializers.CharField(source='department.department_name', read_only=True)
+
+    class Meta:
+        model = Program
+        fields = ['id', 'department', 'department_name', 'program_code', 'program_title']
+
+
+class BreakPeriodSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = BreakPeriod
+        fields = ['id', 'class_type', 'break_name', 'start_time', 'end_time']
+
+    def validate(self, attrs):
+        start = attrs.get('start_time', getattr(self.instance, 'start_time', None))
+        end = attrs.get('end_time', getattr(self.instance, 'end_time', None))
+        shift = attrs.get('class_type', getattr(self.instance, 'class_type', None))
+        if start is None or end is None or start >= end:
+            raise serializers.ValidationError({'end_time': 'End time must be after start time.'})
+        if start.second or end.second or start.microsecond or end.microsecond:
+            raise serializers.ValidationError('Use whole minutes for break times.')
+        shift = ClassType.objects.select_for_update().get(pk=shift.pk)
+        if start < shift.starts_at or end > shift.ends_at:
+            raise serializers.ValidationError('Breaks must be within the selected class type hours.')
+        periods = BreakPeriod.objects.filter(class_type=shift, start_time__lt=end, end_time__gt=start)
+        if self.instance:
+            periods = periods.exclude(pk=self.instance.pk)
+        if periods.exists():
+            raise serializers.ValidationError('This interval overlaps another break period.')
+        if Meeting.objects.filter(curriculum_subject__curriculum__class_type=shift,
+                                  start_time__lt=end, end_time__gt=start).exists():
+            raise serializers.ValidationError('This break overlaps existing meetings. Move those meetings first.')
+        return attrs
+
+
+class SchedulingSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SchedulingSettings
+        fields = ['id', 'lec_minutes_per_unit', 'lab_minutes_per_unit']
+
+
+class PublicSchoolInfoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SchoolSettings
+        fields = ['id', 'campus_name', 'school_address']
 
 
 class TeacherSerializer(serializers.ModelSerializer):
@@ -52,7 +115,14 @@ class RoomSerializer(serializers.ModelSerializer):
 
 class SubjectSerializer(serializers.ModelSerializer):
     total_units = serializers.IntegerField(read_only=True)
-    hours_per_week = serializers.IntegerField(read_only=True)
+    hours_per_week = serializers.SerializerMethodField()
+
+    @cached_property
+    def rates(self):
+        return SchedulingSettings.load()
+
+    def get_hours_per_week(self, obj):
+        return hours_from_minutes(self.rates.minutes(obj.lec_units, obj.lab_units))
 
     class Meta:
         model = Subject
@@ -64,11 +134,20 @@ class ClassTypeSerializer(serializers.ModelSerializer):
         model = ClassType
         fields = ['id', 'name', 'starts_at', 'ends_at']
 
+    def validate_name(self, value):
+        if value not in ('Day', 'Night'):
+            raise serializers.ValidationError('Choose Day or Night.')
+        if self.instance and self.instance.name != value:
+            raise serializers.ValidationError('Class type names cannot be changed.')
+        return value
+
     def validate(self, attrs):
         start = attrs.get('starts_at', getattr(self.instance, 'starts_at', None))
         end = attrs.get('ends_at', getattr(self.instance, 'ends_at', None))
         if start >= end:
             raise serializers.ValidationError({'ends_at': 'End time must be later than start time on the same day.'})
+        if start.second or end.second or start.microsecond or end.microsecond:
+            raise serializers.ValidationError('Use whole minutes for class hours.')
         if self.instance and Meeting.objects.filter(
             curriculum_subject__curriculum__class_type=self.instance,
         ).exclude(start_time__gte=start, end_time__lte=end).exists():
@@ -87,6 +166,7 @@ class SchoolSettingsSerializer(serializers.ModelSerializer):
         model = SchoolSettings
         fields = [
             'id',
+            'campus_name', 'school_address',
             'header_text',
             'logo_files',
             'footer_logo_files',
@@ -94,6 +174,13 @@ class SchoolSettingsSerializer(serializers.ModelSerializer):
             'header_logo',
             'footer_logo',
         ]
+
+
+    def validate(self, attrs):
+        # Accept legacy clients without allowing an obsolete header to override new profile edits.
+        if 'header_text' in attrs and 'campus_name' not in attrs:
+            attrs['campus_name'] = attrs['header_text'][:200]
+        return attrs
 
 
 class PublicCurriculumSerializer(serializers.ModelSerializer):
@@ -120,6 +207,15 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
     def get_subject_title(self, item):
         return item.copied_subject_title or item.subject.title
 
+    copied_lec_hours = serializers.SerializerMethodField()
+    copied_lab_hours = serializers.SerializerMethodField()
+
+    def get_copied_lec_hours(self, obj):
+        return hours_from_minutes(obj.required_minutes('LEC'))
+
+    def get_copied_lab_hours(self, obj):
+        return hours_from_minutes(obj.required_minutes('LAB'))
+
     lec_remaining = serializers.SerializerMethodField()
     lab_remaining = serializers.SerializerMethodField()
 
@@ -142,18 +238,18 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
         ]
 
     @staticmethod
-    def _remaining_hours(obj, component, required_hours):
+    def _remaining_hours(obj, component, required_minutes):
         scheduled = sum(
             (m.end_time.hour - m.start_time.hour) * 60 + m.end_time.minute - m.start_time.minute
             for m in obj.meetings.all() if m.component == component
         )
-        return max(required_hours * 60 - scheduled, 0) / 60
+        return hours_from_minutes(max(required_minutes - scheduled, 0))
 
     def get_lec_remaining(self, obj):
-        return self._remaining_hours(obj, 'LEC', obj.copied_lec_hours)
+        return self._remaining_hours(obj, 'LEC', obj.required_minutes('LEC'))
 
     def get_lab_remaining(self, obj):
-        return self._remaining_hours(obj, 'LAB', obj.copied_lab_hours)
+        return self._remaining_hours(obj, 'LAB', obj.required_minutes('LAB'))
 
 
 class CurriculumSerializer(serializers.ModelSerializer):
@@ -172,6 +268,7 @@ class CurriculumSerializer(serializers.ModelSerializer):
         fields = [
             'id',
             'semester',
+            'program',
             'class_type',
             'adviser',
             'name',
@@ -230,13 +327,16 @@ class CurriculumSerializer(serializers.ModelSerializer):
                                  shared_session__end_time__lte=value.ends_at).exists()
         ):
             raise serializers.ValidationError('Existing meetings or shared sessions fall outside these class hours.')
+        for meeting in meetings:
+            if break_overlap_error(meeting.start_time, meeting.end_time, value.pk):
+                raise serializers.ValidationError('Existing meetings overlap a break in the selected class type.')
         return value
 
     def get_total_units(self, obj):
         return sum(item.copied_lec_units + item.copied_lab_units for item in obj.curriculum_subjects.all())
 
     def get_hours_per_week(self, obj):
-        return sum(item.copied_lec_hours + item.copied_lab_hours for item in obj.curriculum_subjects.all())
+        return hours_from_minutes(sum(item.required_minutes('LEC') + item.required_minutes('LAB') for item in obj.curriculum_subjects.all()))
 
     def get_preparations(self, obj):
         return preparation_count(obj.curriculum_subjects.all())

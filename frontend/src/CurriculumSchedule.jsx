@@ -99,7 +99,7 @@ function ScheduleSummary({ data }) {
   const fields = [
     ['Curriculum', data.name],
     ['School year', data.school_year_name],
-    ['Semester', data.semester_term === '1' ? '1st Semester' : '2nd Semester'],
+    ['Semester', data.semester_label || (data.semester_term === '1' ? '1st Semester' : data.semester_term === '2' ? '2nd Semester' : 'Term '+data.semester_term)],
     ['Class type', data.class_type_name],
     ['Subjects', data.scheduled_subject_count + ' of ' + data.subject_count + ' scheduled'],
     ['Total units', data.total_units],
@@ -232,7 +232,7 @@ export default function CurriculumSchedule({
     <>
       <div className="schedule-stats">
         <Stat label="Total Units" value={curriculum.total_units} />
-        <Stat label="Hours Per Week" value={curriculum.hours_per_week} note="LEC 1 hr per unit, LAB 3 hrs per unit" />
+        <Stat label="Hours Per Week" value={curriculum.hours_per_week} note="Based on saved subject requirements" />
         <Stat label="Preparations" value={curriculum.preparations} note="Counted automatically" />
         <Stat label="Scheduled" value={known ? scheduled + ' of ' + total : null} />
       </div>

@@ -5,6 +5,8 @@ from django.core.cache import cache
 from django.core import signing
 from django.db import transaction, IntegrityError
 from django.db.models import Count, Q
+from django.db.models.deletion import ProtectedError
+from django.db.models.functions import Cast
 from django.db import models
 from datetime import datetime, timedelta
 from decimal import Decimal, DecimalException
@@ -29,9 +31,9 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
-    MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
-    LUNCH_ERROR,
-    overlaps_lunch,
+    CTU_SCHOOL_NAME, MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
+    BreakPeriod, Department, Program, SchedulingSettings,
+    break_overlap_error, hours_from_minutes, format_hours,
     ClassType,
     Curriculum,
     CurriculumSubject,
@@ -49,6 +51,8 @@ from .models import (
 )
 from .serializers import (
     ChecklistMeetingSerializer, effective_code, preparation_count,
+    BreakPeriodSerializer, DepartmentSerializer, ProgramSerializer,
+    SchedulingSettingsSerializer, PublicSchoolInfoSerializer,
     PublicCurriculumSerializer,
     ClassTypeSerializer,
     RoomSerializer,
@@ -144,8 +148,8 @@ def school_year_list_create(request):
         serializer.is_valid(raise_exception=True)
         school_year = serializer.save()
         Semester.objects.bulk_create([
-            Semester(school_year=school_year, term='1'),
-            Semester(school_year=school_year, term='2'),
+            Semester(school_year=school_year, term='1', name='1st Semester'),
+            Semester(school_year=school_year, term='2', name='2nd Semester'),
         ])
         school_year = years.get(pk=school_year.pk)
         school_year.needs_schedule_count = _needs_schedule_counts(semester__school_year=school_year)[school_year.pk]
@@ -164,7 +168,22 @@ def semester_list_create(request):
         serializer.is_valid(raise_exception=True)
         semester = serializer.save()
         return Response(SemesterSerializer(semester).data, status=201)
-    return Response(SemesterSerializer(Semester.objects.select_related('school_year'), many=True).data)
+    return Response(SemesterSerializer(Semester.objects.select_related('school_year').order_by(
+        '-school_year__name', Cast('term', models.IntegerField())), many=True).data)
+
+
+@api_view(['GET', 'PATCH', 'DELETE'])
+@permission_classes([IsCampusDirector])
+def semester_detail(request, item_id):
+    if request.method == 'PATCH' and 'school_year' in request.data:
+        return Response({'detail': 'An academic term cannot change school years.'}, status=400)
+    return _crud_item(request, Semester, SemesterSerializer, item_id)
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+def public_school_info(request):
+    return Response(PublicSchoolInfoSerializer(SchoolSettings.load()).data)
 
 
 def _semester_filter(request, *, required=False):
@@ -181,7 +200,7 @@ def _semester_filter(request, *, required=False):
 def public_semesters(request):
     terms = Semester.objects.filter(curricula__status='Published').select_related(
         'school_year',
-    ).distinct().order_by('-school_year__name', '-term')
+    ).distinct().annotate(term_order=Cast('term', models.IntegerField())).order_by('-school_year__name', '-term_order')
     return Response([{'id': term.pk, 'label': str(term)} for term in terms])
 
 
@@ -242,6 +261,7 @@ def public_curriculum_detail(request, curriculum_id):
     ).data
     data['school_year'] = curriculum.semester.school_year.name
     data['term'] = curriculum.semester.term
+    data['term_label'] = curriculum.semester.get_term_display()
     data['class_type_name'] = curriculum.class_type.name
     data['adviser_name'] = str(curriculum.adviser)
     return Response(data)
@@ -305,11 +325,14 @@ def public_teacher_schedule(request, teacher_id):
 @permission_classes([AllowAny])
 def public_teacher_print(request, teacher_id):
     teacher, meetings, term = _teacher_rows(request, teacher_id, printing=True)
+    settings = SchoolSettings.load()
     return render(request, 'core/teacher_schedule.html', {
         'teacher': teacher,
         'term': term,
         'meetings': meetings,
-        'campus': SchoolSettings.load().header_text or 'ARGAO CAMPUS- GINATILAN EXTENSION',
+        'school_name': CTU_SCHOOL_NAME.upper(),
+        'campus': settings.campus_name,
+        'school_address': settings.school_address,
         'ctu': _print_asset_data_uri('ctu_logo.png'),
         'bagong': _print_asset_data_uri('Bagong_Pilipinas.png'),
         'footer': _print_asset_data_uri('report_footer.png'),
@@ -342,7 +365,10 @@ def _crud_item(request, model, serializer, item_id=None):
         item.is_active = False
         item.save(update_fields=['is_active'])
         return Response(serializer(item).data)
-    item.delete()
+    try:
+        item.delete()
+    except ProtectedError:
+        return Response({'detail': 'This record is still used by another record.'}, status=409)
     return Response(status=204)
 
 
@@ -404,6 +430,55 @@ def signatory_list_create(request):
 @permission_classes([IsCampusDirector])
 def signatory_detail(request, item_id):
     return _crud_item(request, Signatory, SignatorySerializer, item_id)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsCampusDirector])
+def department_list_create(request):
+    return _crud_item(request, Department, DepartmentSerializer)
+
+
+@api_view(['GET', 'PATCH', 'DELETE'])
+@permission_classes([IsCampusDirector])
+def department_detail(request, item_id):
+    return _crud_item(request, Department, DepartmentSerializer, item_id)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsCampusDirector])
+def program_list_create(request):
+    return _crud_item(request, Program, ProgramSerializer)
+
+
+@api_view(['GET', 'PATCH', 'DELETE'])
+@permission_classes([IsCampusDirector])
+def program_detail(request, item_id):
+    return _crud_item(request, Program, ProgramSerializer, item_id)
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsCampusDirector])
+def break_period_list_create(request):
+    return _crud_item(request, BreakPeriod, BreakPeriodSerializer)
+
+
+@api_view(['GET', 'PATCH', 'DELETE'])
+@permission_classes([IsCampusDirector])
+def break_period_detail(request, item_id):
+    return _crud_item(request, BreakPeriod, BreakPeriodSerializer, item_id)
+
+
+@api_view(['GET', 'PATCH'])
+@permission_classes([IsCampusDirector])
+@transaction.atomic
+def scheduling_settings(request):
+    settings = SchedulingSettings.load()
+    if request.method == 'GET':
+        return Response(SchedulingSettingsSerializer(settings).data)
+    settings = SchedulingSettings.objects.select_for_update().filter(pk=1).first() or settings
+    serializer = SchedulingSettingsSerializer(settings, data=request.data, partial=True)
+    serializer.is_valid(raise_exception=True)
+    return Response(SchedulingSettingsSerializer(serializer.save()).data)
 
 
 @api_view(['GET', 'PUT', 'PATCH'])
@@ -535,6 +610,7 @@ def _parse_subjectcodes(upload, worksheet=None, mapping=None):
     title_index = resolved['title']
     lec_index = resolved['lec_units']
     lab_index = resolved['lab_units']
+    rates = SchedulingSettings.load()
     for row_number, values in enumerate(source_rows, start=2):
         if not any(value not in (None, '') for value in values):
             continue
@@ -569,7 +645,7 @@ def _parse_subjectcodes(upload, worksheet=None, mapping=None):
                 'title': title,
                 'lec_units': lec_units,
                 'lab_units': lab_units,
-                'calculated_hours': (lec_units * 1 + lab_units * 3) if lec_units >= 0 and lab_units >= 0 else None,
+                'calculated_hours': hours_from_minutes(rates.minutes(lec_units, lab_units)) if lec_units >= 0 and lab_units >= 0 else None,
                 'duplicate_in_file': code in seen,
                 'database_duplicate': False,
                 'valid': False,
@@ -595,7 +671,7 @@ def _parse_subjectcodes(upload, worksheet=None, mapping=None):
             'title': title,
             'lec_units': lec_units,
             'lab_units': lab_units,
-            'calculated_hours': lec_units * 1 + lab_units * 3,
+            'calculated_hours': hours_from_minutes(rates.minutes(lec_units, lab_units)),
             'duplicate_in_file': duplicate_in_file,
             'database_duplicate': database_duplicate,
             'valid': valid,
@@ -814,7 +890,7 @@ def curriculum_publish(request, curriculum_id):
 
 
 def _print_asset_data_uri(filename):
-    asset = Path(__file__).resolve().parent.parent.parent / 'docs' / 'references' / 'images' / filename
+    asset = Path(__file__).resolve().parent.parent / 'pdf_assets' / filename.lower()
     if not asset.exists():
         return ''
     data = asset.read_bytes()
@@ -860,7 +936,7 @@ def _legacy_curriculum_print_html(curriculum):
     preparations = preparation_count(assignments)
     for item in assignments:
         total_units += item.copied_lec_units + item.copied_lab_units
-        total_hours += item.copied_lec_hours + item.copied_lab_hours
+        total_hours += item.required_minutes('LEC') + item.required_minutes('LAB')
         subject_rows.append(
             '<tr>'
             f'<td>{escape(effective_code(item))}</td>'
@@ -949,7 +1025,7 @@ def _legacy_curriculum_print_html(curriculum):
     ctu_img = f'<img src="{ctu_logo}" alt="Cebu Technological University seal">' if ctu_logo else ''
     bagong_img = f'<img src="{bagong_logo}" alt="Bagong Pilipinas">' if bagong_logo else ''
     footer_img = f'<img class="footer-strip" src="{footer_logo}" alt="CTU footer">' if footer_logo else ''
-    header = escape(settings.header_text or 'CEBU TECHNOLOGICAL UNIVERSITY - ARGAO CAMPUS, GINATILAN EXTENSION')
+    header = escape(settings.campus_name or 'CEBU TECHNOLOGICAL UNIVERSITY - ARGAO CAMPUS, GINATILAN EXTENSION')
 
     html = f'''<!doctype html>
 <html lang="en">
@@ -1022,7 +1098,7 @@ def _legacy_curriculum_print_html(curriculum):
       <span><strong>Adviser:</strong> {escape(str(curriculum.adviser))}</span>
       <span><strong>Assignment:</strong> {escape(curriculum.assignment or '')}</span>
       <span><strong>Total Units:</strong> {total_units}</span>
-      <span><strong>Hours/week:</strong> {total_hours}</span>
+      <span><strong>Hours/week:</strong> {format_hours(total_hours)}</span>
     </section>
     <div class="print-layout">
       <div>
@@ -1035,7 +1111,7 @@ def _legacy_curriculum_print_html(curriculum):
             <thead><tr><th>Subject Code</th><th>Subject Title</th><th>LEC Units</th><th>LAB Units</th></tr></thead>
             <tbody>{''.join(subject_rows)}</tbody>
           </table>
-          <div class="totals"><strong>Total Units: {total_units}</strong><strong>Hours/week: {total_hours}</strong><strong>Preparations: {preparations}</strong></div>
+          <div class="totals"><strong>Total Units: {total_units}</strong><strong>Hours/week: {format_hours(total_hours)}</strong><strong>Preparations: {preparations}</strong></div>
         </section>
       </div>
       <aside class="signatory-rail">{''.join(signatory_blocks)}</aside>
@@ -1068,7 +1144,7 @@ def _supplied_curriculum_print_html(curriculum):
         lab_units = item.copied_lab_units
         units = lec_units + lab_units
         total_units += units
-        hours_per_week += item.copied_lec_hours + item.copied_lab_hours
+        hours_per_week += item.required_minutes('LEC') + item.required_minutes('LAB')
         subjects.append({
             'code': effective_code(item),
             'title': item.copied_subject_title,
@@ -1077,12 +1153,16 @@ def _supplied_curriculum_print_html(curriculum):
             'units': units,
         })
 
-    term_names = {'1': '1st Semester', '2': '2nd Semester'}
     dto = {
-        'campus': settings.header_text or 'ARGAO CAMPUS- GINATILAN EXTENSION',
-        'location': 'Ginatilan, Cebu',
+        'schoolName': CTU_SCHOOL_NAME.upper(),
+        'campus': settings.campus_name,
+        'location': settings.school_address,
         'classType': curriculum.class_type.name,
-        'semester': term_names.get(str(curriculum.semester.term), f'{curriculum.semester.term} Semester'),
+        'semester': curriculum.semester.get_term_display(),
+        'startsAt': _time_to_minutes(curriculum.class_type.starts_at),
+        'endsAt': _time_to_minutes(curriculum.class_type.ends_at),
+        'breakPeriods': [{'start': _time_to_minutes(b.start_time), 'end': _time_to_minutes(b.end_time)}
+                         for b in curriculum.class_type.break_periods.all()],
         'schoolYear': curriculum.semester.school_year.name,
         'curriculum': curriculum.name,
         'major': curriculum.major,
@@ -1104,7 +1184,7 @@ def _supplied_curriculum_print_html(curriculum):
         ],
         'signatories': signatories,
         'totalUnits': total_units,
-        'hoursPerWeek': hours_per_week,
+        'hoursPerWeek': hours_per_week // 60 if hours_per_week % 60 == 0 else format_hours(hours_per_week),
         'preparations': preparations,
         'assets': {
             'ctu': _print_asset_data_uri('ctu_logo.png'),
@@ -1119,8 +1199,7 @@ def _supplied_curriculum_print_html(curriculum):
         .replace('&', '\\u0026')
     )
 
-    project_root = Path(__file__).resolve().parent.parent.parent
-    design_root = project_root / 'docs' / 'references' / 'pdf-design'
+    design_root = Path(__file__).resolve().parent
     css = (design_root / 'program-by-section.css').read_text(encoding='utf-8')
     css += (Path(__file__).with_name('program-print.css')).read_text(encoding='utf-8')
     js = (design_root / 'program-by-section.js').read_text(encoding='utf-8')
@@ -1187,12 +1266,14 @@ def public_curriculum_print(request, curriculum_id):
 
 def _assign_subject(curriculum, subject, instructors=None):
     instructors = instructors or {}
+    rates = SchedulingSettings.load()
     return CurriculumSubject.objects.create(
         curriculum=curriculum, subject=subject,
         lec_instructor_id=instructors.get('lec_instructor') or None,
         lab_instructor_id=instructors.get('lab_instructor') or None,
         copied_lec_units=subject.lec_units, copied_lab_units=subject.lab_units,
-        copied_lec_hours=subject.lec_units, copied_lab_hours=subject.lab_units * 3,
+        copied_lec_hours=Decimal(subject.lec_units * rates.lec_minutes_per_unit) / 60,
+        copied_lab_hours=Decimal(subject.lab_units * rates.lab_minutes_per_unit) / 60,
         copied_subject_code=subject.code, copied_subject_title=subject.title,
     )
 
@@ -1372,8 +1453,8 @@ def _scheduled_minutes(curriculum_subject, component, exclude_id=None):
 
 def _component_balances(item, rows):
     return {
-        component: hours * 60 - sum(_meeting_minutes(m) for m in rows if m.component == component)
-        for component, hours in [('LEC', item.copied_lec_hours), ('LAB', item.copied_lab_hours)]
+        component: item.required_minutes(component) - sum(_meeting_minutes(m) for m in rows if m.component == component)
+        for component in ('LEC', 'LAB')
     }
 
 
@@ -1393,7 +1474,7 @@ def _curriculum_is_complete(curriculum):
                     or not shift.starts_at <= meeting.start_time < meeting.end_time <= shift.ends_at):
                 return False
             totals[meeting.component] += _time_to_minutes(meeting.end_time) - _time_to_minutes(meeting.start_time)
-        if totals != {'LEC': item.copied_lec_hours * 60, 'LAB': item.copied_lab_hours * 60}:
+        if totals != {component: item.required_minutes(component) for component in totals}:
             return False
     return True
 
@@ -1437,7 +1518,7 @@ def _authorized_shared_overlap(left, right):
                for m in (left, right))
 
 
-def _booking_error(meeting):
+def _booking_error(meeting, periods=None):
     bounds = meeting.curriculum_subject.curriculum.class_type
     start, end = meeting.start_time, meeting.end_time
     if meeting.day not in dict(Meeting.DAY_CHOICES) or meeting.component not in dict(Meeting.COMPONENT_CHOICES):
@@ -1450,8 +1531,9 @@ def _booking_error(meeting):
         return 'Use whole minutes for meeting times.'
     if not bounds.starts_at <= start < end <= bounds.ends_at:
         return f'Meeting must be within {bounds.name} hours.'
-    if overlaps_lunch(start, end):
-        return LUNCH_ERROR
+    error = break_overlap_error(start, end, bounds.pk, periods)
+    if error:
+        return error
     if _meeting_minutes(meeting) < MIN_MEETING_MINUTES:
         return MIN_DURATION_ERROR
     return ''
@@ -1462,9 +1544,12 @@ def _invalid_assignments(meetings):
     invalid = {}
     groups = defaultdict(list)
     resources = defaultdict(list)
+    breaks = defaultdict(list)
+    for period in BreakPeriod.objects.all():
+        breaks[period.class_type_id].append(period)
     for meeting in meetings:
         section = meeting.curriculum_subject.curriculum
-        error = _booking_error(meeting)
+        error = _booking_error(meeting, breaks[section.class_type_id])
         if error:
             invalid[meeting.curriculum_subject_id] = error
         if meeting.shared_session_id:
@@ -1558,6 +1643,7 @@ def _director_curriculum_data(curriculum):
     data['adviser_name'] = str(section.adviser)
     data['school_year_name'] = section.semester.school_year.name
     data['semester_term'] = section.semester.term
+    data['semester_label'] = section.semester.get_term_display()
     data['class_type_name'] = section.class_type.name
     # Reuse the same semester snapshot used for conflict and authorization checks.
     participants = defaultdict(list)
@@ -1680,8 +1766,6 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
     if end_minutes >= 1440:
         return None, 'Meeting must end within the same day.'
     end_time = datetime.strptime(_minutes_to_time(end_minutes), '%H:%M:%S').time()
-    if overlaps_lunch(start_time, end_time):
-        return None, LUNCH_ERROR
     try:
         room = Room.objects.select_for_update().get(pk=room_id, is_active=True)
         instructor = Teacher.objects.select_for_update().get(pk=instructor_id, is_active=True)
@@ -1692,13 +1776,12 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
     class_end = _time_to_minutes(curriculum.class_type.ends_at)
     if start_minutes < class_start or end_minutes > class_end:
         return None, f'Meeting must be within {curriculum.class_type.name} hours.'
-    remaining = (
-        curriculum_subject.copied_lec_hours * 60
-        if component == 'LEC'
-        else curriculum_subject.copied_lab_hours * 60
-    )
+    error = break_overlap_error(start_time, end_time, curriculum.class_type_id)
+    if error:
+        return None, error
     if component not in ('LEC', 'LAB'):
         return None, 'component must be LEC or LAB.'
+    remaining = curriculum_subject.required_minutes(component)
     scheduled = _scheduled_minutes(
         curriculum_subject,
         component,
@@ -1775,6 +1858,8 @@ def meeting_availability(request, curriculum_subject_id):
     return Response({
         'section': section.pk, 'start': _time_to_minutes(section.class_type.starts_at),
         'end': _time_to_minutes(section.class_type.ends_at), 'bookings': bookings,
+        'breaks': [{'name': p.break_name, 'start': _time_to_minutes(p.start_time), 'end': _time_to_minutes(p.end_time)}
+                   for p in section.class_type.break_periods.all()],
     }, headers={'Cache-Control': 'private, no-store'})
 
 

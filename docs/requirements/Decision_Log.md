@@ -310,3 +310,29 @@ A read-only audit of spa_dev found no lunch violations in two schedules with fou
 The revised homepage specification supersedes the original public folders and top-left login placement. TC-42 now checks **Log in** at the right of the header as the first keyboard stop. The Curriculum and Teachers switch, Shift heading and View button reflect the public labels under DEC-03. DEC-07 still limits public schedules to Published records.
 
 The owner requested UI/UX improvements and documentation updates. The [interaction notes](../design/UI_UX.md) and [local checks](../testing/Test_Matrix.md) cover the new empty state, schedule details and sign-in feedback. Visual acceptance is pending. The original 34 tasks and nine corrective items remain closed. Final release acceptance, package regeneration and institutional deployment remain on hold.
+
+## CTU campus configuration extension (28 December 2026)
+
+Owner-approved scope: one independent SPA installation and database per CTU campus.
+No campus sharing, new account hierarchy, deployment, or schedule versions.
+The school information form contains only optional campus name and address.
+Cebu Technological University and CTU remain fixed, because every independent
+installation belongs to CTU. Existing legacy branding columns are retained for
+compatibility and the approved print assets, layouts and signatory snapshots
+remain fixed.
+
+Unit conversions are configurable; the default LEC rate is 60 minutes per unit
+and the default LAB rate is 180. Rates are stored in whole minutes, respecting
+the existing 30-minute meeting minimum. New curriculum assignments copy the
+rate-derived requirements; existing assignments do not recalculate. The existing
+academic-year and semester relationships are preserved; terms may have a
+configurable name and positive numeric sequence. Day and Night remain the only
+new class type names. Named break intervals are configurable per class type;
+default Day lunch is 12:00–13:00. Changes that would invalidate existing
+meetings are rejected. Departments and programs are campus-local catalogs.
+A curriculum may reference a program; existing sections are not assigned a
+program by inference. The existing subject code and descriptive title remain
+the course catalog, not a second duplicate catalog.
+
+Migration 0009 preserves previous rows and copied hours. Owner review and
+production MySQL migration are separate from isolated development tests.

@@ -11,7 +11,7 @@ function readiness(row) {
     const items = row.curriculum_subjects
     if (!Array.isArray(items) || items.length !== total) return null
     const valid = items.every(item => item && [item.copied_lec_hours, item.copied_lab_hours]
-      .every(hours => Number.isInteger(hours) && hours >= 0))
+      .every(hours => Number.isFinite(hours) && hours >= 0))
     if (valid && items.filter(item => item.copied_lec_hours || item.copied_lab_hours).length === done) return state
   }
   return null
@@ -100,7 +100,7 @@ export default function SchoolYearCurricula({
               {terms.map(term => (
                 <button type="button" key={term.id}
                   aria-pressed={semesterId === term.id} onClick={() => onSelect(term.id)}>
-                  {term.term === '1' ? '1st Semester' : '2nd Semester'}
+                  {term.label || (term.term === '1' ? '1st Semester' : term.term === '2' ? '2nd Semester' : 'Term '+term.term)}
                 </button>
               ))}
             </div>

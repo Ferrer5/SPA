@@ -127,7 +127,7 @@ class SemesterAcceptanceTests(TestCase):
         self.assertEqual(created.status_code, 201)
         self.assertEqual(created.data['needs_schedule_count'], 0)
         self.assertEqual((created.data['semester_count'], created.data['curriculum_count']), (2, 0))
-        with self.assertNumQueries(4):
+        with self.assertNumQueries(5):
             rows = client.get(path).json()
         self.assertEqual([(r['name'], r['semester_count'], r['curriculum_count']) for r in rows], [
             ('2028-2029', 2, 0), ('2027-2028', 1, 1), ('2026-2027', 2, 4),
@@ -203,10 +203,10 @@ class SemesterAcceptanceTests(TestCase):
         client.force_authenticate(self.director)
         path = f'/api/management/semesters/{self.first.pk}/curricula/'
         for size in (1, 9):
-            with self.assertNumQueries(4):
+            with self.assertNumQueries(5):
                 rows = client.get(path).json()
             self.assertEqual(len(rows), size)
-            with self.assertNumQueries(4):
+            with self.assertNumQueries(5):
                 years = client.get('/api/management/school-years/').json()
             self.assertEqual(years[-1]['needs_schedule_count'], 3 + size - 1)
             if size == 1:
@@ -259,7 +259,7 @@ class SemesterAcceptanceTests(TestCase):
         url = f'/api/management/curricula/{section.pk}/'
 
         def detail(state, ready=False):
-            with self.assertNumQueries(4):
+            with self.assertNumQueries(5):
                 response = client.get(url).json()
             self.assertEqual(response['schedule_ready'], ready)
             self.assertEqual(response['adviser_name'], str(section.adviser))

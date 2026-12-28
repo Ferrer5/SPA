@@ -81,7 +81,7 @@ function PublishDialog({ curriculum, busy, onCancel, onPublish }) {
   }, [])
   const rows = [
     ['Curriculum', curriculum.name], ['School year', curriculum.school_year_name],
-    ['Semester', curriculum.semester_term === '1' ? '1st Semester' : '2nd Semester'],
+    ['Semester', curriculum.semester_label || (curriculum.semester_term === '1' ? '1st Semester' : curriculum.semester_term === '2' ? '2nd Semester' : 'Term '+curriculum.semester_term)],
     ['Scheduled subjects', curriculum.scheduled_subject_count],
   ]
   return (

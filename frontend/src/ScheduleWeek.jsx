@@ -31,7 +31,7 @@ export default function ScheduleWeek({ data }) {
   }
   return (
     <div className="public-detail">
-      {data.class_type_name && <p>{data.student_count} students · {data.class_type_name} · {data.school_year} Term {data.term}</p>}
+      {data.class_type_name && <p>{data.student_count} students · {data.class_type_name} · {data.school_year} {data.term_label || 'Term '+data.term}</p>}
       {minutes != null && <p>Scheduled teaching time · {Math.floor(minutes / 60)}h {minutes % 60}m</p>}
       {!data.meetings.length && <p>No meetings to display.</p>}
       {[...byDay].map(([day, meetings]) => meetings.length > 0 && (

@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.db.models import Case, Prefetch, When
 
 from .models import (
-    Approver, Checker, ClassType, Curriculum, CurriculumSubject, Maker, Meeting,
+    CTU_SCHOOL_NAME, Approver, BreakPeriod, Checker, ClassType, Curriculum, CurriculumSubject, Department, Maker, Meeting, Program, SchedulingSettings,
     Room, SchoolSettings, SchoolYear, Semester, SharedSessionAuthorization,
     SharedTeachingSession, SharedTeachingSessionParticipant, Signatory, Subject, Teacher,
 )
@@ -32,9 +32,9 @@ class SchoolYearAdmin(admin.ModelAdmin):
 
 @admin.register(Semester)
 class SemesterAdmin(SchedulingReadOnlyAdmin):
-    list_display = ('school_year', 'term')
+    list_display = ('school_year', 'term', 'name')
     list_select_related = ('school_year',)
-    search_fields = ('school_year__name', 'term')
+    search_fields = ('school_year__name', 'term', 'name')
     list_filter = ('term',)
     ordering = ('-school_year__name', 'term')
 
@@ -73,9 +73,9 @@ class SubjectAdmin(admin.ModelAdmin):
 @admin.register(SchoolSettings)
 class SchoolSettingsAdmin(admin.ModelAdmin):
     list_display = ('institution', 'campus')
-    search_fields = ('header_text',)
+    search_fields = ('campus_name', 'school_address')
     ordering = ('pk',)
-    fields = ('header_text', 'header_logo', 'footer_logo')
+    fields = ('campus_name', 'school_address')
     actions = None
 
     def has_add_permission(self, request):
@@ -83,11 +83,16 @@ class SchoolSettingsAdmin(admin.ModelAdmin):
 
     @admin.display(description='Institution')
     def institution(self, obj):
-        return 'Cebu Technological University'
+        return CTU_SCHOOL_NAME
 
     @admin.display(description='Campus / configured heading')
     def campus(self, obj):
-        return obj.header_text or 'Argao Campus – Ginatilan Extension'
+        return obj.campus_name
+
+
+@admin.register(Department, Program, BreakPeriod, SchedulingSettings)
+class CampusConfigurationAdmin(SchedulingReadOnlyAdmin):
+    pass
 
 
 @admin.register(Curriculum)

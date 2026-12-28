@@ -51,7 +51,7 @@ function NewDetails(props) {
 
 export default function CurriculumWizard({ year, semester, navigate, current, curriculum, subjects, onBack, onConfirmed, ...props }) {
   const [name, setName] = useState(curriculum?.name ?? '')
-  const term = semester.term === '1' ? '1st Semester' : '2nd Semester'
+  const term = semester.label || (semester.term === '1' ? '1st Semester' : semester.term === '2' ? '2nd Semester' : 'Term '+semester.term)
   const Details = curriculum ? CurriculumDetails : NewDetails
   return (
     <div className="curriculum-wizard">

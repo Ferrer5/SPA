@@ -388,3 +388,18 @@ Five targeted tests passed in 12.161 seconds on the existing isolated spa_test d
 | test_component_minute_limits_create_edit | Passed. Separate LEC and LAB minute limits still apply. The excess-duration example now starts at 13:00 so the lunch rule does not mask the intended check. |
 
 A read-only spa_dev transaction checked all four meetings across two curricula and all zero shared sessions using start < 13:00 and end > 12:00. No lunch overlaps were found. No existing data was changed.
+
+## CTU campus configuration extension — Nad, 28 December 2026
+
+| Check | Isolated result |
+| --- | --- |
+| Django core tests, including new configuration API coverage | 84 passed; 2 skipped |
+| Skipped real workbook / concurrent row-locking test | Private workbook unavailable; row-locking test requires a capable database backend (MySQL) |
+| Upgrade from core 0008 with synthetic legacy rows | Preserved unit/hour snapshots, old term labels and campus heading; seeded defaults; left existing program links unassigned |
+| Frontend unit tests, lint, production build | 50 passed; lint and build completed |
+| Chromium campus settings controls against temporary Django/SQLite | School identity and rates saved; Day/Night add/edit/cancel; department/program/term/break CRUD; referenced-record protection; curriculum program assign/unassign; persistence; no page errors |
+| Chromium Day/Night print rendering | Configured header and term, logos, timetable cells, signatory rail and Legal-page width verified with synthetic data |
+| Production MySQL migration, physical printing and institutional acceptance | Not performed |
+
+No school database, credentials, private reference files, deployment environment,
+or main branch was changed by this QA process.

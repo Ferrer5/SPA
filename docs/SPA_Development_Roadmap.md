@@ -306,3 +306,19 @@ Do not commit school data or private PDFs to a repository without permission. Ke
 ## 8. Definition of success
 
 The Campus Director can import the approved subject list, prepare curriculums, plot every class without conflicts, and publish valid schedules. A student or teacher on the school network can view only published schedules. The director can print one accurate Day or Night Program by Section PDF for each curriculum. Acceptance needs the approved official print sample and passing tests, not only a working screen.
+
+## 9. CTU campus configuration extension
+
+Owner authorized work on branch Nad, not main. The one-school architecture
+remains in force: each CTU campus receives an independent installation and
+database. The approved settings, migration and relationships are documented in
+the decision log and ERD. The same Program by Section and Teacher Schedule
+layouts continue to use the configured identity. The generic print renderer
+is packaged in backend/core and uses existing repository logos; private school
+references are not distributed.
+
+Implementation and QA are a separate extension to the original baseline.
+Acceptance requires isolated tests for settings, catalog CRUD, term ordering,
+break enforcement, preservation of existing subject hours and both print views.
+Production migration, deployment, and owner visual acceptance are not included
+in this change.

@@ -8,7 +8,7 @@ Stage E preserves both layouts. The section renderer continues to read each meet
 
 ## Program by Section
 
-The P5 design uses Legal portrait at 612 by 1008 pt, campus branding, a Day or Night timetable with actual time intervals, saved role snapshots, section totals and footer. The browser renderer uses the three program-by-section files under docs/references/pdf-design plus backend/core/program-print.css and backend/core/program-fit.js. The original reference files remain unchanged. [Rehearsal sample](../testing/pdf-samples/section-p7.pdf).
+The P5 design uses Legal portrait at 612 by 1008 pt, campus branding, a Day or Night timetable with actual time intervals, saved role snapshots, section totals and footer. The browser renderer uses the reusable program-by-section files packaged in backend/core plus backend/core/program-print.css and backend/core/program-fit.js. It loads the assets in backend/pdf_assets and the configured campus identity, academic term and shift times. The original private reference files remain unchanged. [Rehearsal sample](../testing/pdf-samples/section-p7.pdf).
 
 ## Teacher schedule
 

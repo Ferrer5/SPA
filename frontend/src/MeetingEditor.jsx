@@ -10,7 +10,7 @@ function duration(meeting) {
 }
 
 function balance(subject, meetings, component, editingId) {
-  const allowance = subject[component === 'LEC' ? 'copied_lec_hours' : 'copied_lab_hours'] * 60
+  const allowance = Math.round(subject[component === 'LEC' ? 'copied_lec_hours' : 'copied_lab_hours'] * 60)
   return meetings.reduce((left, row) =>
     row.id !== editingId && row.component === component ? left - duration(row) : left, allowance)
 }
@@ -74,9 +74,11 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
   const length = Number(form.duration_minutes)
   const validLength = validDuration(length)
   const conflicts = findConflicts(availability.data, form)
-  const offer = !shared && validLength && length <= available(form.component)
+  const start = minutes(form.start_time)
+  const blocked = validLength && availability.data?.breaks?.find(p => start < p.end && start + length > p.start)
+  const offer = !blocked && !shared && validLength && length <= available(form.component)
     ? invitation(subject, form, conflicts, availability.data?.section, original?.id) : null
-  const canSave = !busy && !shared && availability.data && !conflicts.length &&
+  const canSave = !busy && !shared && availability.data && !conflicts.length && !blocked &&
     form.instructor && form.room && form.start_time && validLength
   const end = validLength ? clock(minutes(form.start_time) + length) : '—'
   const after = component => available(component) - (validLength && component === form.component ? length : 0)
@@ -219,6 +221,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
         {error && !conflicts.length && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         <div className="meeting-actions">
+          {blocked && <p role="alert">The selected time overlaps {blocked.name}. Choose a different time or duration.</p>}
           {!shared && <button type="submit" disabled={!canSave}>{editing ? 'Save Changes' : 'Save Meeting'}</button>}
           {offer && dismissed && <button type="button" onClick={() => setDismissed(false)}>Review shared schedule</button>}
           <button type="button" disabled={busy} onClick={() => setManageGroup(true)}>

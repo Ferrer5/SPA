@@ -1,0 +1,146 @@
+/*
+ * Professor's reference: BIT-CompTech-1A.pdf.
+ * Absolute print-system coordinates in points, 1 pt = 1/72 inch.
+ * Legal portrait: 612 x 1008 points. Print zoom MUST remain 100%.
+ * The Day layout is measured from the reference; Night uses the same frame.
+ */
+@page { size: 8.5in 14in; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body { background: #e8e8e8; color: #000; font-family: Calibri, Carlito, Arial, sans-serif; }
+.preview-controls {
+  max-width: 612pt; margin: 12px auto; padding: 10px; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 12px; background: white; font: 14px Arial,sans-serif;
+}
+.preview-controls button, .preview-controls select { padding: 6px 10px; font: inherit; }
+#preview-warning { font-size: 12px; color: #922; }
+.sheet {
+  position: relative;
+  width: 612pt;
+  height: 1008pt;
+  overflow: hidden;
+  margin: 0 auto 24px;
+  background: white;
+  color: black;
+  box-shadow: 0 2px 10px #0002;
+  font-size: 8pt;
+  line-height: 1.12;
+}
+.institution-header { position: absolute; inset: 0 0 auto; height: 108pt; font-family: Arial, "Liberation Sans", sans-serif; }
+.ctu-logo, .bagong-logo { position: absolute; object-fit: contain; }
+.ctu-logo { left: 61pt; top: 27pt; width: 77pt; height: 73pt; }
+.bagong-logo { left: 395pt; top: 30pt; width: 64pt; height: 64pt; }
+.institution-copy {
+  position: absolute; top: 24pt; left: 150pt; width: 246pt;
+  text-align: center; font-size: 8pt; line-height: 10.1pt; font-weight: 400;
+}
+.program-heading {
+  position: absolute; left: 150pt; top: 70pt; width: 246pt;
+  text-align: center; font-size: 9pt; line-height: 10.6pt;
+}
+.academic-details { position: absolute; top: 108pt; left: 20pt; width: 570pt; height: 58pt; }
+.detail { position: absolute; display: flex; align-items: baseline; overflow: hidden; white-space: nowrap; }
+.detail-value { min-width: 0; }
+.curriculum { left: 9pt; top: 0; width: 212pt; font-size: 9pt; gap: 9pt; }
+.curriculum .detail-value { font-size: 11pt; }
+.major { left: 225pt; top: 0; width: 325pt; gap: 10pt; font-size: 9pt; }
+.count { top: 21pt; left: 2pt; width: 207pt; font-size: 11pt; gap: 26pt; }
+.adviser { top: 21pt; left: 221pt; width: 326pt; font-size: 10pt; gap: 12pt; }
+.adviser .detail-value, .count .detail-value { font-size: 12pt; }
+.preparation { top: 39pt; left: 2pt; width: 148pt; font-size: 9pt; gap: 12pt; }
+.units { top: 39pt; left: 152.8pt; width: 112pt; font-size: 9pt; gap: 10pt; }
+.hours { top: 39pt; left: 268pt; width: 150pt; font-size: 9pt; gap: 10pt; }
+.assignment { top: 49pt; left: 2pt; width: 548pt; font-size: 9pt; gap: 4pt; }
+.schedule {
+  position: absolute; left: 20pt; top: 166pt;
+  width: 439pt; height: 520pt;
+  border: .75pt solid #000;
+}
+.schedule-columns {
+  height: 100%; width: 100%; display: grid;
+  grid-template-columns: 35pt repeat(7, 1fr);
+}
+.schedule-column {
+  min-width: 0; position: relative; display: flex; flex-direction: column;
+  border-left: .75pt solid #000;
+}
+.schedule-column:first-child { border-left: 0; }
+.column-title {
+  height: 10.6pt; flex: 0 0 10.6pt;
+  text-align: center; font-size: 8pt; line-height: 9.5pt;
+  border-bottom: .75pt solid #000; font-weight: 400;
+}
+.column-body { position: relative; flex: 1; }
+.time-slot, .meeting-block, .empty-block {
+  position: absolute; width: 100%; left: 0;
+  border-top: .75pt solid #000;
+}
+.column-body > :first-child { border-top: 0; }
+.time-slot {
+  display: flex; align-items: center; justify-content: center;
+  text-align: center; font-size: 7.8pt; line-height: 1.05;
+}
+.meeting-block {
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 4pt 2pt 4pt; text-align: center; font-size: 8pt; line-height: 1.08;
+  background: #fff; overflow: hidden;
+}
+.meeting-block .subject-code { white-space: normal; overflow-wrap: anywhere; }
+.meeting-block .component { font-size: 7pt; }
+.meeting-block .instructor, .meeting-block .room { overflow-wrap: anywhere; max-width: 100%; }
+.meeting-block.compact { font-size: 6.9pt; padding: 1.3pt 1.5pt; line-height: 1.0; }
+.meeting-block.compact .component { font-size: 6.5pt; }
+.empty-block { background: #fff; }
+.signatory-rail {
+  position: absolute; left: 459pt; top: 166pt;
+  width: 131pt; height: 520pt;
+}
+.signatory-block {
+  position: absolute;
+  left: 38pt; width: 154pt; height: 53pt;
+  transform: translate(-50%,-50%) rotate(-90deg);
+  transform-origin: center;
+  text-align: center;
+  font-family: Arial, "Liberation Sans", sans-serif;
+  font-size: 8.8pt;
+  display: grid;
+  grid-template-rows: 10pt 20pt 11pt 12pt;
+  line-height: 1.05;
+}
+.signatory-role { font-size: 7pt; text-align: left; padding-left: 2pt; }
+.signature-line { border-bottom: .6pt solid #000; margin: 0 1pt; }
+.signatory-name { align-self: start; font-size: 9pt; white-space: nowrap; }
+.signatory-position { font-size: 8.1pt; white-space: nowrap; }
+.summary {
+  position: absolute; left: 20pt; top: 686pt;
+  width: 570pt; height: 213pt; border: .75pt solid #000;
+}
+.summary h1 { text-align: center; font-size: 8pt; line-height: 10.6pt; margin: 0; font-weight: 700; }
+.subject-table {
+  border-collapse: collapse; width: calc(100% - 14pt);
+  margin: 0 7pt; table-layout: fixed; line-height: 10.5pt;
+  font-size: 8pt;
+}
+.subject-table .unit-col { width: 28pt; }
+.subject-table .code-col { width: 60pt; }
+.subject-table th, .subject-table td { border: 0; padding: 0 1pt; font-size: inherit; vertical-align: top; }
+.subject-table th { text-align: left; font-weight: 400; }
+.subject-table th:last-child { font-weight: 700; text-align: left; padding-left: 112pt; }
+.subject-table td:first-child, .subject-table th:first-child { text-align: center; }
+.subject-table td:nth-child(2) { overflow-wrap: anywhere; }
+.subject-table td:last-child { overflow-wrap: anywhere; }
+.subject-table.tight { font-size: 7pt; line-height: 8.2pt; }
+.summary-total {
+  position: absolute; left: 7pt; top: 159pt;
+  display: grid; grid-template-columns: 77pt 1fr;
+  align-items: baseline; font-size: 8pt;
+}
+.footer-logo {
+  position: absolute; left: 31pt; top: 170pt;
+  width: 489pt; height: 38pt; object-fit: contain;
+}
+@media print {
+  html, body { width: 612pt; height: 1008pt; background: #fff; margin: 0; padding: 0; }
+  .preview-controls { display: none !important; }
+  .sheet { margin: 0; box-shadow: none; break-inside: avoid; position: relative; }
+}

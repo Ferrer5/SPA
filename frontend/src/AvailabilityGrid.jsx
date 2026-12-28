@@ -104,6 +104,7 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
   const [detail, setDetail] = useState(null)
   const scroll = useRef(null)
   const { start, end, bookings } = data
+  const breaks = data.breaks ?? [{name: 'Lunch break',start:720,end:780}]
   useEffect(() => {
     if (!form.day) return
     const viewport = scroll.current
@@ -122,7 +123,7 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
   const participants = row => groups.find(group => group[0] === row)
   const ticks = []
   for (let t = start; t < end; t += 60) ticks.push(t)
-  for (const boundary of [720, 780]) {
+  for (const boundary of breaks.flatMap(p=>[p.start,p.end])) {
     if (start < boundary && boundary < end && !ticks.includes(boundary)) ticks.push(boundary)
   }
   ticks.sort((a, b) => a - b)
@@ -133,7 +134,7 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
     top: (Math.max(start, a) - start) * 100 / (end - start) + '%',
     height: (Math.min(end, b) - Math.max(start, a)) * 100 / (end - start) + '%',
   })
-  const lunch = t => t >= 720 && t < 780
+  const lunch = t => breaks.find(p=>t>=p.start && t<p.end)
 
   return (
     <section className="availability" aria-label="Weekly availability">
@@ -157,9 +158,9 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
                 {ticks.map((t, index) => (
                   <button type="button" key={t} style={position(t, next(index))}
                     aria-pressed={form.day === day && from >= t && from < next(index)} className={lunch(t) ? 'week-lunch' : 'week-slot'}
-                    aria-label={day + ' ' + timeRange(t, next(index)) + (lunch(t) ? ' lunch' : '')}
+                    aria-label={day + ' ' + timeRange(t, next(index)) + (lunch(t) ? ' ' + lunch(t).name : '')}
                     disabled={disabled || lunch(t)} onClick={() => onPick(day, clock(t))}>
-                    {lunch(t) && day === 'Thursday' ? 'LUNCH BREAK' : ''}
+                    {lunch(t) && day === 'Thursday' ? lunch(t).name.toUpperCase() : ''}
                   </button>
                 ))}
                 {items.map(({ row, lane }) => {
