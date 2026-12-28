@@ -1,14 +1,99 @@
 .director-main select.action-menu {
   width: 124px;
+  min-height: 44px;
   padding: 8px 12px;
   text-overflow: ellipsis;
-  border: 1px solid #a8bfd6;
-  background: #f6f9fc;
-  color: #194a77;
+  border: 1px solid #b2c8dd;
+  border-radius: 10px;
+  background: #f4f8fc;
+  color: var(--navy);
   font-weight: 600;
   cursor: pointer;
 }
+.director-main select.action-menu:enabled:hover {
+  border-color: #6c98c0;
+  background: #eaf3fc;
+}
+.director-main select.action-menu:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
 .director-main select.action-menu option { color: #14283d; background: white; }
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  .director-main select.action-menu,
+  .director-main select.action-menu::picker(select) {
+    appearance: base-select;
+  }
+
+  .director-main select.action-menu::picker(select) {
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    inline-size: max-content;
+    min-inline-size: max(15rem, anchor-size(width));
+    max-inline-size: calc(100vw - 24px);
+    max-block-size: min(24rem, 65dvh);
+    margin-block: 6px;
+    padding: 5px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid #c6d7e8;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 12px 28px #17395e26, 0 2px 6px #17395e12;
+  }
+
+  .director-main select.action-menu:open {
+    border-color: #6c98c0;
+    background: #eaf3fc;
+  }
+
+  .director-main select.action-menu::picker-icon {
+    content: '';
+    align-self: center;
+    width: 8px;
+    height: 8px;
+    margin-inline-end: 2px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  .director-main select.action-menu:open::picker-icon {
+    transform: translateY(2px) rotate(225deg);
+  }
+  .director-main select.action-menu option::checkmark,
+  .director-main select.action-menu option[value=""] { display: none; }
+
+  .director-main select.action-menu option {
+    min-height: 42px;
+    padding: 8px 11px;
+    border-radius: 7px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: normal;
+  }
+
+  .director-main select.action-menu option:is(:hover, :focus-visible) {
+    background: #eaf3fc;
+    color: #194a77;
+  }
+
+  .director-main select.action-menu option:focus-visible {
+    outline: 2px solid #6c98c0;
+    outline-offset: -2px;
+  }
+
+  .director-main select.action-menu option:is([value="deactivate"], [value="delete"], [value="reset"], [value="unpublish"]) {
+    color: #952e35;
+  }
+
+  .director-main select.action-menu option:is([value="deactivate"], [value="delete"], [value="reset"], [value="unpublish"]):is(:hover, :focus-visible) {
+    background: #fff0f0;
+  }
+}
+
 .director-main input[type=checkbox] { width: 18px; min-height: 18px; height: 18px; accent-color: #1a4a7a; flex: none; }
 .director-main .master-list article > input + span { flex: 1 1 200px; }
 .director-main .folder-list .year-open { flex: none; padding: 10px; }
