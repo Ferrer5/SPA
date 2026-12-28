@@ -27,14 +27,14 @@ function interval(row) {
 function newMeeting(subject, rows, dayStart) {
   const component = balance(subject, rows, 'LEC') > 0 ? 'LEC' : 'LAB'
   return {
-    instructor: '', room: '', component, day: 'Monday', start_time: dayStart,
+    instructor: subject[component.toLowerCase() + '_instructor'] || '', room: '', component, day: 'Monday', start_time: dayStart,
     duration_minutes: Math.max(0, balance(subject, rows, component)) || '',
   }
 }
 
 export default function MeetingEditor({ subject, semester, dayStart = '07:00', teachers, rooms, getCsrfToken, onRefresh, onClearStatus }) {
   const listUrl = `/api/management/curriculum-subjects/${subject.id}/meetings/`
-  const { copied_lec_hours, copied_lab_hours } = subject
+  const { copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor } = subject
   const [rows, setRows] = useState([])
   const [original, setOriginal] = useState(null)
   const [form, setForm] = useState(null)
@@ -58,7 +58,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
         const data = await response.json()
         if (!controller.signal.aborted) {
           setRows(data)
-          setForm(newMeeting({ copied_lec_hours, copied_lab_hours }, data, dayStart))
+          setForm(newMeeting({ copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor }, data, dayStart))
         }
       } catch {
         if (!controller.signal.aborted) setError('Could not load meetings. Reopen the curriculum to retry.')
@@ -66,7 +66,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
     }
     load()
     return () => controller.abort()
-  }, [listUrl, copied_lec_hours, copied_lab_hours, dayStart, revision])
+  }, [listUrl, copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor, dayStart, revision])
 
   if (!form) return error ? <p role="alert">{error}</p> : <DirectorLoading fields>Loading meetings…</DirectorLoading>
 
@@ -103,7 +103,10 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
   function change(field, value) {
     clearMessages()
     const next = { ...form, [field]: value }
-    if (!editing && field === 'component') next.duration_minutes = Math.max(0, available(value)) || ''
+    if (!editing && field === 'component') {
+      next.duration_minutes = Math.max(0, available(value)) || ''
+      next.instructor = subject[value.toLowerCase() + '_instructor'] || ''
+    }
     setForm(next)
   }
 

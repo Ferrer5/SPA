@@ -29,10 +29,11 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from rest_framework.exceptions import NotFound, ValidationError
 
+from .director import editable, managed_write, protect_bookings
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
     CTU_SCHOOL_NAME, MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
-    BreakPeriod, Department, Program, SchedulingSettings,
+    BreakPeriod, Department, Program, RecycledRecord, SchedulingSettings, UnavailablePeriod,
     break_overlap_error, hours_from_minutes, format_hours,
     ClassType,
     Curriculum,
@@ -130,6 +131,7 @@ def management_status(request):
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def school_year_list_create(request):
     years = SchoolYear.objects.annotate(
         semester_count=Count('semesters', distinct=True),
@@ -162,6 +164,7 @@ def school_year_list_create(request):
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def semester_list_create(request):
     if request.method == 'POST':
         serializer = SemesterSerializer(data=request.data)
@@ -174,6 +177,7 @@ def semester_list_create(request):
 
 @api_view(['GET', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def semester_detail(request, item_id):
     if request.method == 'PATCH' and 'school_year' in request.data:
         return Response({'detail': 'An academic term cannot change school years.'}, status=400)
@@ -356,12 +360,20 @@ def _crud_item(request, model, serializer, item_id=None):
     if request.method in ('POST', 'PUT', 'PATCH'):
         item_serializer = serializer(item, data=request.data, partial=(request.method == 'PATCH'))
         item_serializer.is_valid(raise_exception=True)
+        if item and getattr(item, 'is_active', False) and item_serializer.validated_data.get('is_active') is False:
+            protect_bookings(model, [item.pk])
         saved = item_serializer.save()
         return Response(serializer(saved).data, status=200 if item else 201)
 
     if item is None:
         return Response({'detail': 'Not found.'}, status=404)
+    if model in (Semester, ClassType, Program):
+        field = {Semester: 'semester_id', ClassType: 'class_type_id', Program: 'program_id'}[model]
+        if RecycledRecord.objects.filter(kind='draft', **{'snapshot__section__' + field: item.pk}).exists():
+            return Response({'detail': 'A draft in the recycle bin still uses this record. Restore the draft first.'},
+                            status=409)
     if hasattr(item, 'is_active'):
+        protect_bookings(model, [item.pk])
         item.is_active = False
         item.save(update_fields=['is_active'])
         return Response(serializer(item).data)
@@ -374,96 +386,112 @@ def _crud_item(request, model, serializer, item_id=None):
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def teacher_list_create(request):
     return _crud_item(request, Teacher, TeacherSerializer)
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def teacher_detail(request, item_id):
     return _crud_item(request, Teacher, TeacherSerializer, item_id)
 
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def room_list_create(request):
     return _crud_item(request, Room, RoomSerializer)
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def room_detail(request, item_id):
     return _crud_item(request, Room, RoomSerializer, item_id)
 
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def subject_list_create(request):
     return _crud_item(request, Subject, SubjectSerializer)
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def subject_detail(request, item_id):
     return _crud_item(request, Subject, SubjectSerializer, item_id)
 
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def class_type_list_create(request):
     return _crud_item(request, ClassType, ClassTypeSerializer)
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def class_type_detail(request, item_id):
     return _crud_item(request, ClassType, ClassTypeSerializer, item_id)
 
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def signatory_list_create(request):
     return _crud_item(request, Signatory, SignatorySerializer)
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def signatory_detail(request, item_id):
     return _crud_item(request, Signatory, SignatorySerializer, item_id)
 
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def department_list_create(request):
     return _crud_item(request, Department, DepartmentSerializer)
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def department_detail(request, item_id):
     return _crud_item(request, Department, DepartmentSerializer, item_id)
 
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def program_list_create(request):
     return _crud_item(request, Program, ProgramSerializer)
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def program_detail(request, item_id):
     return _crud_item(request, Program, ProgramSerializer, item_id)
 
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def break_period_list_create(request):
     return _crud_item(request, BreakPeriod, BreakPeriodSerializer)
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def break_period_detail(request, item_id):
     return _crud_item(request, BreakPeriod, BreakPeriodSerializer, item_id)
 
@@ -471,6 +499,7 @@ def break_period_detail(request, item_id):
 @api_view(['GET', 'PATCH'])
 @permission_classes([IsCampusDirector])
 @transaction.atomic
+@managed_write
 def scheduling_settings(request):
     settings = SchedulingSettings.load()
     if request.method == 'GET':
@@ -483,6 +512,7 @@ def scheduling_settings(request):
 
 @api_view(['GET', 'PUT', 'PATCH'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def school_settings(request):
     settings = SchoolSettings.load()
     if request.method == 'GET':
@@ -764,6 +794,7 @@ def subjectcodes_template(request):
 @api_view(['POST'])
 @permission_classes([IsCampusDirector])
 @csrf_protect
+@managed_write
 def subjectcodes_confirm(request):
     upload = request.FILES.get('file')
     if upload is None:
@@ -810,6 +841,7 @@ def signatory_defaults(request):
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def semester_curriculum_list_create(request, semester_id):
     try:
         semester = Semester.objects.select_related('school_year').get(pk=semester_id)
@@ -838,6 +870,7 @@ def semester_curriculum_list_create(request, semester_id):
 
 @api_view(['GET', 'PUT', 'PATCH'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def curriculum_detail(request, curriculum_id):
     if request.method == 'GET':
         return Response(_director_curriculum_data(get_object_or_404(Curriculum, pk=curriculum_id)),
@@ -861,6 +894,7 @@ def curriculum_detail(request, curriculum_id):
 
 @api_view(['POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def curriculum_publish(request, curriculum_id):
     try:
         with transaction.atomic():
@@ -1314,6 +1348,7 @@ def _review_removals(request, curriculum, selection, baseline, removed):
 
 @api_view(['PUT'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def curriculum_subject_sync(request, curriculum_id):
     data = request.data
     if not isinstance(data, dict):
@@ -1365,6 +1400,7 @@ def curriculum_subject_sync(request, curriculum_id):
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def curriculum_subject_list_create(request, curriculum_id):
     try:
         curriculum = Curriculum.objects.get(pk=curriculum_id)
@@ -1389,6 +1425,7 @@ def curriculum_subject_list_create(request, curriculum_id):
 @api_view(['GET', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
 @transaction.atomic
+@managed_write
 def curriculum_subject_detail(request, item_id):
     try:
         item = CurriculumSubject.objects.select_for_update().select_related('subject', 'curriculum').get(pk=item_id)
@@ -1523,6 +1560,8 @@ def _booking_error(meeting, periods=None):
     start, end = meeting.start_time, meeting.end_time
     if meeting.day not in dict(Meeting.DAY_CHOICES) or meeting.component not in dict(Meeting.COMPONENT_CHOICES):
         return 'Invalid meeting day or component.'
+    if getattr(meeting, 'blocked', False):
+        return 'The room or instructor is unavailable.'
     if not meeting.instructor.is_active:
         return f'{meeting.instructor} is inactive.'
     if not meeting.room.is_active:
@@ -1589,7 +1628,13 @@ def _invalid_assignments(meetings):
 
 def _readiness_curricula(**scope):
     """Load complete semester populations, then attach read-only scheduling metrics."""
-    bookings = Meeting.objects.select_related('room', 'instructor', 'shared_session').prefetch_related(
+    restrictions = UnavailablePeriod.objects.filter(
+        Q(teacher_id=models.OuterRef('instructor_id')) | Q(room_id=models.OuterRef('room_id')),
+        semester_id=models.OuterRef('curriculum_subject__curriculum__semester_id'),
+        day=models.OuterRef('day'), start_time__lt=models.OuterRef('end_time'), end_time__gt=models.OuterRef('start_time'),
+    )
+    bookings = Meeting.objects.annotate(blocked=models.Exists(restrictions)).select_related(
+        'room', 'instructor', 'shared_session').prefetch_related(
         'shared_session__participants')
     curricula = list(Curriculum.objects.filter(**scope).select_related('class_type', 'semester__school_year', 'adviser').prefetch_related(
         models.Prefetch('curriculum_subjects', queryset=CurriculumSubject.objects.select_related('subject')),
@@ -1799,6 +1844,11 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
         start_time=start_time,
         end_time=end_time,
     )
+    if UnavailablePeriod.objects.filter(
+        Q(teacher=instructor) | Q(room=room), semester_id=curriculum.semester_id,
+        day=day, start_time__lt=end_time, end_time__gt=start_time,
+    ).exists():
+        return None, 'The room or instructor is marked unavailable at that time.'
     conflict, reason = _meeting_conflict(
         meeting_data, exclude_id=meeting.id if meeting else None, replacing_session=replacing_session,
         conversions=conversions,
@@ -1841,6 +1891,19 @@ def meeting_availability(request, curriculum_subject_id):
         meetings = meetings.exclude(pk=editing.pk)
 
     bookings = []
+    limits = Q(pk__in=[])
+    if 'instructor' in ids:
+        limits |= Q(teacher_id=ids['instructor'])
+    if 'room' in ids:
+        limits |= Q(room_id=ids['room'])
+    for period in UnavailablePeriod.objects.filter(limits, semester=section.semester).select_related('teacher', 'room'):
+        bookings.append({
+            'id': -period.pk, 'unavailable': True, 'instructor': period.teacher_id,
+            'teacher': str(period.teacher or ''), 'room': period.room_id, 'room_name': str(period.room or ''),
+            'code': 'Unavailable', 'component': '', 'section_name': 'Unavailable', 'day': period.day,
+            'title': 'Weekly restriction', 'status': 'Blocked',
+            'start': _time_to_minutes(period.start_time), 'end': _time_to_minutes(period.end_time),
+        })
     for meeting in meetings.order_by('start_time', 'pk'):
         if editing and _authorized_shared_overlap(editing, meeting):
             continue
@@ -1865,6 +1928,7 @@ def meeting_availability(request, curriculum_subject_id):
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def curriculum_subject_meeting_list_create(request, curriculum_subject_id):
     try:
         curriculum_subject = CurriculumSubject.objects.select_related(
@@ -1890,6 +1954,7 @@ def curriculum_subject_meeting_list_create(request, curriculum_subject_id):
 
 @api_view(['GET', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def meeting_detail(request, meeting_id):
     try:
         meeting = Meeting.objects.select_related(
@@ -1932,6 +1997,7 @@ def meeting_detail(request, meeting_id):
 
 @api_view(['GET', 'POST'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def shared_teaching_session_list_create(request):
     if request.method == 'GET':
         sessions = SharedTeachingSession.objects.select_related('instructor', 'room').prefetch_related('participants')
@@ -1952,6 +2018,7 @@ def _locked_group(session):
 
 @api_view(['GET', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
+@managed_write
 def shared_session_detail(request, session_id):
     if request.method == 'GET':
         session = get_object_or_404(SharedTeachingSession, pk=session_id)
@@ -2110,6 +2177,8 @@ def _confirm_group(request, session_id):
         _group_error('The schedule changed. Review it again before confirming.')
 
     affected = {m.curriculum_subject.curriculum for m in [*existing.values(), *proposed]}
+    for section in affected:
+        editable(section.semester.school_year)
     if len(proposed) > 1:
         session = session or SharedTeachingSession()
         session.session_type = review['session_type']

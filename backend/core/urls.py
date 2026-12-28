@@ -1,8 +1,10 @@
 from django.urls import path
 
 from . import views
+from .actions import actions
 
 urlpatterns = [
+    path('management/actions/<slug:kind>/', actions),
     path('csrf/', views.csrf_view, name='csrf'),
     path('management/auth/login/', views.login_view, name='management-login'),
     path('management/auth/logout/', views.logout_view, name='management-logout'),

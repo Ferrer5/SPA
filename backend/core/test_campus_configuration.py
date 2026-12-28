@@ -1,6 +1,7 @@
 import json
 from datetime import time
 from decimal import Decimal
+from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -74,6 +75,57 @@ class CampusConfigurationTests(TestCase):
         self.assertContains(teacher_print, 'CEBU TECHNOLOGICAL UNIVERSITY')
         self.assertContains(teacher_print, 'QA Campus')
         self.assertContains(teacher_print, 'Test address')
+
+    def test_school_profile_put_and_patch_preserve_legacy_values(self):
+        legacy_values = {
+            'header_text': 'Stored campus heading',
+            'logo_files': ['stored-header.png'],
+            'footer_logo_files': ['stored-footer.png'],
+            'print_options': {'stored': True},
+            'header_logo': 'school-branding/stored-header.png',
+            'footer_logo': 'school-branding/stored-footer.png',
+        }
+        settings, _ = SchoolSettings.objects.update_or_create(pk=1, defaults=legacy_values)
+        url = self.path('settings')
+        original = self.client.get(url).json()
+
+        with TemporaryDirectory() as media_root, self.settings(MEDIA_ROOT=media_root):
+            for method in ('put', 'patch'):
+                with self.subTest(method=method):
+                    profile = {'campus_name': f'{method} campus', 'school_address': f'{method} address'}
+                    response = getattr(self.client, method)(url, {
+                        **profile,
+                        'id': 2,
+                        'header_text': 'Replacement campus heading',
+                        'logo_files': json.dumps(['replacement-header.png']),
+                        'footer_logo_files': json.dumps(['replacement-footer.png']),
+                        'print_options': json.dumps({'replacement': True}),
+                        'header_logo': SimpleUploadedFile('replacement-header.png', b'new header'),
+                        'footer_logo': SimpleUploadedFile('replacement-footer.png', b'new footer'),
+                    }, format='multipart')
+                    self.assertEqual(response.status_code, 200, response.data)
+                    self.assertEqual(response.json(), {**original, **profile})
+                    fields = [*legacy_values, *profile]
+                    saved = SchoolSettings.objects.values(*fields).get(pk=settings.pk)
+                    self.assertEqual(saved, {**legacy_values, **profile})
+
+    def test_school_profile_legacy_header_cannot_set_campus_name(self):
+        original = {
+            'campus_name': 'Stored campus name',
+            'header_text': 'Stored campus heading',
+            'print_options': {'stored': True},
+        }
+        settings, _ = SchoolSettings.objects.update_or_create(pk=1, defaults=original)
+        url = self.path('settings')
+        for method in ('put', 'patch'):
+            with self.subTest(method=method):
+                response = getattr(self.client, method)(url, {
+                    'header_text': 'Attempted campus name',
+                    'print_options': {'replacement': True},
+                    'school_address': settings.school_address,
+                }, format='json')
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(SchoolSettings.objects.values(*original).get(pk=settings.pk), original)
 
     def test_rate_settings_new_assignments_only_and_import(self):
         public = APIClient()

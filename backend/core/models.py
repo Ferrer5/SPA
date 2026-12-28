@@ -8,6 +8,11 @@ from django.db import models, transaction
 
 
 class SchoolYear(models.Model):
+    # Only the current year stores True. SQL permits multiple NULL values.
+    is_current = models.BooleanField(null=True, unique=True, default=None)
+    archived = models.BooleanField(default=False)
+    locked = models.BooleanField(default=False)
+
     name = models.CharField(max_length=20, unique=True)
 
     def __str__(self):
@@ -501,3 +506,37 @@ class SharedSessionAuthorization(models.Model):
 
     def __str__(self):
         return f'Session #{self.session_id} · {self.action} · {self.director} · {self.authorized_at:%Y-%m-%d %H:%M}'
+
+
+class UnavailablePeriod(models.Model):
+    """Recurring weekly restriction for one resource in one academic term."""
+    semester = models.ForeignKey(Semester, on_delete=models.PROTECT, related_name='restrictions')
+    teacher = models.ForeignKey(Teacher, null=True, on_delete=models.CASCADE)
+    room = models.ForeignKey(Room, null=True, on_delete=models.CASCADE)
+    day = models.CharField(max_length=9, choices=Meeting.DAY_CHOICES)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(
+                models.Q(teacher__isnull=False, room__isnull=True) |
+                models.Q(teacher__isnull=True, room__isnull=False)
+            ), name='one_unavailable_resource'),
+            models.CheckConstraint(condition=models.Q(start_time__lt=models.F('end_time')),
+                                   name='positive_unavailable_period'),
+        ]
+
+
+class DirectorActivity(models.Model):
+    director = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created = models.DateTimeField(auto_now_add=True)
+    action = models.CharField(max_length=100)
+    description = models.TextField()
+
+
+class RecycledRecord(models.Model):
+    created = models.DateTimeField(auto_now_add=True)
+    kind = models.CharField(max_length=20)
+    label = models.CharField(max_length=200)
+    snapshot = models.JSONField()

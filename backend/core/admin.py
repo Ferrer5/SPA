@@ -24,7 +24,7 @@ class SchedulingReadOnlyAdmin(admin.ModelAdmin):
 
 
 @admin.register(SchoolYear)
-class SchoolYearAdmin(admin.ModelAdmin):
+class SchoolYearAdmin(SchedulingReadOnlyAdmin):
     list_display = ('name',)
     search_fields = ('name',)
     ordering = ('-name',)

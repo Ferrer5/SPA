@@ -51,6 +51,7 @@ function BookingDialog({ title, rows, conflicts, weekly = false, onClose }) {
 
 function reason(row, field, label) {
   const when = ' on ' + row.day + ' from ' + timeLabel(row.start) + ' to ' + timeLabel(row.end) + '.'
+  if (row.unavailable) return ['Unavailable.', label + ' is unavailable' + when]
   if (field === 'instructor') return ['Teacher conflict.', label + ' already teaches ' + row.section_name + when]
   if (field === 'room') return ['Room conflict.', label + ' is already occupied by ' + row.section_name + when]
   return ['Curriculum conflict.', label + ' already has ' + row.code + ' (' + row.component + ')' + when]

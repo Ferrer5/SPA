@@ -322,3 +322,47 @@ Acceptance requires isolated tests for settings, catalog CRUD, term ordering,
 break enforcement, preservation of existing subject hours and both print views.
 Production migration, deployment, and owner visual acceptance are not included
 in this change.
+
+## Campus Director management actions on Nad
+
+The director now manages years from **School Year → Actions**. The **Open**
+button selects the first term. **Manage terms** opens any term or edits the
+term list. Setting a current year selects its first term on sign-in. Archiving
+clears that default and keeps published schedules available. Restoring an
+archived year preserves its previous lock setting.
+
+- A year can be deleted when it has no curricula or unavailable periods and
+  is neither current nor read-only. Empty terms move with the year.
+- Copying a year always copies terms and optionally copies sections as drafts.
+  A section copy carries its details, adviser, signatories, subjects and saved
+  hours. Bookings, instructor assignments and weekly restrictions stay behind.
+- Use **Assign instructors** for lecture and lab before plotting. Meeting
+  forms start with those choices. Use the teacher and room actions to transfer
+  draft classes. Weekly restrictions apply only to the selected term. Manage
+  shared classes through the shared session editor.
+- Review the selected draft sections before publishing. Unpublish a section
+  to edit it in the director workspace. Reset clears ordinary meetings and
+  cannot be undone. Drafts without meetings can be deleted and restored.
+- **Activity & recycle bin** displays recent successful changes and allows
+  recovery of eligible deleted years and drafts. Restore the year first if
+  both were removed. This history does not store schedule versions.
+- Use the checkboxes for bulk actions. Print selected sections together and
+  use the browser's Save as PDF option for a multi-page Legal document.
+  Teacher and room usage reports include drafts and are for director review.
+- Unit conversions continue to affect new assignments. Use **Update assigned
+  hours** on a subject to review and apply revised minutes to selected drafts.
+
+### Upgrade from 0009
+
+Use the existing administrator backup and restore procedure before upgrading.
+The local MySQL container tools in `scripts/spa_backup.py` support `backup` and
+`verify-restore` into an empty recovery database. Do not expose database
+credentials or restoration commands through the browser.
+
+In the configured backend environment, review `python manage.py migrate --plan`
+and apply `python manage.py migrate`. Migration `0010_director_actions` adds
+three school year flags and the unavailable period, activity and recycle bin
+tables. All existing years start unlocked and unarchived with no default
+year selected. Serve the matching frontend build. No new dependencies are
+required. Verify the upgrade on an isolated copy of the campus database
+before deployment.

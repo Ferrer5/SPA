@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
+import ManagementActions, { ActionMenu, BulkBar } from './ManagementActions'
+import { nameOf, readOnly } from './actionClient'
 import PublishedSchedules from './PublishedSchedules'
 import MeetingEditor from './MeetingEditor'
 import ImportPreview from './ImportPreview'
@@ -96,12 +98,63 @@ function App() {
   const [selectedSubjectId, setSelectedSubjectId] = useState(null)
   const selectedSubject = selectedCurriculum?.curriculum_subjects?.find(item => item.id === selectedSubjectId)
 
+  const [task,setTask] = useState(null)
+  const [selected,setSelected] = useState([])
+  const [savedSettings,setSavedSettings] = useState({})
+  const [revision,setRevision] = useState(0)
+  const dirty = useRef(false)
+  const termYear = schoolYears.find(y => y.id === semesters.find(t => String(t.id) === String(semesterId))?.school_year)
+  const locked = readOnly(termYear)
+  const showAction = (kind, action, rows) => {setStatusMessage('');setTask({kind,action,rows})}
+  const check = row => <input type="checkbox" aria-label={'Select ' + nameOf(row)}
+    checked={selected.includes(row.id)} onChange={e => setSelected(e.target.checked ?
+      [...selected,row.id] : selected.filter(id => id !== row.id))}/>
+  const bulk = (kind,rows) => <BulkBar {...{kind,rows,selected,setSelected,locked,show:showAction}}/>
+  const menu = (kind,row) => <ActionMenu {...{kind,row,year:termYear,show:showAction}}/>
+  const discard = () => !dirty.current || window.confirm('Leave with unsaved changes?')
+  useEffect(() => {
+    function warn(event) {
+      if (dirty.current) { event.preventDefault(); event.returnValue = '' }
+    }
+    window.addEventListener('beforeunload',warn)
+    return () => window.removeEventListener('beforeunload',warn)
+  },[])
   const navigate = next => {
+    if (!discard()) return false
+    if (dirty.current) {
+      setSchoolYearName('')
+      setEditingTeacherId(null)
+      setEditingSubjectId(null)
+      setEditingRoomId(null)
+      setEditingClassTypeId(null)
+      setEditingSignatoryId(null)
+      setTeacherForm({first_name:'',middle_initial:'',last_name:''})
+      setSubjectForm({code:'',title:'',lec_units:0,lab_units:0})
+      setRoomForm({name:''})
+      setCurriculumForm({name:'',program:'',major:'',student_count:0,assignment:'',class_type:'',adviser:''})
+      setSignatoryForm({role:'',full_name:'',position:''})
+      setClassTypeForm({name:'',starts_at:'07:00',ends_at:'19:00'})
+      setSettings(savedSettings)
+      setImportFile(null)
+      setImportPreview(null)
+      setImportWorksheets([])
+      setImportHeaders([])
+    }
+    dirty.current = false
+    setSelected([])
+    setTask(null)
     setStatusMessage('')
     setSelectedSubjectId(null)
     setOpeningId(null)
     if (next === 'curriculums') setCurriculums(null)
     setView(next)
+    return true
+  }
+  const openTerm = id => {
+    if (navigate('curriculums')) {
+      setSemesterId(String(id))
+      setRevision(n => n+1)
+    }
   }
 
   useEffect(() => {
@@ -157,6 +210,10 @@ function App() {
     ])
     setSchoolYears(years)
     setSemesters(terms)
+    const current = years.find(y => y.is_current)
+    setSemesterId(previous => terms.some(t => String(t.id) === String(previous)) ? previous :
+      String(terms.find(t => t.school_year === current?.id)?.id || ''))
+    return {years, terms}
   }, [])
 
   const loadSignatoryDefaults = useCallback(async (signal) => {
@@ -174,6 +231,7 @@ function App() {
       ['programs', setPrograms],
     ]
     const records = await Promise.all(paths.map(([path]) => directorData(path, signal)))
+    setSavedSettings(records[paths.findIndex(([path]) => path === 'settings')])
     paths.forEach(([, setter], index) => setter(records[index]))
   }, [])
 
@@ -219,7 +277,7 @@ function App() {
         }
       })
     return () => { active = false }
-  }, [semesterId, view])
+  }, [semesterId, view, revision])
 
   const loadCurriculumDetail = async (curriculumId) => {
     const response = await fetch(`/api/management/curricula/${curriculumId}/`, { credentials: 'include' })
@@ -231,6 +289,26 @@ function App() {
     setSelectedCurriculum(data)
     setProgramChoice(data.program ?? '')
     return true
+  }
+
+  const afterAction = async message => {
+    if (task.action !== 'export') {
+      const [{years,terms}] = await Promise.all([loadManagementData(), loadP2Data(), loadSignatoryDefaults()])
+      if (task.action === 'current') {
+        setSemesterId(String(terms.find(t => t.school_year === years.find(y => y.is_current)?.id)?.id || ''))
+      }
+      if (view === 'curriculum') {
+        setSelectedSubjectId(null)
+        if (task.action === 'delete') {
+          setSelectedCurriculum(null)
+          setView('curriculums')
+        } else await loadCurriculumDetail(selectedCurriculum.id)
+      }
+      setRevision(n => n+1)
+    }
+    setTask(null)
+    setSelected([])
+    setStatusMessage(message,true)
   }
 
   const getCsrfToken = () => {
@@ -272,6 +350,7 @@ function App() {
   }
 
   const submitLogout = async () => {
+    if (!discard()) return
     await fetch('/api/csrf/', { credentials: 'include' })
     const response = await fetch('/api/management/auth/logout/', {
       method: 'POST',
@@ -284,6 +363,9 @@ function App() {
     }
     setSelectedCurriculum(null)
     setSelectedSubjectId(null)
+    dirty.current = false
+    setTask(null)
+    setSelected([])
     setSemesterId('')
     setOpeningId(null)
     setCurriculums(null)
@@ -314,7 +396,9 @@ function App() {
       setStatusMessage(message)
       return
     }
+    dirty.current = false
     setSchoolYearName('')
+    setStatusMessage('School year added.', true)
     await loadManagementData()
   }
 
@@ -343,12 +427,14 @@ function App() {
         setStatusMessage(body.detail || body.name?.[0] || 'Curriculum could not be created.')
       }
     } else {
+      dirty.current = false
       setCurriculumForm({ name: '', program: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
       await loadSignatoryDefaults()
       setSelectedSubjectId(null)
       setSelectedCurriculum(body)
       setProgramChoice(body.program ?? '')
       setView('curriculum')
+      await loadManagementData()
     }
   }
 
@@ -396,22 +482,6 @@ function App() {
     await loadCurriculumDetail(selectedCurriculum.id)
   }
 
-  const publishCurriculum = async () => {
-    if (!selectedCurriculum) return
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const response = await fetch(`/api/management/curricula/${selectedCurriculum.id}/publish/`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-    })
-    const body = await response.json()
-    if (!response.ok) setStatusMessage(body.detail || 'Curriculum could not be published.')
-    else {
-      setStatusMessage('Curriculum published.', true)
-      await loadCurriculumDetail(selectedCurriculum.id)
-    }
-  }
-
   const submitTeacher = async (event) => {
     event.preventDefault()
     await fetch('/api/csrf/', { credentials: 'include' })
@@ -428,19 +498,10 @@ function App() {
     if (!response.ok) setStatusMessage(body.detail || 'Teacher could not be saved.')
     else {
       setTeacherForm({ first_name: '', middle_initial: '', last_name: '' })
+      dirty.current = false
       setEditingTeacherId(null)
       await loadP2Data()
     }
-  }
-
-  const deactivateTeacher = async (teacherId) => {
-    await fetch('/api/csrf/', { credentials: 'include' })
-    await fetch(`/api/management/teachers/${teacherId}/`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-    })
-    await loadP2Data()
   }
 
   const submitRoom = async (event) => {
@@ -457,19 +518,10 @@ function App() {
     if (!response.ok) setStatusMessage(body.detail || body.name?.[0] || 'Room could not be saved.')
     else {
       setRoomForm({ name: '' })
+      dirty.current = false
       setEditingRoomId(null)
       await loadP2Data()
     }
-  }
-
-  const deactivateRoom = async (roomId) => {
-    await fetch('/api/csrf/', { credentials: 'include' })
-    await fetch(`/api/management/rooms/${roomId}/`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-    })
-    await loadP2Data()
   }
 
   const submitSubject = async (event) => {
@@ -486,19 +538,10 @@ function App() {
     if (!response.ok) setStatusMessage(body.detail || body.code?.[0] || 'Subject could not be saved.')
     else {
       setSubjectForm({ code: '', title: '', lec_units: 0, lab_units: 0 })
+      dirty.current = false
       setEditingSubjectId(null)
       await loadP2Data()
     }
-  }
-
-  const deactivateSubject = async (subjectId) => {
-    await fetch('/api/csrf/', { credentials: 'include' })
-    await fetch(`/api/management/subjects/${subjectId}/`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-    })
-    await loadP2Data()
   }
 
   const submitClassType = async (event) => {
@@ -518,6 +561,7 @@ function App() {
     }
     setClassTypeForm({ name: '', starts_at: '07:00', ends_at: '19:00' })
     setEditingClassTypeId(null)
+    dirty.current=false
     setStatusMessage('Class type saved.', true)
     await loadP2Data()
   }
@@ -536,12 +580,14 @@ function App() {
     })
     if (response.ok) {
       setSignatoryForm({ role: '', full_name: '', position: '' })
+      dirty.current = false
       setEditingSignatoryId(null)
       await loadP2Data()
     }
   }
 
   const removeSignatory = async (signatoryId) => {
+    if (!window.confirm('Remove this legacy signatory?')) return
     await fetch('/api/csrf/', { credentials: 'include' })
     await fetch(`/api/management/signatories/${signatoryId}/`, {
       method: 'DELETE',
@@ -560,7 +606,7 @@ function App() {
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
       body: JSON.stringify(Object.fromEntries(['campus_name','school_address'].map(key => [key, settings[key]]))),
     })
-    if (response.ok) { const saved = await response.json(); setSettings(saved); setSchoolInfo(saved) }
+    if (response.ok) { const saved = await response.json(); setSettings(saved); setSavedSettings(saved); setSchoolInfo(saved); dirty.current = false }
     setStatusMessage(response.ok ? 'School settings saved.' : 'School settings could not be saved.', response.ok)
   }
 
@@ -653,6 +699,7 @@ function App() {
     if (!response.ok || !body.confirmed) {
       throw new Error(body.detail || body.errors?.[0] || 'Import blocked. Preview the file again.')
     }
+    dirty.current=false
     setStatusMessage(`Imported ${body.imported_count} ${body.imported_count === 1 ? 'subject' : 'subjects'}.`, true)
     await loadP2Data()
   }
@@ -754,7 +801,12 @@ function App() {
       )}
 
       {managing && (
-        <div className="director-layout">
+        <div className="director-layout" onChangeCapture={e => {
+          if (!task && e.target.closest('.p2-form, .school-year-form, .meeting-fields')) dirty.current = true
+        }}>
+          {task && <ManagementActions task={task} close={() => setTask(null)} onSaved={afterAction}
+            years={schoolYears} teachers={managementTeachers} shifts={classTypes} refresh={loadManagementData}
+            {...{semesters,programs,rooms,semesterId,openTerm}}/>}
           <DirectorNav view={view} navigate={navigate} />
 
           {view === 'director' && (
@@ -763,19 +815,29 @@ function App() {
               <h1 tabIndex={-1}>School Years</h1>
               <Overview teachers={managementTeachers} rooms={rooms} subjects={subjects} navigate={navigate} />
               <h2>Add a school year</h2>
-              <p>New school years start with two semesters. Manage additional academic terms in School Settings.</p>
+              <p>New school years start with two semesters. Use Actions to manage terms or copy a year.</p>
               <RecordForm className="school-year-form" onSubmit={createSchoolYear}>
                 <label>School year<input value={schoolYearName} onChange={(event) => setSchoolYearName(event.target.value)} placeholder="2026-2027" /></label>
                 <button type="submit">New</button>
               </RecordForm>
               {feedback}
-              <h2>School years on file</h2>
+              <div className="list-heading"><h2>School years on file</h2>
+                <button type="button" onClick={() => showAction('history','history',[])}>Activity &amp; recycle bin</button>
+              </div>
               <div className="folder-list">
                 {!schoolYears.length && <EmptyRecords illustrated>Add your first school year to start a curriculum.</EmptyRecords>}
-                {schoolYears.map(year => (
+                {[...schoolYears].sort((a,b) => Number(a.archived)-Number(b.archived)).map(year => (
                   <article key={year.id}>
-                    <strong>{year.name}</strong>
-                    <span>{semesters.filter(semester => semester.school_year === year.id).length} academic terms</span>
+                    <div className="year-title"><strong>{year.name}</strong>
+                      {year.is_current && <span>Current</span>}{year.archived && <span>Archived</span>}{year.locked && <span>Locked</span>}
+                      <small>{year.semester_count} academic terms · {year.curriculum_count} curriculums</small>
+                    </div>
+                    <button type="button" className="year-open" onClick={() => {
+                      const first = semesters.find(t => t.school_year === year.id)
+                      if (first) openTerm(first.id)
+                      else showAction('years','terms',[year])
+                    }}>Open</button>
+                    {menu('years',year)}
                   </article>
                 ))}
               </div>
@@ -791,18 +853,21 @@ function App() {
                 <label>Middle initial<input placeholder="Middle initial" value={teacherForm.middle_initial} onChange={(event) => setTeacherForm({...teacherForm, middle_initial: event.target.value})} /></label>
                 <label>Last name<input placeholder="Last name" value={teacherForm.last_name} onChange={(event) => setTeacherForm({...teacherForm, last_name: event.target.value})} /></label>
                 <button type="submit">{editingTeacherId ? 'Save' : 'Add'}</button>
+                {editingTeacherId && <button type="button" onClick={() => {dirty.current=false; setEditingTeacherId(null);setTeacherForm({ first_name:'', middle_initial:'', last_name:'' });setStatusMessage('')}}>Cancel</button>}
               </RecordForm>
               {feedback}
+              {bulk('teachers',managementTeachers)}
               <RecordList rows={managementTeachers} name={row => [row.first_name, row.middle_initial, row.last_name].filter(Boolean).join(' ')} empty="No teachers yet. Add a teacher above.">
                 {(teacher) => (
                   <article key={teacher.id}>
+                    {check(teacher)}
                     <span>{teacher.first_name} {teacher.middle_initial} {teacher.last_name}</span>
                     {teacher.is_active ? (
                       <>
                         <button type="button" onClick={() => { setEditingTeacherId(teacher.id); setTeacherForm({ first_name: teacher.first_name, middle_initial: teacher.middle_initial, last_name: teacher.last_name }) }}>Edit</button>
-                        <button type="button" onClick={() => deactivateTeacher(teacher.id)}>Deactivate</button>
                       </>
                     ) : <span>Inactive</span>}
+                    {menu('teachers',teacher)}
                   </article>
                 )}
               </RecordList>
@@ -819,18 +884,21 @@ function App() {
                 <label>LEC units<input type="number" min="0" placeholder="LEC units" value={subjectForm.lec_units} onChange={(event) => setSubjectForm({...subjectForm, lec_units: Number(event.target.value)})} /></label>
                 <label>LAB units<input type="number" min="0" placeholder="LAB units" value={subjectForm.lab_units} onChange={(event) => setSubjectForm({...subjectForm, lab_units: Number(event.target.value)})} /></label>
                 <button type="submit">{editingSubjectId ? 'Save' : 'Add'}</button>
+                {editingSubjectId && <button type="button" onClick={() => {dirty.current=false; setEditingSubjectId(null);setSubjectForm({ code:'', title:'', lec_units:0, lab_units:0 });setStatusMessage('')}}>Cancel</button>}
               </RecordForm>
               {feedback}
+              {bulk('subjects',subjects)}
               <RecordList rows={subjects} name={row => row.code + ' ' + row.title} empty="Add a subject above or use Subject Import.">
                 {(subject) => (
                   <article key={subject.id}>
+                    {check(subject)}
                     <span>{subject.code} - {subject.title} ({subject.total_units} units, {remainingHours(subject.hours_per_week)} hours)</span>
                     {subject.is_active ? (
                       <>
                         <button type="button" onClick={() => { setEditingSubjectId(subject.id); setSubjectForm({ code: subject.code, title: subject.title, lec_units: subject.lec_units, lab_units: subject.lab_units }) }}>Edit</button>
-                        <button type="button" onClick={() => deactivateSubject(subject.id)}>Deactivate</button>
                       </>
                     ) : <span>Inactive</span>}
+                    {menu('subjects',subject)}
                   </article>
                 )}
               </RecordList>
@@ -844,6 +912,7 @@ function App() {
               <div className="curriculum-browser">
                 <label className="term-picker">School year and academic term
                   <select required value={semesterId} onChange={(event) => {
+                    setSelected([])
                     setCurriculums(null)
                     setOpeningId(null)
                     setSemesterId(event.target.value)
@@ -860,24 +929,33 @@ function App() {
                 </label>
                 {!semesters.length && <EmptyRecords>Add a school year before creating a curriculum.</EmptyRecords>}
                 {semesterId && !curriculums && <DirectorLoading>Loading curriculums…</DirectorLoading>}
+                {locked && <p>This year is read-only. Use School Year actions to restore or unlock it.</p>}
+                {semesterId && bulk('curricula',curriculums)}
                 {openingId && <DirectorLoading>Opening curriculum…</DirectorLoading>}
                 {semesterId && curriculums && !openingId && (
                   <div className="folder-list">
                     {!curriculums.length && !statusMessage && <EmptyRecords>No curriculums in this semester yet.</EmptyRecords>}
                     {curriculums.map(curriculum => (
                       <article key={curriculum.id}>
+                        {check(curriculum)}
                         <button type="button" onClick={() => {
                           setSelectedSubjectId(null)
                           setStatusMessage('')
+                          if (!discard()) return
+                          if (dirty.current) setCurriculumForm({name:'',program:'',major:'',student_count:0,assignment:'',class_type:'',adviser:''})
+                          dirty.current = false
+                          setSelected([])
                           setOpeningId(curriculum.id)
                         }}>{curriculum.name}</button>
                         <span className="record-status" data-status={curriculum.status}>{curriculum.status}</span>
+                        {menu('curricula',curriculum)}
                       </article>
                     ))}
                   </div>
                 )}
               </div>
               {feedback}
+              {!locked && <>
               <h2>Create a curriculum</h2>
               <RecordForm className="p2-form curriculum-form" onSubmit={createCurriculum}>
                 <label>Curriculum name<input placeholder="Curriculum name" value={curriculumForm.name} onChange={(event) => setCurriculumForm({...curriculumForm, name: event.target.value})} /></label>
@@ -914,7 +992,7 @@ function App() {
                   </fieldset>
                 ))}
                 <button type="submit" disabled={!semesterId || Boolean(openingId)}>New Curriculum</button>
-              </RecordForm>
+              </RecordForm></>}
             </section>
           )}
 
@@ -923,23 +1001,27 @@ function App() {
               <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('curriculums')}>Back to curriculums</button> / {selectedCurriculum.name}</nav>
               <h1 tabIndex={-1}>{selectedCurriculum.name}</h1>
               <p><span className="record-status" data-status={selectedCurriculum.status}>{selectedCurriculum.status}</span> {selectedCurriculum.student_count} students · {selectedCurriculum.major || 'No major'}</p>
-              <RecordForm className="p2-form" onSubmit={async event => {
+              {!locked && selectedCurriculum.status === 'Draft' && <RecordForm className="p2-form" onSubmit={async event => {
                 event.preventDefault()
                 try {
                   await fetch('/api/csrf/', {credentials:'include'})
                   const response = await fetch('/api/management/curricula/' + selectedCurriculum.id + '/', {method:'PATCH',credentials:'include',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()},body:JSON.stringify({program:programChoice || null})})
                   if (!response.ok) throw new Error('Program could not be saved.')
-                  const saved = await response.json();setSelectedCurriculum(saved);setProgramChoice(saved.program ?? '');setStatusMessage('Program saved.',true)
+                  const saved = await response.json();setSelectedCurriculum(saved);setProgramChoice(saved.program ?? '');dirty.current=false;setStatusMessage('Program saved.',true)
                 } catch (error) {setStatusMessage(error.message)}
               }}>
                 <label>Program<select aria-label="Program" value={programChoice} onChange={e=>setProgramChoice(e.target.value)}><option value="">Unassigned</option>{programs.map(p=><option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}</select></label>
                 <button type="submit" disabled={String(programChoice) === String(selectedCurriculum.program ?? '')}>Save program</button>
-              </RecordForm>
+              </RecordForm>}
               <p><strong>{selectedCurriculum.total_units}</strong> units | <strong>{remainingHours(selectedCurriculum.hours_per_week)}</strong> hours/week | <strong>{selectedCurriculum.preparations}</strong> {selectedCurriculum.preparations === 1 ? 'preparation' : 'preparations'}</p>
               <div className="curriculum-actions">
-                <button type="button" onClick={publishCurriculum}>Publish</button>
+                {menu('curricula',selectedCurriculum)}
+                {!locked && selectedCurriculum.status === 'Draft' &&
+                  <button type="button" onClick={() => showAction('curricula','publish',[selectedCurriculum])}>Publish</button>}
                 <a href={`/api/management/curricula/${selectedCurriculum.id}/print/?semester=${selectedCurriculum.semester}`} target="_blank" rel="noreferrer">Print / Save PDF</a>
               </div>
+              {locked || selectedCurriculum.status === 'Published' ?
+                <p>{locked ? 'This school year is read-only.' : 'Unpublish this section from Actions before editing the schedule.'}</p> : <>
               <h2>Subject catalog</h2>
               <input type="search" aria-label="Search subjects" placeholder="Search subjects" value={subjectSearch} onChange={(event) => setSubjectSearch(event.target.value)} />
               <div className="master-list subject-catalog">
@@ -950,24 +1032,29 @@ function App() {
                   </article>
                 ))}
               </div>
+              </>}
               <h2>Selected Subjects</h2>
               <div className="master-list selected-subjects">
                 {!selectedCurriculum.curriculum_subjects?.length && <EmptyRecords>Select a subject from the catalog to schedule its meetings.</EmptyRecords>}
                 {(selectedCurriculum.curriculum_subjects || []).map((item) => (
                   <article key={item.id} className={selectedSubjectId === item.id ? 'selected' : ''}>
                     <span>{item.subject_code} - {item.subject_title}: LEC {remainingHours(item.lec_remaining)}/{remainingHours(item.copied_lec_hours)} remaining, LAB {remainingHours(item.lab_remaining)}/{remainingHours(item.copied_lab_hours)} remaining</span>
+                    {!locked && selectedCurriculum.status === 'Draft' && <>
                     <button type="button" onClick={() => removeCurriculumSubject(item)}>Remove</button>
-                    <button type="button" onClick={() => { setStatusMessage(''); setSelectedSubjectId(item.id) }}>Select the Teacher and Schedule</button>
+                    <button type="button" onClick={() => {
+                      if (selectedSubjectId === item.id || !discard()) return
+                      dirty.current=false; setStatusMessage(''); setSelectedSubjectId(item.id)
+                    }}>Select the Teacher and Schedule</button></>}
                   </article>
                 ))}
               </div>
               {feedback}
-              {selectedSubject && (
+              {selectedSubject && !locked && selectedCurriculum.status === 'Draft' && (
                 <EditorRegion key={selectedSubject.id}>
                   <MeetingEditor subject={selectedSubject} semester={selectedCurriculum.semester}
                     dayStart={classTypes.find(type => type.id === selectedCurriculum.class_type)?.starts_at.slice(0, 5)}
                     teachers={managementTeachers} rooms={rooms} getCsrfToken={getCsrfToken}
-                    onRefresh={() => loadCurriculumDetail(selectedCurriculum.id)}
+                    onRefresh={() => {dirty.current=false; return loadCurriculumDetail(selectedCurriculum.id)}}
                     onClearStatus={() => setStatusMessage('')} />
                 </EditorRegion>
               )}
@@ -981,18 +1068,21 @@ function App() {
               <RecordForm className="p2-form" onSubmit={submitRoom}>
                 <label>Room name<input placeholder="Room name" value={roomForm.name} onChange={(event) => setRoomForm({ name: event.target.value })} /></label>
                 <button type="submit">{editingRoomId ? 'Save' : 'Add'}</button>
+                {editingRoomId && <button type="button" onClick={() => {dirty.current=false; setEditingRoomId(null);setRoomForm({ name:'' });setStatusMessage('')}}>Cancel</button>}
               </RecordForm>
               {feedback}
+              {bulk('rooms',rooms)}
               <RecordList rows={rooms} name={row => row.name} empty="No rooms yet. Add a room above.">
                 {(room) => (
                   <article key={room.id}>
+                    {check(room)}
                     <span>{room.name}</span>
                     {room.is_active ? (
                       <>
                         <button type="button" onClick={() => { setEditingRoomId(room.id); setRoomForm({ name: room.name }) }}>Edit</button>
-                        <button type="button" onClick={() => deactivateRoom(room.id)}>Deactivate</button>
                       </>
                     ) : <span>Inactive</span>}
+                    {menu('rooms',room)}
                   </article>
                 )}
               </RecordList>
@@ -1027,6 +1117,12 @@ function App() {
                   </span>
                 </label>
                 <button type="submit" disabled={!importFile || !importHeaders.length || !!importProgress}>Preview</button>
+                {importFile && <button type="button" disabled={!!importProgress} onClick={e => {
+                  e.target.form.querySelector('input[type=file]').value=''
+                  setImportFile(null);setImportPreview(null);setImportWorksheets([]);setImportWorksheet('')
+                  setImportHeaders([]);setImportMapping({code:'',title:'',lec_units:'',lab_units:''});setStatusMessage('')
+                  dirty.current=false
+                }}>Reset import</button>}
               </RecordForm>
               {importProgress && <DirectorLoading fields={!importHeaders.length}>{importProgress}</DirectorLoading>}
               {importWorksheets.length > 0 && (
@@ -1066,6 +1162,7 @@ function App() {
               <RecordForm className="p2-form" onSubmit={saveSettings}>
                  {[['campus_name','Campus name'],['school_address','School address']].map(([key,label]) => <label key={key}>{label}<input required={key !== 'campus_name'} value={settings[key] || ''} onChange={e=>setSettings({...settings,[key]:e.target.value})}/></label>)}
                 <button type="submit">Save school information</button>
+                <button type="button" onClick={() => {setSettings(savedSettings);dirty.current=false;setStatusMessage('')}}>Cancel changes</button>
               </RecordForm>
               <h2>Class types</h2>
               <RecordForm className="p2-form" onSubmit={submitClassType}>
@@ -1073,12 +1170,13 @@ function App() {
                 <label>Start time<input type="time" value={classTypeForm.starts_at} onChange={(event) => setClassTypeForm({...classTypeForm, starts_at: event.target.value})} /></label>
                 <label>End time<input type="time" value={classTypeForm.ends_at} onChange={(event) => setClassTypeForm({...classTypeForm, ends_at: event.target.value})} /></label>
                 <button type="submit">{editingClassTypeId ? 'Save class type' : 'Add Class Type'}</button>
-                {editingClassTypeId && <button type="button" onClick={()=>{setEditingClassTypeId(null);setClassTypeForm({name:'',starts_at:'07:00',ends_at:'19:00'})}}>Cancel</button>}
+                {editingClassTypeId && <button type="button" onClick={()=>{dirty.current=false;setEditingClassTypeId(null);setClassTypeForm({name:'',starts_at:'07:00',ends_at:'19:00'})}}>Cancel</button>}
               </RecordForm>
               <div className="master-list">
-                {classTypes.map((classType) => <article key={classType.id}><span>{classType.name}: {classType.starts_at}-{classType.ends_at}</span><button type="button" onClick={()=>{setEditingClassTypeId(classType.id);setClassTypeForm({name:classType.name,starts_at:classType.starts_at.slice(0,5),ends_at:classType.ends_at.slice(0,5)})}}>Edit</button></article>)}
+                {classTypes.map((classType) => <article key={classType.id}><span>{classType.name}: {classType.starts_at}-{classType.ends_at}</span><button type="button" onClick={()=>{setEditingClassTypeId(classType.id);setClassTypeForm({name:classType.name,starts_at:classType.starts_at.slice(0,5),ends_at:classType.ends_at.slice(0,5)})}}>Edit</button>
+                  <button type="button" onClick={() => showAction('class-types','usage',[classType])}>View schedules</button></article>)}
               </div>
-              <CampusConfiguration key={classTypes.map(t=>t.id+':'+t.starts_at+':'+t.ends_at).join(',')} schoolYears={schoolYears} classTypes={classTypes} onRefresh={async ()=>{await Promise.all([loadManagementData(),directorData('subjects').then(setSubjects),directorData('programs').then(setPrograms)])}} />
+              <CampusConfiguration markDirty={value => {dirty.current=value}} showAction={showAction} openTerm={openTerm} key={classTypes.map(t=>t.id+':'+t.starts_at+':'+t.ends_at).join(',')} schoolYears={schoolYears} classTypes={classTypes} onRefresh={async ()=>{await Promise.all([loadManagementData(),directorData('subjects').then(setSubjects),directorData('programs').then(setPrograms)])}} />
               <h2>Legacy signatories</h2>
               <p>Set names and positions on the new curriculum form. These legacy records do not change schedule PDFs.</p>
               <RecordForm className="p2-form" onSubmit={submitSignatory}>
@@ -1086,6 +1184,7 @@ function App() {
                 <label>Full name<input placeholder="Full name (pending approval)" value={signatoryForm.full_name} onChange={(event) => setSignatoryForm({...signatoryForm, full_name: event.target.value})} /></label>
                 <label>Position<input placeholder="Position (pending approval)" value={signatoryForm.position} onChange={(event) => setSignatoryForm({...signatoryForm, position: event.target.value})} /></label>
                 <button type="submit">{editingSignatoryId ? 'Save Signatory' : 'Add Signatory'}</button>
+                {editingSignatoryId && <button type="button" onClick={() => {dirty.current=false; setEditingSignatoryId(null);setSignatoryForm({ role:'', full_name:'', position:'' });setStatusMessage('')}}>Cancel</button>}
               </RecordForm>
               <div className="master-list">
                 {signatories.map((signatory) => (

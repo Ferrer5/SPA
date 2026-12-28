@@ -27,7 +27,15 @@ class SchoolYearSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SchoolYear
-        fields = ['id', 'name', 'semester_count', 'curriculum_count', 'needs_schedule_count']
+        read_only_fields = ['is_current', 'archived', 'locked']
+        fields = ['id', 'name', 'semester_count', 'curriculum_count', 'needs_schedule_count', *read_only_fields]
+
+    def validate_name(self, name):
+        if not name.isascii() or len(name) != 9 or name[4] != '-' or not (name[:4] + name[5:]).isdigit():
+            raise serializers.ValidationError('Use YYYY-YYYY format.')
+        if int(name[5:]) != int(name[:4]) + 1:
+            raise serializers.ValidationError('The end year must be one year after the start year.')
+        return name
 
 
 class SemesterSerializer(serializers.ModelSerializer):
@@ -174,13 +182,15 @@ class SchoolSettingsSerializer(serializers.ModelSerializer):
             'header_logo',
             'footer_logo',
         ]
-
-
-    def validate(self, attrs):
-        # Accept legacy clients without allowing an obsolete header to override new profile edits.
-        if 'header_text' in attrs and 'campus_name' not in attrs:
-            attrs['campus_name'] = attrs['header_text'][:200]
-        return attrs
+        read_only_fields = [
+            'id',
+            'header_text',
+            'logo_files',
+            'footer_logo_files',
+            'print_options',
+            'header_logo',
+            'footer_logo',
+        ]
 
 
 class PublicCurriculumSerializer(serializers.ModelSerializer):

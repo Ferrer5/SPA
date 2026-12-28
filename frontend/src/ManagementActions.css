@@ -1,0 +1,68 @@
+.director-main select.action-menu {
+  width: 124px;
+  padding: 8px 12px;
+  text-overflow: ellipsis;
+  border: 1px solid #a8bfd6;
+  background: #f6f9fc;
+  color: #194a77;
+  font-weight: 600;
+  cursor: pointer;
+}
+.director-main select.action-menu option { color: #14283d; background: white; }
+.director-main input[type=checkbox] { width: 18px; min-height: 18px; height: 18px; accent-color: #1a4a7a; flex: none; }
+.director-main .master-list article > input + span { flex: 1 1 200px; }
+.director-main .folder-list .year-open { flex: none; padding: 10px; }
+.year-title { flex: 1 1 180px; }
+.year-title small, .action-line small { display: block; font-size: 14px; color: #496277; margin-top: 3px; }
+.year-title > span { margin-left: 8px; font-size: 13px; background: #e7f1f8; color: #174a72; padding: 3px 8px; border-radius: 12px; }
+.list-heading, .bulk-bar, .director-main .bulk-bar label, .director-dialog header,
+.director-dialog .action-line { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.director-main .list-heading { margin: 26px 0 12px; justify-content: space-between; }
+.director-main .list-heading h2 { margin: 0; }
+.bulk-bar { margin: 16px 0; padding: 10px; background: #f3f7fa; border-radius: 10px; font-size: 14px; color: #445c73; }
+.director-main .bulk-bar select { margin-left: auto; width: 153px; }
+.director-main .bulk-bar select:disabled { cursor: default; opacity: .65; }
+.director-dialog button, .bulk-bar button, .list-heading button {
+  cursor: pointer; background: white; border: 1px solid #a8bfd6; border-radius: 9px; color: var(--navy);
+  padding: 10px 14px; min-height: 44px; font-weight: 600; font-size: 15px;
+}
+.director-dialog.director-main {
+  margin: auto; padding: 0 24px 24px; width: min(700px,94vw); max-width: 94vw; max-height: 88dvh;
+  border: none; color: #14283d; line-height: 1.5; overflow: auto; overscroll-behavior: contain;
+}
+.director-dialog::backdrop { background: #081d34a6; }
+.director-dialog header { position: sticky; top: 0; z-index: 1; justify-content: space-between; background: white; padding: 16px 0; border-bottom: 1px solid #dde6ef; }
+.director-dialog header h2 { margin: 0; flex: 1; min-width: 150px; }
+.director-dialog .action-caption { font-weight: 600; margin-block: 16px; }
+.director-dialog .action-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); }
+.director-dialog fieldset { margin: 12px 0; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.director-dialog fieldset.action-body { border: 0; margin: 0; padding: 0; }
+.director-dialog .action-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 8px 0; }
+.director-dialog .action-card :is(h3,p) { margin: 4px 0; }
+.director-dialog .action-line { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.director-dialog .action-line span { flex: 1; font-weight: 400; font-size: 15px; }
+.director-dialog footer { display: flex; justify-content: end; margin-top: 16px; }
+.director-dialog button.primary { background: var(--navy); color: white; border: none; }
+.director-dialog button.danger { background: #a02b2b; color: white; border: none; }
+.director-dialog button:disabled { opacity: .6; }
+.director-dialog.printing { width: min(900px,94vw); }
+.section-previews { overflow: auto; max-height: 55vh; margin: 18px 0; }
+.section-previews iframe { display: block; border: 0; width: 8.5in; height: 14in; margin-bottom: 12px; }
+@media (max-width: 600px) {
+  .director-dialog.director-main { padding: 0 14px 18px; }
+  .director-main .master-list article > input + span, .year-title { flex-basis: calc(100% - 40px); }
+  .director-main .folder-list .year-open { flex: 1; }
+}
+@media print {
+  @page { size: 8.5in 14in; margin: 0; }
+  body:has(.director-dialog[open]) :is(.app-header, .director-layout > :not(dialog), .director-dialog > :not(.section-previews,.resource-print)) { display: none !important; }
+  body:has(.director-dialog[open]) :is(.director-shell, .director-layout, .director-dialog.director-main, .section-previews) {
+    display: block; position: static; margin: 0; padding: 0; height: auto; max-height: none; width: 100%;
+    max-width: none; overflow: visible; box-shadow: none; border-radius: 0;
+  }
+  .director-dialog::backdrop { display: none; }
+  .section-previews iframe { margin: 0; break-inside: avoid; break-after: page; }
+  .section-previews iframe:last-child { break-after: auto; }
+  .resource-print { padding: .45in; }
+  .resource-print .action-line { break-inside: avoid; }
+}
