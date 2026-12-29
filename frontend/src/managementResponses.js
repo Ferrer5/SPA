@@ -1,3 +1,18 @@
+export async function logoutDirector(getCsrfToken) {
+  const csrf = await fetch('/api/csrf/', { credentials: 'include', cache: 'no-store' })
+  if (!csrf.ok) throw new Error('Could not refresh the session token.')
+  const token = getCsrfToken()
+  if (!token) throw new Error('Missing session token.')
+  const response = await fetch('/api/management/auth/logout/', {
+    method: 'POST', credentials: 'include', headers: { 'X-CSRFToken': token },
+  })
+  // A previous request may have logged out even if the response was lost.
+  if ([401, 403].includes(response.status) && !await hasDirectorSession()) return
+  if (!response.ok || (await response.json())?.detail !== 'Logged out.') {
+    throw new Error('Could not confirm log out.')
+  }
+}
+
 export async function hasDirectorSession(signal) {
   const response = await fetch('/api/management/status/', {
     credentials: 'include', cache: 'no-store', signal,

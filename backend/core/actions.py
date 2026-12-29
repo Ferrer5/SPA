@@ -13,7 +13,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from . import views
-from .director import Conflict, draft, editable, protect_bookings, record
+from .director import Conflict, check_booked_instructor, draft, editable, protect_bookings, record
 from .models import (
     BreakPeriod, Curriculum, CurriculumSubject, DirectorActivity,
     Meeting, Program, RecycledRecord, Room, SchedulingSettings, SchoolYear,
@@ -192,9 +192,7 @@ def save_instructors(section, data):
             if kind not in values or not item.required_minutes(kind.upper()):
                 continue
             teacher = get_object_or_404(Teacher, pk=identifier(values[kind]), is_active=True) if values[kind] else None
-            bookings = item.meetings.filter(component=kind.upper())
-            if bookings.exclude(instructor=teacher).exists():
-                raise Conflict('Use Reassign classes to transfer existing meetings first.')
+            check_booked_instructor(item, kind.upper(), teacher)
             setattr(item, kind + '_instructor', teacher)
         item.save(update_fields=['lec_instructor', 'lab_instructor'])
 

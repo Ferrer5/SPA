@@ -142,11 +142,13 @@ def freeze_signatures(section, user, authorize, state, print_digest):
     return ', '.join(f'{label} #{images[key].asset_id}' for key, label in ROLE_LABELS.items()) if authorize else ''
 
 
-def signed_copy(section, dto):
+def verified_document(section, dto, *, include_images=False):
     if section.status != 'Published':
         raise Conflict('Drafts are unsigned.')
-    signed = {s.role: s for s in section.signatory_snapshots.select_related('asset', 'asset__official')
-              if s.asset_id and s.authorized_by_id}
+    entries = section.signatory_snapshots.select_related('asset__official')
+    if not include_images:
+        entries = entries.defer('asset__png')
+    signed = {s.role: s for s in entries if s.asset_id and s.authorized_by_id}
     if set(signed) != set(ROLE_LABELS):
         raise Conflict('This schedule was published for physical signing.')
     fingerprint = digest(dto)
@@ -156,13 +158,18 @@ def signed_copy(section, dto):
         dto = dict(dto, major=section.major, assignment=section.assignment)
         del dto['programTitle']
         fingerprint = digest(dto)
-    for key, entry in signed.items():
-        label = ROLE_LABELS[key]
+    for entry in signed.values():
         official = entry.asset.official
         if (entry.print_digest != fingerprint or entry.full_name != official.full_name
                 or entry.position != official.position):
             raise Conflict('The printed details changed. Recheck the schedule and authorize it again.')
-        dto['signatories'][label]['signature'] = {
+    return dto, signed
+
+
+def signed_copy(section, dto):
+    dto, signed = verified_document(section, dto, include_images=True)
+    for key, entry in signed.items():
+        dto['signatories'][ROLE_LABELS[key]]['signature'] = {
             'src': 'data:image/png;base64,' + base64.b64encode(entry.asset.png).decode('ascii'),
             **{k: getattr(entry, k) for k in PLACEMENT},
         }

@@ -2,6 +2,9 @@ import { hasSignatures, roles } from './curriculumFlow'
 
 export function SignatureStatus({ section }) {
   const missing = roles.filter(([role]) => !section.signature_images?.available?.includes(role))
+  if (section.status === 'Published' && section.signature_images?.invalid) return <p className="ink-availability" role="alert">
+    Signed copy unavailable. Unpublish, review and authorize the schedule again.
+  </p>
   if (section.status === 'Published') return <p className="ink-availability">
     {missing.length ? 'Published for physical signing.' : 'Signed director copy available in the print preview.'} Public copies are unsigned.
   </p>

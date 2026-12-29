@@ -68,6 +68,9 @@ export default function CurriculumInstructors({ section, teachers, rows, assign,
       <th>Subject</th><th>Component</th><th>Weekly time</th><th>Instructor</th><th>Projected load</th>
     </tr></thead><tbody>{visible.map(r => {
       const booked = r.meetings[0]?.instructor
+      const mixed = r.meetings.some(m => m.instructor !== booked)
+      const mismatch = booked && r.instructor && booked !== r.instructor
+      const match = teachers.find(t => t.id === booked && t.is_active)
       const label = r.item.subject_code+' '+r.component
       return <tr key={r.key}>
         {!readonly && <td><input type="checkbox" aria-label={'Select '+label} checked={checked.includes(r.key)}
@@ -78,7 +81,15 @@ export default function CurriculumInstructors({ section, teachers, rows, assign,
         <td><select aria-label={label+' instructor'} value={r.instructor || ''} disabled={readonly || !!(booked && r.instructor)}
           onChange={e => assign([r.key],Number(e.target.value) || null)}>
           <option value="" disabled={!!booked}>Unassigned</option>{options(r.instructor,booked)}
-        </select>{booked && <small>Booked</small>}</td>
+        </select>
+          {mixed ? <small role="alert">Different instructors are booked. Correct the meetings in Schedule.</small>
+            : mismatch ? <>
+              <small role="alert">The booked instructor differs from this assignment.</small>
+              {!readonly && match && <button type="button" className="flow-link" onClick={() => assign([r.key],booked)}>
+                Assign {teacherName(match)} to match bookings
+              </button>}
+            </> : booked ? <small>Booked</small> : null}
+        </td>
         <td>{load(r.instructor)}</td>
       </tr>
     })}</tbody></table></div>

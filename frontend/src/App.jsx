@@ -9,7 +9,7 @@ import CurriculumWorkspace from './CurriculumWorkspace'
 import CurriculumList from './CurriculumList'
 import SubjectCatalog from './SubjectCatalog'
 import CampusConfiguration from './CampusConfiguration'
-import { directorData, hasDirectorSession } from './managementResponses'
+import { directorData, hasDirectorSession, logoutDirector } from './managementResponses'
 import './DirectorActions.css'
 import { DirectorNav, WorkspaceSkeleton } from './DirectorWorkspace'
 import { ResourceDirectory, YearsDirectory } from './Directory'
@@ -33,6 +33,7 @@ function App() {
   const shell = useRef(null)
   const [showIntro, setShowIntro] = useState(true)
   const [sessionCheck, setSessionCheck] = useState('checking')
+  const [logoutState, setLogoutState] = useState('idle')
   const [view, setView] = useState('public')
   const managing = view !== 'public' && view !== 'login'
   const [loadingWorkspace, setLoadingWorkspace] = useState(false)
@@ -65,6 +66,7 @@ function App() {
   const [schoolInfo, setSchoolInfo] = useState({ campus_name: 'Ginatilan' })
   const [programs, setPrograms] = useState([])
   const [curriculums, setCurriculums] = useState(null)
+  const [curriculaError, setCurriculaError] = useState(false)
   const [selectedCurriculum, setSelectedCurriculum] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -102,6 +104,7 @@ function App() {
     setOpeningId(null)
     if (next === 'curriculums') {
       setCurriculums(null)
+      setCurriculaError(false)
       setRevision(n => n+1)
     }
     setView(next)
@@ -217,20 +220,21 @@ function App() {
 
   useEffect(() => {
     if (!semesterId || view !== 'curriculums') return
-    let active = true
-    fetch(`/api/management/semesters/${semesterId}/curricula/`, { credentials: 'include' })
-      .then(response => {
-        if (!response.ok) throw new Error('Could not load this semester.')
-        return response.json()
+    const controller = new AbortController()
+    const { signal } = controller
+    directorData(`semesters/${semesterId}/curricula`, signal)
+      .then(rows => {
+        if (signal.aborted) return
+        if (!Array.isArray(rows)) throw new Error('Invalid curriculum list.')
+        setCurriculaError(false)
+        setCurriculums(rows)
       })
-      .then(rows => { if (active) setCurriculums(rows) })
-      .catch(error => {
-        if (active) {
-          setCurriculums([])
-          setStatusMessage(error.message)
-        }
+      .catch(() => {
+        if (signal.aborted) return
+        setCurriculums(null)
+        setCurriculaError(true)
       })
-    return () => { active = false }
+    return () => controller.abort()
   }, [semesterId, view, revision])
 
   const loadCurriculumDetail = async (curriculumId) => {
@@ -304,17 +308,16 @@ function App() {
   }
 
   const submitLogout = async () => {
-    if (!discard()) return
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const response = await fetch('/api/management/auth/logout/', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'X-CSRFToken': getCsrfToken() },
-    })
-    if (!response.ok) {
-      setStatusMessage('Log out failed. Please retry.')
+    if (logoutState === 'pending' || !discard()) return
+    setLogoutState('pending')
+    try {
+      await logoutDirector(getCsrfToken)
+    } catch {
+      setLogoutState('failed')
       return
     }
+    setLogoutState('idle')
+    setCurriculaError(false)
     setSelectedCurriculum(null)
     dirty.current = false
     setTask(null)
@@ -386,11 +389,11 @@ function App() {
           {loadingWorkspace || sessionCheck === 'checking' ? (
             <span className="workspace-account-placeholder" aria-hidden="true" />
           ) : managing ? (
-            <button type="button" className="login-action" onClick={submitLogout}>
+            <button type="button" className="login-action" disabled={logoutState === 'pending'} onClick={submitLogout}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                 <circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" />
               </svg>
-              Log out
+              {logoutState === 'pending' ? 'Logging out…' : logoutState === 'failed' ? 'Retry log out' : 'Log out'}
             </button>
           ) : view === 'login' ? (
             <button type="button" className="login-action" disabled={signingIn} onClick={() => {
@@ -414,6 +417,9 @@ function App() {
             </button>
           )}
         </div>
+        {managing && logoutState === 'failed' && <div className="logout-warning" role="alert">
+          Could not confirm log out. Check your connection and retry before leaving this device.
+        </div>}
       </header>
 
       {view === 'public' && sessionCheck === 'failed' && (
@@ -467,7 +473,7 @@ function App() {
           )}
 
           {view === 'curriculums' && <CurriculumList {...{schoolYears, semesters, semesterId,
-            termYear, curriculums, programs, classTypes, selected, setSelected, check, showAction,
+            termYear, curriculums, curriculaError, programs, classTypes, selected, setSelected, check, showAction,
             openTerm, openingId, navigate, feedback, notify:setStatusMessage}}
             onOpen={(id, step = null) => {
               setEntryStep(step)

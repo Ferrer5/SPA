@@ -2,8 +2,13 @@ import WeekGrid from './WeekGrid'
 import { days as weekdays } from './availability'
 
 
+function meetingDetail(meeting) {
+  return [meeting.section || meeting.instructor_name, meeting.room_name].filter(Boolean).join(' · ')
+}
+
 function Meeting({ meeting, subject }) {
   const { start_time, end_time, component, arrangement, assignments } = meeting
+  const detail = meetingDetail(meeting)
   return (
     <li>
       <span className="week-time">{start_time.slice(0, 5)} – {end_time.slice(0, 5)}</span>
@@ -16,7 +21,7 @@ function Meeting({ meeting, subject }) {
           ? assignments.map(({ section, code, room }, index) => (
             <p key={index}>{section} · {code} · {room}</p>
           ))
-          : meeting.section && <p>{meeting.section} · {meeting.room_name}</p>}
+          : detail && <p>{detail}</p>}
       </div>
     </li>
   )
@@ -37,7 +42,7 @@ export default function ScheduleWeek({ data }) {
       {minutes != null && <p>Scheduled teaching time · {Math.floor(minutes / 60)}h {minutes % 60}m</p>}
       <WeekGrid meetings={data.meetings.map(m => ({...m,
         code:subjects.get(m.curriculum_subject)?.subject_code || m.code,
-        detail:m.arrangement || [m.section,m.room_name].filter(Boolean).join(' · '),
+        detail:m.arrangement || meetingDetail(m),
       }))} shifts={data.shift ? [data.shift] : []} breaks={data.breaks}/>
       {!data.meetings.length && <p>No meetings to display.</p>}
       {[...byDay].map(([day, meetings]) => meetings.length > 0 && (

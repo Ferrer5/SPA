@@ -7,7 +7,10 @@ from django.db.models import Q
 from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.response import Response
 
-from .models import Curriculum, DirectorActivity, Meeting, Room, SchoolYear, Semester, Teacher
+from .models import (
+    BreakPeriod, ClassType, Curriculum, DirectorActivity, Meeting, Program, Room,
+    SchoolSettings, SchoolYear, Semester, Subject, Teacher,
+)
 
 
 class Conflict(APIException):
@@ -44,13 +47,20 @@ def check_target(view, args, data):
         terms = terms.filter(pk=args['item_id'])
     elif 'semester_id' in args:
         terms = terms.filter(pk=args['semester_id'])
-    elif 'curriculum_id' in args:
+    elif view == 'curriculum_publish':
         terms = terms.filter(curricula=args['curriculum_id'])
-    elif 'curriculum_subject_id' in args or view == 'curriculum_subject_detail':
-        terms = terms.filter(curricula__curriculum_subjects=args.get('curriculum_subject_id', args.get('item_id')))
-    elif 'meeting_id' in args:
-        terms = terms.filter(curricula__curriculum_subjects__meetings=args['meeting_id'])
     else:
+        sections = Curriculum.objects.select_for_update().select_related('semester__school_year')
+        if 'curriculum_id' in args:
+            sections = sections.filter(pk=args['curriculum_id'])
+        elif 'curriculum_subject_id' in args or view == 'curriculum_subject_detail':
+            sections = sections.filter(curriculum_subjects=args.get('curriculum_subject_id', args.get('item_id')))
+        elif 'meeting_id' in args:
+            sections = sections.filter(curriculum_subjects__meetings=args['meeting_id'])
+        else:
+            return
+        for section in sections:
+            draft(section)
         return
     for term in terms.select_related('school_year'):
         editable(term.school_year)
@@ -107,3 +117,47 @@ def protect_bookings(model, ids):
         Q(curriculum_subjects__lab_instructor_id__in=ids), semester__school_year__archived=False,
     ).exists():
         raise Conflict('This teacher is still assigned. Change the adviser or instructor first.')
+
+
+def check_booked_instructor(item, component, teacher):
+    if item.meetings.filter(component=component).exclude(instructor=teacher).exists():
+        raise Conflict('Use Reassign classes to transfer existing meetings first.')
+
+
+def protect_signed_print(model, item, values, *, deleting=False):
+    """Reject edits to live print fields covered by a signed publication."""
+    if model == SchoolSettings and item is None:
+        item = SchoolSettings.load()
+    if item is None and model != BreakPeriod:
+        return
+
+    def changed(*fields):
+        return any(key in values and values[key] != getattr(item, key) for key in fields)
+
+    if model == Teacher and changed('first_name', 'middle_initial', 'last_name'):
+        affected = Q(adviser=item) | Q(curriculum_subjects__meetings__instructor=item)
+    elif model == Room and changed('name'):
+        affected = Q(curriculum_subjects__meetings__room=item)
+    elif model == Subject and changed('code'):
+        # Only older assignments without a copied code use the live catalog code.
+        affected = Q(curriculum_subjects__subject=item, curriculum_subjects__copied_subject_code='')
+    elif model == Program and changed('program_title'):
+        affected = Q(program=item)
+    elif model == ClassType and changed('name', 'starts_at', 'ends_at'):
+        affected = Q(class_type=item)
+    elif model == BreakPeriod and (deleting or not item or changed('class_type', 'start_time', 'end_time')):
+        shifts = {item.class_type_id} if item else set()
+        if 'class_type' in values:
+            shifts.add(values['class_type'].pk)
+        affected = Q(class_type_id__in=shifts)
+    elif model == SchoolSettings and changed('campus_name', 'school_address'):
+        affected = Q()
+    else:
+        return
+    section = Curriculum.objects.filter(
+        affected, status='Published', signatory_snapshots__asset__isnull=False,
+        signatory_snapshots__authorized_by__isnull=False,
+    ).select_related('semester__school_year').order_by('pk').first()
+    if section:
+        raise Conflict(f'This change affects the signed schedule for {section.name} ({section.semester}). '
+                       'Unpublish affected schedules first, then review and authorize them again.')

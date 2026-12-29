@@ -8,6 +8,7 @@ import WeekGrid from './WeekGrid'
 import ScheduleWeek from './ScheduleWeek'
 import ResourceSchedule from './ResourceSchedule'
 import CurriculumWorkspace from './CurriculumWorkspace'
+import CurriculumInstructors from './CurriculumInstructors'
 
 const signatures = Object.fromEntries(roles.flatMap(([role]) =>
   [[role+'_full_name','Demo'],[role+'_position','Dean']]))
@@ -56,6 +57,18 @@ describe('Curriculum workflow', () => {
       {id:11,is_active:false,code:'HIDDEN'},
     ],draft,{lec_minutes_per_unit:45,lab_minutes_per_unit:150})
     expect(rows.map(r => [r.code,r.lec,r.lab])).toEqual([['CC 111',120,180],['OTHER',90,150]])
+  })
+  it('offers to repair a conflicting assignment only if all bookings agree', () => {
+    const teachers = [{id:1,first_name:'Old',is_active:true}, {id:2,first_name:'Booked',is_active:true}]
+    const show = ids => {
+      const meetings = ids.map(instructor => ({instructor,component:'LEC',start_time:'08:00',end_time:'09:00'}))
+      const rows = components({curriculum_subjects:[{...item,meetings}]})
+      return renderToStaticMarkup(<CurriculumInstructors section={draft} teachers={teachers} rows={rows}/>)
+    }
+    expect(show([2])).toContain('Assign Booked to match bookings')
+    expect(show([1])).not.toContain('to match bookings')
+    expect(show([2,1])).toContain('Different instructors are booked')
+    expect(show([2,1])).not.toContain('to match bookings')
   })
   it('blocks plotting while a required component has no instructor', () => {
     const html = renderToStaticMarkup(<CurriculumWorkspace section={draft} teachers={[]} classTypes={[shift]}/>)

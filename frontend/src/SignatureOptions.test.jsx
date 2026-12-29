@@ -31,6 +31,13 @@ describe('Director copy controls', () => {
     expect(render(<SignatureStatus section={{...complete,status:'Published'}}/>)).toContain('Signed director copy available')
     expect(render(<SignatureStatus section={{status:'Published'}}/>)).toContain('physical signing')
   })
+  it('explains when a published authorization no longer matches the document', () => {
+    const section = {status:'Published',signature_images:{available:[],invalid:true}}
+    const html = render(<SignatureStatus section={section}/>)
+    expect(html).toContain('Signed copy unavailable')
+    expect(html).not.toContain('physical signing')
+    expect(hasSignatures(section)).toBe(false)
+  })
   it('keeps the image inside the preview box and renders names as text', () => {
     const html = render(<SignatureSample role="maker" full_name={'Test <example>'} position="Title" src="/asset/"
       layout={{scale:70,offset_x:50,offset_y:-50}}/>)

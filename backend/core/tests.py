@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.core.cache import cache
-from django.test import skipUnlessDBFeature, TestCase
+from django.test import override_settings, skipUnlessDBFeature, TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 from io import BytesIO
@@ -99,8 +99,12 @@ class P1FoundationTests(TestCase):
         self.assertEqual(first.status_code, 201)
         self.assertEqual(second.status_code, 400)
 
+    @override_settings(CACHES={'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'spa-login-rate-test',
+    }})
     def test_login_rate_limit(self):
-        cache.clear()
+        # Rate counters live outside the database and survive test transaction rollback.
+        self.addCleanup(cache.clear)
         for _attempt in range(5):
             response = self.client.post('/api/management/auth/login/', {
                 'username': 'director',
@@ -801,7 +805,8 @@ class P4SchedulingTests(TestCase):
     def test_lunch_shared_session(self):
         other = Curriculum.objects.create(semester=self.semester, class_type=self.class_type,
                                           adviser=self.adviser, name='Second section', student_count=30)
-        item = CurriculumSubject.objects.create(curriculum=other, subject=self.subject, copied_lec_hours=2)
+        item = CurriculumSubject.objects.create(curriculum=other, subject=self.subject, copied_lec_hours=2,
+                                                 lec_instructor=self.teacher)
         data = dict(instructor=self.teacher.id, room=self.room.id, component='LEC', day='Wednesday',
                     participants=[{'curriculum_subject': row.pk} for row in (self.curriculum_subject, item)])
         for start, duration in [('11:30', 120), ('12:00', 30), ('12:59', 30)]:
@@ -996,6 +1001,7 @@ class P4SchedulingTests(TestCase):
         )
         return CurriculumSubject.objects.create(
             curriculum=curriculum, subject=self.subject, copied_lec_hours=2, copied_lab_hours=3,
+            lec_instructor=self.teacher, lab_instructor=self.teacher,
         )
 
     def _review_and_confirm(self, changes, session=None, delete=False):
@@ -1120,9 +1126,14 @@ class P4SchedulingTests(TestCase):
         single = f'/api/management/meetings/{min(ids)}/'
         self.assertEqual(self.client.patch(single, {'day': 'Friday'}).status_code, 409)
         self.assertEqual(self.client.delete(single).status_code, 409)
+        self.assertEqual(self._review_and_confirm({'day': 'Friday'}, session).status_code, 409)
+        self.assertEqual(Curriculum.objects.filter(status='Published').count(), 2)
+        for section_id in (a.curriculum_id, b.curriculum_id):
+            self.assertEqual(self.client.post('/api/management/actions/curricula/', {
+                'action': 'unpublish', 'ids': [section_id]}, format='json').status_code, 200)
         for change in ({'start_time': '11:00'}, {'duration_minutes': 121}):
             self.assertEqual(self._review_and_confirm(change, session).status_code, 400)
-        with patch('core.views._update_status_after_edit', side_effect=RuntimeError):
+        with patch('core.views.SharedSessionAuthorization.objects.create', side_effect=RuntimeError):
             with self.assertRaises(RuntimeError):
                 self._review_and_confirm({'day': 'Friday'}, session)
             with self.assertRaises(RuntimeError):
@@ -1131,7 +1142,7 @@ class P4SchedulingTests(TestCase):
         self.assertEqual(session.participants.count(), 2)
         self.assertEqual(self._review_and_confirm({'start_time': '10:00'}, session).status_code, 200)
         self.assertEqual(set(session.meetings.values_list('pk', flat=True)), ids)
-        self.assertEqual(Curriculum.objects.filter(status='Published').count(), 2)
+        self.assertEqual(Curriculum.objects.filter(status='Published').count(), 0)
         self.assertEqual(self._review_and_confirm({'duration_minutes': 75}, session).status_code, 200)
         for item in (a, b):
             item.curriculum.refresh_from_db()
@@ -1143,6 +1154,10 @@ class P4SchedulingTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(CurriculumSubjectSerializer(b).data['lec_remaining'], 2)
         Curriculum.objects.filter(pk__in=[a.curriculum_id, c.curriculum_id]).update(status='Published')
+        self.assertEqual(self._review_and_confirm({}, session, delete=True).status_code, 409)
+        for section_id in (a.curriculum_id, c.curriculum_id):
+            self.assertEqual(self.client.post('/api/management/actions/curricula/', {
+                'action': 'unpublish', 'ids': [section_id]}, format='json').status_code, 200)
         self.assertEqual(self._review_and_confirm({}, session, delete=True).status_code, 204)
         self.assertFalse(SharedTeachingSession.objects.exists())
         self.assertFalse(SharedTeachingSessionParticipant.objects.exists())
@@ -1235,9 +1250,12 @@ class P5PublishingAndPublicTests(TestCase):
     def _publish(self):
         return self.client.post(f'/api/management/curricula/{self.curriculum.pk}/publish/')
 
-    def test_subject_snapshot_is_immutable_but_instructor_can_change(self):
-        self.assertEqual(self._book().status_code, 201)
-        self.assertEqual(self._publish().status_code, 200)
+    def _unpublish(self):
+        response = self.client.post('/api/management/actions/curricula/', {
+            'action': 'unpublish', 'ids': [self.curriculum.pk]}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_subject_snapshot_is_immutable_and_booked_instructor_is_protected(self):
         path = f'/api/management/curriculum-subjects/{self.curriculum_subject.pk}/'
         for field in ('subject', 'copied_lec_hours', 'copied_lab_hours', 'copied_lec_units', 'copied_lab_units'):
             with self.subTest(field=field):
@@ -1247,6 +1265,13 @@ class P5PublishingAndPublicTests(TestCase):
         self.assertEqual(self.curriculum_subject.copied_lec_hours, 1)
         self.assertEqual(self.curriculum_subject.lec_instructor, self.instructor)
         self.assertEqual(self.client.patch(path, {'lec_instructor': self.adviser.pk}).status_code, 200)
+        self.assertEqual(self._book().status_code, 400)
+        self.assertEqual(self.client.patch(path, {'lec_instructor': self.instructor.pk}).status_code, 200)
+        self.assertEqual(self._book().status_code, 201)
+        for instructor in (self.adviser.pk, None):
+            self.assertEqual(self.client.patch(path, {'lec_instructor': instructor}, format='json').status_code, 409)
+        self.assertEqual(self._publish().status_code, 200)
+        self.assertEqual(self.client.patch(path, {'lec_instructor': self.adviser.pk}).status_code, 409)
         self.curriculum.refresh_from_db()
         self.assertEqual(self.curriculum.status, 'Published')
 
@@ -1257,7 +1282,7 @@ class P5PublishingAndPublicTests(TestCase):
         shift = f'/api/management/class-types/{self.class_type.pk}/'
         night = ClassType.objects.create(name='Night', starts_at='16:00', ends_at='21:00')
         response = self.client.patch(section, {'class_type': night.pk, 'name': 'Rejected'}, format='json')
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 409)
         for change in ({'starts_at': '07:01'}, {'ends_at': '07:59'}):
             self.assertEqual(self.client.patch(shift, change).status_code, 400)
         self.curriculum.refresh_from_db()
@@ -1265,6 +1290,8 @@ class P5PublishingAndPublicTests(TestCase):
         self.assertEqual(self.curriculum.class_type, self.class_type)
         self.assertEqual(self.curriculum.status, 'Published')
         self.assertEqual(self.client.patch(shift, {'ends_at': '08:00'}).status_code, 200)
+        self._unpublish()
+        self.assertEqual(self.client.patch(section, {'class_type': night.pk}, format='json').status_code, 400)
         morning = ClassType.objects.create(name='Morning', starts_at='07:00', ends_at='08:00')
         self.assertEqual(self.client.patch(section, {'class_type': morning.pk}).status_code, 200)
 
@@ -1314,7 +1341,7 @@ class P5PublishingAndPublicTests(TestCase):
         self.curriculum.refresh_from_db()
         self.assertEqual(self.curriculum.status, 'Draft')
 
-    def test_complete_curriculum_publishes_and_incomplete_edit_returns_to_draft(self):
+    def test_complete_curriculum_requires_unpublishing_before_edits(self):
         meeting = Meeting.objects.create(
             curriculum_subject=self.curriculum_subject,
             instructor=self.instructor,
@@ -1329,12 +1356,66 @@ class P5PublishingAndPublicTests(TestCase):
         self.curriculum.refresh_from_db()
         self.assertEqual(self.curriculum.status, 'Published')
 
-        removed = self.client.delete(f'/api/management/meetings/{meeting.id}/')
+        url = f'/api/management/meetings/{meeting.id}/'
+        self.assertEqual(self.client.patch(url, {'day': 'Tuesday'}).status_code, 409)
+        self.assertEqual(self.client.delete(url).status_code, 409)
+        self.assertEqual(self._book(day='Tuesday').status_code, 409)
+        self.assertEqual(self.client.post(f'/api/management/curricula/{self.curriculum.id}/subjects/',
+                                          {'subject': self.curriculum_subject.subject_id}).status_code, 409)
+        meeting.refresh_from_db()
+        self.assertEqual(meeting.day, 'Monday')
+        self._unpublish()
+        removed = self.client.delete(url)
         self.assertEqual(removed.status_code, 204)
         self.curriculum.refresh_from_db()
         self.assertEqual(self.curriculum.status, 'Draft')
 
+    def test_instructors_must_be_assigned_and_active_before_plotting(self):
+        url = f'/api/management/curricula/{self.curriculum.pk}/subjects/'
+        other = Subject.objects.create(code='EXTRA', title='Practice', lab_units=1)
+        inactive = Teacher.objects.create(first_name='Unavailable', last_name='Teacher', is_active=False)
+        for teacher in (inactive.pk, 'invalid'):
+            response = self.client.post(url, {'subject':other.pk, 'lab_instructor':teacher}, format='json')
+            self.assertEqual(response.status_code, 400)
+        response = self.client.post(url, {'subject': other.pk}, format='json')
+        self.assertEqual(response.status_code, 201)
+        path = f"/api/management/curriculum-subjects/{response.data['id']}/"
+        data = dict(day='Monday', start_time='08:00', duration_minutes=60, component='LAB',
+                    instructor=self.instructor.pk, room=self.room.pk)
+        self.assertEqual(self.client.post(path+'meetings/', data, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(path, {'lab_instructor': inactive.pk}).status_code, 400)
+        self.assertEqual(self.client.patch(path, {'lab_instructor': self.instructor.pk}).status_code, 200)
+        self.assertEqual(self.client.post(path+'meetings/', data, format='json').status_code, 201)
+
+    def test_instructor_checks_block_mismatches_in_legacy_data_and_writes(self):
+        url = f'/api/management/curricula/{self.curriculum.pk}/'
+        self.assertEqual(self._book(instructor=self.adviser.pk).status_code, 400)
+        self.assertEqual(self._book().status_code, 201)
+        meeting = Meeting.objects.get()
+        self.assertEqual(self.client.patch(f'/api/management/meetings/{meeting.pk}/',
+                                           {'instructor': self.adviser.pk}).status_code, 400)
+        Meeting.objects.update(instructor=self.adviser)
+        state = self.client.get(url).data
+        self.assertEqual(state['validation']['checks']['instructors']['state'], 'attention')
+        self.assertFalse(state['publish_ready'])
+        self.assertEqual(self._publish().status_code, 400)
+        response = self.client.post('/api/management/actions/curricula/', {
+            'action': 'publish', 'ids': [self.curriculum.pk],
+            'digests': {str(self.curriculum.pk): state['schedule_digest']},
+        }, format='json')
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('incomplete', response.data['detail'])
+        self.curriculum.refresh_from_db()
+        self.assertEqual(self.curriculum.status, 'Draft')
+        fixed = self.client.post('/api/management/actions/curricula/', {
+            'action': 'instructors', 'ids': [self.curriculum.pk], 'digest': state['schedule_digest'],
+            'assignments': {str(self.curriculum_subject.pk): {'lec': self.adviser.pk}},
+        }, format='json')
+        self.assertEqual(fixed.status_code, 200, fixed.data)
+        self.assertEqual(self._publish().status_code, 200)
+
     def test_public_routes_exclude_drafts_and_show_published_detail(self):
+        self.assertEqual(self._book().status_code, 201)
         published = self.curriculum
         published.status = 'Published'
         published.save(update_fields=['status'])
@@ -1354,6 +1435,8 @@ class P5PublishingAndPublicTests(TestCase):
 
         detail = APIClient().get(f'/api/public/curricula/{published.id}/')
         self.assertEqual(detail.status_code, 200)
+        row = detail.data['meetings'][0]
+        self.assertEqual((row['instructor_name'], row['room_name']), (str(self.instructor), self.room.name))
         blocked = APIClient().get(f'/api/public/curricula/{draft.id}/')
         self.assertEqual(blocked.status_code, 404)
 

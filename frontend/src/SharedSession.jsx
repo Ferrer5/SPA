@@ -210,6 +210,16 @@ export default function SharedSession({ semester, subject, original, draft, teac
     setActive(index)
   }
 
+  const published = choices.filter(s => s.status === 'Published' &&
+    initial.some(m => m.curriculum_subject === s.id))
+  if (published.length) return (
+    <section className="share-editor" aria-label="Shared session editor">
+      <h2>Shared session is read-only</h2>
+      <p role="alert">Unpublish {published.map(s => s.section).join(', ')} before changing this shared session.</p>
+      <button type="button" onClick={onCancel}>Back to meeting</button>
+    </section>
+  )
+
   const eligible = choices.filter(s => initial.some(m => m.curriculum_subject === s.id) ||
     (s[form.component.toLowerCase()+'_instructor'] === Number(form.instructor) && s.status === 'Draft'))
   const selected = members[active]

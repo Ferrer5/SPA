@@ -184,21 +184,22 @@ class SharedAPI(TestCase):
 
     def test_shared_folder_readiness(self):
         path = f'/api/management/semesters/{self.term.pk}/curricula/'
+        # One batched break lookup in each view, plus signature state on detail.
         for session_type in ['rotating', 'combined']:
             data = dict(self.data, session_type=session_type, duration_minutes=300)
             if session_type == 'combined':
                 data['room'] = self.rooms[0].pk
                 data['participants'] = [{'curriculum_subject': i.pk} for i in self.items[:3]]
             session = self.confirm(self.preview(data), status=201)
-            with self.assertNumQueries(5):
+            with self.assertNumQueries(6):
                 rows = self.client.get(path).json()
             self.assertCountEqual([(r['schedule_state'], r['scheduled_subject_count']) for r in rows],
                                   [('complete', 1)] * 3 + [('empty', 0)])
-            with self.assertNumQueries(5):
+            with self.assertNumQueries(6):
                 year = self.client.get('/api/management/school-years/').json()[0]
             self.assertEqual(year['needs_schedule_count'], 1)
             detail_url = f'/api/management/curricula/{self.items[0].curriculum_id}/'
-            with self.assertNumQueries(5):
+            with self.assertNumQueries(7):
                 detail = self.client.get(detail_url).json()
             self.assertTrue(detail['schedule_ready'])
             meeting = detail['curriculum_subjects'][0]['meetings'][0]
@@ -212,6 +213,22 @@ class SharedAPI(TestCase):
             group.authorization_status = 'Authorized'
             group.save()
             self.confirm(self.preview({'session_id': group.pk, 'delete': True}), group.pk, delete=True, status=204)
+
+    def test_shared_query_counts_stay_flat_at_one_hundred_sections(self):
+        section = self.items[0].curriculum
+        Curriculum.objects.bulk_create([
+            Curriculum(name=f'Additional {index}', semester=self.term, adviser=self.teacher,
+                       class_type=section.class_type, student_count=20) for index in range(96)
+        ])
+        self.confirm(self.preview(dict(self.data, duration_minutes=300)), status=201)
+        with self.assertNumQueries(6):
+            rows = self.client.get(f'/api/management/semesters/{self.term.pk}/curricula/').json()
+        self.assertEqual(len(rows), 100)
+        with self.assertNumQueries(6):
+            year = self.client.get('/api/management/school-years/').json()[0]
+        self.assertEqual(year['needs_schedule_count'], 97)
+        with self.assertNumQueries(7):
+            self.assertTrue(self.client.get(f'/api/management/curricula/{section.pk}/').data['schedule_ready'])
 
     def test_minimum_individual_and_conversion(self):
         url = f'/api/management/curriculum-subjects/{self.items[0].pk}/meetings/'
@@ -256,6 +273,8 @@ class SharedAPI(TestCase):
         meetings = list(Meeting.objects.order_by('pk'))
         self.assertEqual(len(meetings), 3)
         self.assertTrue(_authorized_shared_overlap(*meetings[:2]))
+        self.items[3].lec_instructor = self.other
+        self.items[3].save(update_fields=['lec_instructor'])
         for meeting, item, room in zip(meetings, self.items, self.rooms):
             self.assertEqual(meeting.room_id, room.pk)
             self.assertEqual(CurriculumSubjectSerializer(item).data['lec_remaining'], .5)
@@ -271,7 +290,7 @@ class SharedAPI(TestCase):
         base = f'/api/public/teachers/{self.teacher.pk}/'
         query = f'?semester={self.term.pk}'
         for item, room in zip(self.items, self.rooms):
-            Meeting.objects.create(curriculum_subject=item, room=room, instructor=self.other, component='LEC',
+            Meeting.objects.create(curriculum_subject=item, room=room, instructor=self.teacher, component='LEC',
                                    day=['Tuesday', 'Wednesday', 'Thursday'][self.rooms.index(room)],
                                    start_time='07:00', end_time='07:30')
             publish = self.client.post(f'/api/management/curricula/{item.curriculum_id}/publish/')
@@ -283,23 +302,62 @@ class SharedAPI(TestCase):
             if item == self.items[0]:
                 self.assertNotIn('Section B', public.get(base + 'print/' + query).content.decode())
         schedule = public.get(base + 'schedule/' + query).data
-        self.assertEqual(schedule['workload_minutes'], 270)
-        self.assertEqual(len(schedule['meetings']), 1)
+        # Count the 270-minute rotation once, plus three 30-minute meetings.
+        self.assertEqual(schedule['workload_minutes'], 360)
+        self.assertEqual(len(schedule['meetings']), 4)
         html = public.get(base + 'print/' + query).content.decode()
         self.assertEqual(html.count('Rotating Instructor'), 1)
         for label in ('Section A', 'Section B', 'Section C', 'Studio A', 'Studio B', 'Studio C', '07:00', '11:30'):
             self.assertIn(label, html)
         combined = dict(self.data, session_id=sid, session_type='combined', room=self.rooms[0].pk,
                         participants=[{'curriculum_subject': i.pk} for i in self.items[:3]])
+        ids = [item.curriculum_id for item in self.items[:3]]
+
+        def unpublish():
+            for pk in ids:
+                result = self.client.post('/api/management/actions/curricula/',
+                                          dict(action='unpublish', ids=[pk]), format='json')
+                self.assertEqual(result.status_code, 200, result.data)
+
+        self.preview(combined, 409)
+        unpublish()
         self.confirm(self.preview(combined), sid)
-        self.assertEqual(public.get(base + 'schedule/' + query).data['workload_minutes'], 270)
+        for pk in ids:
+            self.assertEqual(self.client.post(f'/api/management/curricula/{pk}/publish/').status_code, 200)
+        self.assertEqual(public.get(base + 'schedule/' + query).data['workload_minutes'], 360)
         self.assertContains(public.get(base + 'print/' + query), 'Combined Class', count=1)
+        unpublish()
         token = self.preview(dict(self.data, session_id=sid, participants=self.data['participants'][:1]))
         self.confirm(token, sid)
         self.assertFalse(SharedTeachingSession.objects.exists())
         self.assertIsNone(Meeting.objects.get(pk=meetings[0].pk).shared_session_id)
+        for pk, expected in zip(ids, [200, 400, 400]):
+            self.assertEqual(self.client.post(f'/api/management/curricula/{pk}/publish/').status_code, expected)
         self.assertEqual(Curriculum.objects.filter(status='Published').count(), 1)
         self.assertEqual(SharedSessionAuthorization.objects.filter(session_id=sid).count(), 3)
+
+    def test_recheck_published_participants_including_removed_section(self):
+        token = self.preview(self.data)
+        section = self.items[2].curriculum
+        section.status = 'Published'
+        section.save(update_fields=['status'])
+        self.confirm(token, status=409)
+        self.preview(self.data, 409)
+        self.assertFalse(Meeting.objects.exists())
+        section.status = 'Draft'
+        section.save(update_fields=['status'])
+        sid = self.confirm(token, status=201)['id']
+        shrink = dict(self.data, session_id=sid, participants=self.data['participants'][:2])
+        remove = dict(session_id=sid, delete=True)
+        edit_token, delete_token = self.preview(shrink), self.preview(remove)
+        section.status = 'Published'
+        section.save(update_fields=['status'])
+        self.preview(shrink, 409)
+        self.preview(remove, 409)
+        self.confirm(edit_token, sid, status=409)
+        self.confirm(delete_token, sid, delete=True, status=409)
+        self.assertEqual(Meeting.objects.filter(shared_session_id=sid).count(), 3)
+        self.assertEqual(SharedSessionAuthorization.objects.count(), 1)
 
     def test_cr_t15_specific_confirmation_and_atomicity(self):
         self.assertEqual(APIClient().post(self.url + 'preview/', self.data, format='json').status_code, 403)
@@ -318,7 +376,7 @@ class SharedAPI(TestCase):
         self.confirm(token, status=400)
         self.assertEqual(Meeting.objects.count(), 1)
         clash.delete()
-        with patch('core.views._update_status_after_edit', side_effect=RuntimeError):
+        with patch('core.views.SharedSessionAuthorization.objects.create', side_effect=RuntimeError):
             with self.assertRaises(RuntimeError):
                 self.confirm(token, status=201)
         self.assertFalse(SharedTeachingSession.objects.exists())

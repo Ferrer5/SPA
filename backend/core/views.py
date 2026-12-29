@@ -27,7 +27,9 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from .review import validation
 from . import signature_images
-from .director import Conflict, draft, editable, managed_write, protect_bookings, record
+from .director import (
+    Conflict, check_booked_instructor, draft, managed_write, protect_bookings, protect_signed_print, record,
+)
 from .subject_files import parse_subjectcodes as _parse_subjectcodes, subject_workbook
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
@@ -256,13 +258,14 @@ def public_curriculum_detail(request, curriculum_id):
     except Curriculum.DoesNotExist:
         return Response({'detail': 'Published curriculum not found.'}, status=404)
     data = CurriculumSerializer(curriculum).data
-    data['meetings'] = MeetingSerializer(
+    data['meetings'] = ChecklistMeetingSerializer(
         Meeting.objects.filter(
             curriculum_subject__curriculum=curriculum,
         ).select_related(
             'curriculum_subject',
             'instructor',
             'room',
+            'shared_session',
         ).order_by('day', 'start_time'),
         many=True,
     ).data
@@ -367,11 +370,13 @@ def _crud_item(request, model, serializer, item_id=None):
         item_serializer.is_valid(raise_exception=True)
         if item and getattr(item, 'is_active', False) and item_serializer.validated_data.get('is_active') is False:
             protect_bookings(model, [item.pk])
+        protect_signed_print(model, item, item_serializer.validated_data)
         saved = item_serializer.save()
         return Response(serializer(saved).data, status=200 if item else 201)
 
     if item is None:
         return Response({'detail': 'Not found.'}, status=404)
+    protect_signed_print(model, item, {}, deleting=True)
     if model in (Semester, ClassType, Program):
         field = {Semester: 'semester_id', ClassType: 'class_type_id', Program: 'program_id'}[model]
         if RecycledRecord.objects.filter(kind='draft', **{'snapshot__section__' + field: item.pk}).exists():
@@ -510,6 +515,7 @@ def school_settings(request):
         return Response(SchoolSettingsSerializer(settings).data)
     serializer = SchoolSettingsSerializer(settings, data=request.data, partial=(request.method == 'PATCH'))
     serializer.is_valid(raise_exception=True)
+    protect_signed_print(SchoolSettings, settings, serializer.validated_data)
     saved = serializer.save()
     return Response(SchoolSettingsSerializer(saved).data)
 
@@ -661,7 +667,6 @@ def curriculum_detail(request, curriculum_id):
             serializer = CurriculumSerializer(curriculum, data=request.data, partial=request.method == 'PATCH')
             serializer.is_valid(raise_exception=True)
             saved = serializer.save()
-            _update_status_after_edit(saved)
     except IntegrityError:
         if Curriculum.objects.filter(semester_id=curriculum.semester_id, name=serializer.validated_data.get(
                 'name', curriculum.name)).exclude(pk=curriculum.pk).exists():
@@ -1111,8 +1116,8 @@ def _assign_subject(curriculum, subject, instructors=None):
     rates = SchedulingSettings.load()
     return CurriculumSubject.objects.create(
         curriculum=curriculum, subject=subject,
-        lec_instructor_id=instructors.get('lec_instructor') or None,
-        lab_instructor_id=instructors.get('lab_instructor') or None,
+        lec_instructor=instructors.get('lec_instructor'),
+        lab_instructor=instructors.get('lab_instructor'),
         copied_lec_units=subject.lec_units, copied_lab_units=subject.lab_units,
         copied_lec_hours=Decimal(subject.lec_units * rates.lec_minutes_per_unit) / 60,
         copied_lab_hours=Decimal(subject.lab_units * rates.lab_minutes_per_unit) / 60,
@@ -1197,12 +1202,6 @@ def curriculum_subject_sync(request, curriculum_id):
                 if len(additions) != len(selection - current):
                     return Response({'detail': 'A selected subject is inactive or no longer available.'}, status=400)
                 removed = [item for item in items if item.subject_id not in selection]
-                if curriculum.status == 'Published' and (
-                    any(subject.hours_per_week for subject in additions)
-                    or any(not _component_hours_match(item, item.meetings.all())
-                           for item in items if item.subject_id in selection)
-                ):
-                    return Response({'detail': 'This selection would leave a published schedule incomplete.'}, status=409)
                 if removed:
                     review = _review_removals(request, curriculum, selection, baseline, removed)
                     if review is not None:
@@ -1235,8 +1234,9 @@ def curriculum_subject_list_create(request, curriculum_id):
             return Response({'subject': ['Active subject not found.']}, status=400)
         if CurriculumSubject.objects.filter(curriculum=curriculum, subject=subject).exists():
             return Response({'subject': ['Subject is already selected for this curriculum.']}, status=400)
-        curriculum_subject = _assign_subject(curriculum, subject, request.data)
-        _update_status_after_edit(curriculum)
+        assignments = CurriculumSubjectSerializer(data=request.data, partial=True)
+        assignments.is_valid(raise_exception=True)
+        curriculum_subject = _assign_subject(curriculum, subject, assignments.validated_data)
     return Response(CurriculumSubjectSerializer(curriculum_subject).data, status=201)
 
 
@@ -1256,7 +1256,7 @@ def curriculum_subject_detail(request, item_id):
         if request.method == 'DELETE' or changes_snapshot:
             return Response({'detail': 'Update the shared session before changing this subject.'}, status=409)
     if request.method == 'DELETE':
-        if (item.curriculum.status == 'Published' or item.lec_instructor_id or item.lab_instructor_id
+        if (item.lec_instructor_id or item.lab_instructor_id
                 or item.meetings.exists() or 'confirmation' in request.data):
             assignments = item.curriculum.curriculum_subjects.order_by('pk')
             baseline = [[row.pk, row.subject_id] for row in assignments]
@@ -1265,14 +1265,16 @@ def curriculum_subject_detail(request, item_id):
             if review is not None:
                 return review
         item.delete()
-        _update_status_after_edit(item.curriculum)
         return Response(status=204)
     if changes_snapshot:
         return Response({'detail': 'The selected subject and its copied units and hours are read-only.'}, status=400)
     serializer = CurriculumSubjectSerializer(item, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
+    for component in ('LEC', 'LAB'):
+        field = component.lower() + '_instructor'
+        if field in serializer.validated_data:
+            check_booked_instructor(item, component, serializer.validated_data[field])
     saved = serializer.save()
-    _update_status_after_edit(item.curriculum)
     return Response(CurriculumSubjectSerializer(saved).data)
 
 
@@ -1313,10 +1315,6 @@ def _component_balances(item, rows):
     }
 
 
-def _component_hours_match(item, rows):
-    return not any(_component_balances(item, rows).values())
-
-
 def _curriculum_is_complete(curriculum):
     subjects = curriculum.curriculum_subjects.all()
     if not subjects.exists():
@@ -1332,12 +1330,6 @@ def _curriculum_is_complete(curriculum):
         if totals != {component: item.required_minutes(component) for component in totals}:
             return False
     return True
-
-
-def _update_status_after_edit(curriculum):
-    if curriculum.status == 'Published' and not _curriculum_is_complete(curriculum):
-        curriculum.status = 'Draft'
-        curriculum.save(update_fields=['status'])
 
 
 SESSION_FIELDS = ('instructor_id', 'day', 'component', 'start_time', 'end_time')
@@ -1541,7 +1533,13 @@ def _director_curriculum_data(curriculum):
     data['publish_ready'] = data['schedule_ready'] and all(
         check['state'] == 'pass' for check in data['validation']['checks'].values())
     data['signature_images'] = signature_images.signature_state(section)
-    if len(data['signature_images']['available']) == 3:
+    images = data['signature_images']
+    if section.status == 'Published' and images['available']:
+        try:
+            signature_images.verified_document(section, _curriculum_print_data(section))
+        except Conflict:
+            images.update(available=[], invalid=True)
+    elif len(images['available']) == 3:
         data['print_digest'] = signature_images.digest(_curriculum_print_data(section))
     # Bind the preview and conditional publication to the same saved checklist.
     data['schedule_digest'] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -1648,7 +1646,7 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
     try:
         room = Room.objects.select_for_update().get(pk=room_id, is_active=True)
         instructor = Teacher.objects.select_for_update().get(pk=instructor_id, is_active=True)
-    except (Room.DoesNotExist, Teacher.DoesNotExist):
+    except (Room.DoesNotExist, Teacher.DoesNotExist, TypeError, ValueError, OverflowError):
         return None, 'Active room or instructor not found.'
     curriculum = Curriculum.objects.select_for_update().select_related('class_type').get(pk=curriculum_subject.curriculum_id)
     class_start = _time_to_minutes(curriculum.class_type.starts_at)
@@ -1660,7 +1658,7 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
         return None, error
     if component not in ('LEC', 'LAB'):
         return None, 'component must be LEC or LAB.'
-    if 'digest' in data and getattr(curriculum_subject, component.lower() + '_instructor_id') != instructor.pk:
+    if getattr(curriculum_subject, component.lower() + '_instructor_id') != instructor.pk:
         return None, 'Select the assigned instructor in the Instructors step before plotting.'
     remaining = curriculum_subject.required_minutes(component)
     scheduled = _scheduled_minutes(
@@ -1784,7 +1782,6 @@ def curriculum_subject_meeting_list_create(request, curriculum_subject_id):
         if error:
             return Response({'detail': error}, status=400)
         meeting.save()
-        _update_status_after_edit(curriculum_subject.curriculum)
     return Response(MeetingSerializer(meeting).data, status=201)
 
 
@@ -1812,7 +1809,6 @@ def meeting_detail(request, meeting_id):
             if 'digest' in request.data:
                 check_draft_version(curriculum, request.data['digest'])
             meeting.delete()
-            _update_status_after_edit(curriculum)
         return Response(status=204)
     with transaction.atomic():
         meeting = Meeting.objects.select_for_update().select_related(
@@ -1829,7 +1825,6 @@ def meeting_detail(request, meeting_id):
         for field in ('instructor', 'room', 'component', 'day', 'start_time', 'end_time'):
             setattr(meeting, field, getattr(updated, field))
         meeting.save()
-        _update_status_after_edit(meeting.curriculum_subject.curriculum)
     return Response(MeetingSerializer(meeting).data)
 
 
@@ -1846,7 +1841,7 @@ def shared_teaching_session_list_create(request):
 def _locked_group(session):
     participants = {p.curriculum_subject_id: p for p in session.participants.select_for_update()}
     meetings = {m.curriculum_subject_id: m for m in session.meetings.select_for_update()
-                .select_related('curriculum_subject__curriculum').order_by('curriculum_subject_id')}
+                .select_related('curriculum_subject__curriculum__semester__school_year').order_by('curriculum_subject_id')}
     if (not meetings or meetings.keys() != participants.keys()
             or len({m.curriculum_subject.curriculum.semester_id for m in meetings.values()}) != 1
             or any(not _matches_session(m, session, participants[key]) for key, m in meetings.items())):
@@ -1901,10 +1896,12 @@ def _proposed_group(payload, session, existing):
         _group_error('Combined sections must use the same classroom.')
 
     subjects = list(CurriculumSubject.objects.select_for_update().select_related(
-        'curriculum__class_type', 'curriculum__semester',
+        'curriculum__class_type', 'curriculum__semester__school_year',
     ).filter(pk__in=by_subject).order_by('pk'))
     if len(subjects) != len(rows):
         _group_error('Curriculum subject not found.')
+    for item in subjects:
+        draft(item.curriculum)
     if len({item.curriculum_id for item in subjects}) != len(rows):
         _group_error('Choose each participating section only once.')
     semesters = {m.curriculum_subject.curriculum.semester_id for m in existing.values()}
@@ -1957,6 +1954,9 @@ def _review_group(payload, session_id, method):
     if session_id:
         session = get_object_or_404(SharedTeachingSession.objects.select_for_update(), pk=session_id)
         participants, existing = _locked_group(session)
+        # Recheck even removed participants on both preview and confirmation.
+        for meeting in existing.values():
+            draft(meeting.curriculum_subject.curriculum)
     proposed, conversions = [], {}
     if method == 'DELETE':
         action = 'delete'
@@ -2014,9 +2014,6 @@ def _confirm_group(request, session_id):
     if review != expected:
         _group_error('The schedule changed. Review it again before confirming.')
 
-    affected = {m.curriculum_subject.curriculum for m in [*existing.values(), *proposed]}
-    for section in affected:
-        editable(section.semester.school_year)
     if len(proposed) > 1:
         session = session or SharedTeachingSession()
         session.session_type = review['session_type']
@@ -2046,8 +2043,6 @@ def _confirm_group(request, session_id):
         meeting.save()
     if len(proposed) < 2:
         session.delete()
-    for curriculum in affected:
-        _update_status_after_edit(curriculum)
     review['after'] = [_assignment(m) for m in proposed]
     SharedSessionAuthorization.objects.create(
         session_id=session_id, director=request.user, action=review['action'], details=review,

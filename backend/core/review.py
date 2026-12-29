@@ -41,6 +41,9 @@ def validation(section):
                 teacher = getattr(item, kind.lower() + '_instructor')
                 if not teacher or not teacher.is_active:
                     issues['instructors'].append(f'{code} {kind} needs an active instructor.')
+                elif any(m.component == kind and m.instructor_id != teacher.pk for m in meetings):
+                    issues['instructors'].append(f'{code} {kind} has a meeting with a different instructor. '
+                                                 'Correct the booking before publishing.')
                 else:
                     assigned += 1
 

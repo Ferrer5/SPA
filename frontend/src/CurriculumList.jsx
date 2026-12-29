@@ -8,7 +8,7 @@ import './CurriculumFlow.css'
 
 const links = {edit:0, subjects:1, instructors:2, plot:3, review:4}
 
-export default function CurriculumList({ schoolYears, semesters, semesterId, termYear, curriculums, programs, classTypes,
+export default function CurriculumList({ schoolYears, semesters, semesterId, termYear, curriculums, curriculaError, programs, classTypes,
   selected, setSelected, check, showAction, openTerm, openingId, navigate, feedback, notify, onOpen }) {
   const [filters,setFilters] = useState({query:'', program:'', status:''})
   const [exporting,setExporting] = useState(false)
@@ -37,7 +37,7 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
   }
   return <section className="director-main flow">
     <PageHeading title="Curriculums" navigate={navigate}>
-      {semesterId && !locked && <button className="primary" disabled={!!openingId}
+      {semesterId && curriculums && !locked && <button className="primary" disabled={!!openingId}
         onClick={() => onOpen(null,0)}>+ New curriculum</button>}
       {!!rows.length && <button className="secondary" disabled={exporting} onClick={download}>
         {exporting ? 'Exporting…' : selected.length ? 'Export selected' : 'Export Excel'}
@@ -50,7 +50,7 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
           {schoolYears.find(y => y.id === t.school_year)?.name} · {t.label || 'Term '+t.term}
         </option>)}
       </select></label>
-      {semesterId && <><label>Search<input type="search" value={filters.query} placeholder="Name or program" onChange={change('query')}/></label>
+      {semesterId && curriculums && <><label>Search<input type="search" value={filters.query} placeholder="Name or program" onChange={change('query')}/></label>
       <label>Program<select aria-label="Program" value={filters.program} onChange={change('program')}><option value="">All programs</option>
         <option value="none">Unassigned</option>
         {programs.map(p => <option key={p.id} value={p.id}>{p.program_code}</option>)}</select></label>
@@ -63,7 +63,11 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
       <button type="button" onClick={() => navigate('director')}>Go to School Years</button>
     </EmptyRecords>}
     {locked && <p>This year is read-only. Use School Year actions to restore or unlock it.</p>}
-    {semesterId && !curriculums && <DirectorLoading>Loading curriculums…</DirectorLoading>}
+    {semesterId && curriculaError && <div className="curricula-warning" role="alert">
+      Could not load curriculums for this term. Check your connection and try again.
+      <button type="button" className="secondary" onClick={() => openTerm(semesterId)}>Retry</button>
+    </div>}
+    {semesterId && !curriculums && !curriculaError && <DirectorLoading>Loading curriculums…</DirectorLoading>}
     {openingId && <DirectorLoading>Opening curriculum…</DirectorLoading>}
     {semesterId && curriculums && !openingId && <>
       <BulkBar {...{rows,selected,setSelected,locked}} kind="curricula" show={showAction}/>

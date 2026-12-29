@@ -8,7 +8,7 @@ from django.test import TestCase
 from PIL import Image
 from rest_framework.test import APIClient
 
-from .models import (ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Official, Program,
+from .models import (BreakPeriod, ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Official, Program,
                      Room, SchoolYear, Semester, SignatureAsset, SignatoryAssignment, SignatorySnapshot,
                      Subject, Teacher)
 
@@ -138,6 +138,77 @@ class SignatureTests(TestCase):
         self.publish(path, 409, authorize=False)
         Curriculum.objects.update(student_count=16)
         self.assertEqual(self.client.get(url).status_code, 409)
+        images = self.client.get(path).data['signature_images']
+        self.assertTrue(images['invalid'])
+        self.assertEqual(images['available'], [])
+        self.assertNotContains(self.client.get(path+'print/?preview=1'), 'data-authorized="yes"')
+
+    def test_protect_printed_references_until_explicit_unpublish(self):
+        self.prepare()
+        program = Program.objects.create(program_code='QA', program_title='Test program')
+        break_period = BreakPeriod.objects.create(class_type=self.day, break_name='Pause',
+                                                   start_time=time(10), end_time=time(11))
+        path = self.section(program=program.pk)
+        adviser = Teacher.objects.create(first_name='Other', last_name='Adviser')
+        Curriculum.objects.update(adviser=adviser)
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        signed = path+'print/?signed=1'
+        original = print_data(self.client.get(signed))
+        for resource, changes in [
+            (f'teachers/{self.teacher.pk}', {'last_name': 'Changed'}),
+            (f'teachers/{adviser.pk}', {'first_name': 'New'}),
+            (f'rooms/{self.room.pk}', {'name': 'Moved'}),
+            (f'programs/{program.pk}', {'program_title': 'New title'}),
+            (f'class-types/{self.day.pk}', {'ends_at': '18:00'}),
+            (f'break-periods/{break_period.pk}', {'start_time': '10:10'}),
+            ('settings', {'school_address': 'New address'}),
+            ('settings', {'campus_name': 'New campus'}),
+        ]:
+            with self.subTest(resource=resource):
+                response = self.client.patch('/api/management/'+resource+'/', changes, format='json')
+                self.assertEqual(response.status_code, 409, response.data)
+                self.assertIn('Section A', response.data['detail'])
+        base = '/api/management/break-periods/'
+        self.assertEqual(self.client.delete(f'{base}{break_period.pk}/').status_code, 409)
+        self.assertEqual(self.client.post(base, dict(class_type=self.day.pk, break_name='Rest',
+                                                      start_time='14:00', end_time='14:15')).status_code, 409)
+        # A different shift and non-printed names remain editable.
+        night = ClassType.objects.create(name='Night', starts_at=time(16), ends_at=time(22))
+        result = self.client.post(base, dict(class_type=night.pk, break_name='Evening',
+                                             start_time='17:00', end_time='17:15'))
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(self.client.patch(f"{base}{result.data['id']}/", {'class_type': self.day.pk}).status_code, 409)
+        self.assertEqual(self.client.patch(f'{base}{break_period.pk}/', {'break_name':'Tea'}).status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/management/teachers/{self.teacher.pk}/',
+                                           {'last_name': self.teacher.last_name}).status_code, 200)
+        self.client.force_login(self.director)
+        admin = self.client.post(f'/admin/core/teacher/{self.teacher.pk}/change/',
+                                 dict(first_name='Demo', last_name='Renamed', is_active='on', _save='Save'))
+        self.assertContains(admin, 'signed schedule')
+        self.assertEqual(print_data(self.client.get(signed)), original)
+        section = Curriculum.objects.get()
+        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[section.pk]),
+                                          format='json').status_code, 200)
+        self.assertEqual(self.client.patch(f'/api/management/teachers/{self.teacher.pk}/',
+                                           {'last_name': 'Renamed'}).status_code, 200)
+        self.assertEqual(self.client.get(signed).status_code, 409)
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        self.assertEqual(print_data(self.client.get(signed))['meetings'][0]['instructor'], 'Demo Renamed')
+
+    def test_live_subject_codes_are_protected_only_for_legacy_prints(self):
+        self.prepare()
+        path = self.section()
+        CurriculumSubject.objects.update(copied_subject_code='')
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        subject_url = f'/api/management/subjects/{self.subject.pk}/'
+        self.assertEqual(self.client.patch(subject_url, {'code': 'RENAME'}).status_code, 409)
+        self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 200)
+        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[Curriculum.objects.get().pk]),
+                                          format='json').status_code, 200)
+        CurriculumSubject.objects.update(copied_subject_code=self.subject.code)
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        self.assertEqual(self.client.patch(subject_url, {'code': 'RENAME'}).status_code, 200)
+        self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 200)
 
     def test_signed_program_title_must_match_the_reviewed_title(self):
         self.prepare()

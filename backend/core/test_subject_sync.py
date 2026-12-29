@@ -66,7 +66,7 @@ class SubjectSyncTests(TestCase):
         self.section.status = 'Published'
         self.section.save()
         self.assertEqual(self.sync([self.old.pk, self.new.pk]).status_code, 409)
-        self.assertEqual(self.sync([self.old.pk]).data['status'], 'Published')
+        self.assertEqual(self.sync([self.old.pk]).status_code, 409)
         self.assertEqual(APIClient().put(self.url, {}, format='json').status_code, 403)
         self.assertEqual(CurriculumSubject.objects.count(), 1)
 
@@ -81,10 +81,16 @@ class SubjectSyncTests(TestCase):
         url = f'/api/management/curriculum-subjects/{self.item.pk}/'
         self.section.status = 'Published'
         self.section.save()
+        blocked = self.client.delete(url)
+        self.assertEqual(blocked.status_code, 409)
+        self.assertNotIn('confirmation', blocked.data)
+        self.assertIn('Unpublish', blocked.data['detail'])
+        self.assertEqual(self.client.post('/api/management/actions/curricula/',
+                                         {'action': 'unpublish', 'ids': [self.section.pk]}, format='json').status_code, 200)
         review = self.client.delete(url)
         self.assertEqual(review.status_code, 409)
         self.assertEqual(review.data['removals'][0]['meeting_count'], 1)
-        self.assertTrue(review.data['published'])
+        self.assertFalse(review.data['published'])
         self.meeting.day = 'Friday'
         self.meeting.save()
         stale = self.client.delete(url, {'confirmation': review.data['confirmation']}, format='json')

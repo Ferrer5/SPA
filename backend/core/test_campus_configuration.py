@@ -5,7 +5,9 @@ from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from .models import (
@@ -31,13 +33,36 @@ class CampusConfigurationTests(TestCase):
             name='Test section', student_count=12)
         cls.subject = Subject.objects.create(code='QA101', title='Test subject', lec_units=1, lab_units=1)
         cls.old = CurriculumSubject.objects.create(
-            curriculum=cls.section, subject=cls.subject,
+            curriculum=cls.section, subject=cls.subject, lec_instructor=cls.teacher,
             copied_lec_units=1, copied_lab_units=1, copied_lec_hours=1, copied_lab_hours=3,
             copied_subject_code=cls.subject.code, copied_subject_title=cls.subject.title)
 
     def setUp(self):
         self.client = APIClient()
         self.client.force_authenticate(self.director)
+
+    def test_admin_cannot_deactivate_booked_resources(self):
+        Meeting.objects.create(curriculum_subject=self.old, instructor=self.teacher, room=self.room,
+                               component='LEC', day='Monday', start_time=time(8), end_time=time(9))
+        self.client.force_login(self.director)
+        for record, fields in [(self.teacher, {'first_name':'Test', 'last_name':'Instructor'}),
+                               (self.room, {'name':'Test Room'})]:
+            path = f'/admin/core/{record._meta.model_name}/{record.pk}/change/'
+            result = self.client.post(path, {**fields, '_save': 'Save'})
+            self.assertContains(result, 'booked meetings')
+            record.refresh_from_db()
+            self.assertTrue(record.is_active)
+            self.assertEqual(self.client.post(path, {**fields, 'is_active':'on', '_save':'Save'}).status_code, 302)
+
+    def test_admin_subject_hours_use_one_rate_lookup_per_page(self):
+        self.client.force_login(self.director)
+        SchedulingSettings.objects.update_or_create(pk=1, defaults=dict(lec_minutes_per_unit=90, lab_minutes_per_unit=120))
+        Subject.objects.bulk_create([Subject(code=f'B{i}', title='Test', lec_units=1, lab_units=1) for i in range(99)])
+        with CaptureQueriesContext(connection) as queries:
+            result = self.client.get('/admin/core/subject/')
+        self.assertContains(result, 'class="field-weekly_hours">3.5', count=100)
+        reads = [q for q in queries if 'core_schedulingsettings' in q['sql'].lower()]
+        self.assertEqual(len(reads), 1)
 
     def path(self, resource):
         return '/api/management/' + resource + '/'
@@ -151,6 +176,8 @@ class CampusConfigurationTests(TestCase):
         url = f'curriculum-subjects/{item.pk}/meetings'
         booking = {'component':'LAB', 'day':'Monday', 'start_time':'08:00',
                    'duration_minutes':62, 'instructor':self.teacher.pk,'room':self.room.pk}
+        self.assertEqual(self.post(url, booking).status_code, 400)
+        self.assertEqual(self.patch(f'curriculum-subjects/{item.pk}', {'lab_instructor':self.teacher.pk}).status_code, 200)
         self.assertEqual(self.post(url, booking).status_code, 400)
         booking['duration_minutes'] = 61
         self.assertEqual(self.post(url, booking).status_code, 201)

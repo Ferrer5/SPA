@@ -1,10 +1,14 @@
+from django import forms
 from django.contrib import admin
-from django.db.models import Case, Prefetch, When
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Case, F, Prefetch, When
 
+from .director import Conflict, protect_bookings, protect_signed_print
 from .models import (
     CTU_SCHOOL_NAME, Approver, BreakPeriod, Checker, ClassType, Curriculum, CurriculumSubject, Maker, Meeting, Program, SchedulingSettings,
     Room, SchoolSettings, SchoolYear, Semester, SharedSessionAuthorization,
-    SharedTeachingSession, SharedTeachingSessionParticipant, Signatory, Subject, Teacher,
+    SharedTeachingSession, SharedTeachingSessionParticipant, Signatory, Subject, Teacher, hours_from_minutes,
 )
 
 
@@ -46,8 +50,34 @@ class ClassTypeAdmin(SchedulingReadOnlyAdmin):
     ordering = ('starts_at', 'name')
 
 
+class ScheduleReferenceForm(forms.ModelForm):
+    def clean(self):
+        values = super().clean()
+        model = type(self.instance)
+        try:
+            if getattr(self.instance, 'is_active', False) and values.get('is_active') is False and self.instance.pk:
+                protect_bookings(model, [self.instance.pk])
+            protect_signed_print(model, self.instance if self.instance.pk else None, values)
+        except Conflict as error:
+            raise forms.ValidationError(str(error.detail)) from error
+        return values
+
+
+class ScheduleReferenceAdmin(admin.ModelAdmin):
+    form = ScheduleReferenceForm
+
+    def changeform_view(self, request, object_id=None, form_url='', extra_context=None):
+        # Django wraps POST in a transaction inside changeform_view. Lock before
+        # fetching the instance so validation sees any completed publication.
+        if request.method == 'POST':
+            with transaction.atomic():
+                get_user_model().objects.select_for_update().get(pk=request.user.pk)
+                return super().changeform_view(request, object_id, form_url, extra_context)
+        return super().changeform_view(request, object_id, form_url, extra_context)
+
+
 @admin.register(Teacher)
-class TeacherAdmin(admin.ModelAdmin):
+class TeacherAdmin(ScheduleReferenceAdmin):
     list_display = ('last_name', 'first_name', 'middle_initial', 'is_active')
     search_fields = ('first_name', 'middle_initial', 'last_name')
     list_filter = ('is_active',)
@@ -55,7 +85,7 @@ class TeacherAdmin(admin.ModelAdmin):
 
 
 @admin.register(Room)
-class RoomAdmin(admin.ModelAdmin):
+class RoomAdmin(ScheduleReferenceAdmin):
     list_display = ('name', 'is_active')
     search_fields = ('name',)
     list_filter = ('is_active',)
@@ -63,15 +93,28 @@ class RoomAdmin(admin.ModelAdmin):
 
 
 @admin.register(Subject)
-class SubjectAdmin(admin.ModelAdmin):
-    list_display = ('code', 'title', 'lec_units', 'lab_units', 'total_units', 'hours_per_week', 'is_active')
+class SubjectAdmin(ScheduleReferenceAdmin):
+    list_display = ('code', 'title', 'lec_units', 'lab_units', 'total_units', 'weekly_hours', 'is_active')
     search_fields = ('code', 'title')
     list_filter = ('is_active', 'lec_units', 'lab_units')
     ordering = ('code',)
 
+    def get_queryset(self, request):
+        # The changelist and both unit filters each ask for a queryset.
+        if not hasattr(request, '_spa_subject_rates'):
+            request._spa_subject_rates = SchedulingSettings.load()
+        rates = request._spa_subject_rates
+        return super().get_queryset(request).annotate(
+            weekly_minutes=F('lec_units') * rates.lec_minutes_per_unit + F('lab_units') * rates.lab_minutes_per_unit,
+        )
+
+    @admin.display(description='Hours per week', ordering='weekly_minutes')
+    def weekly_hours(self, obj):
+        return hours_from_minutes(obj.weekly_minutes)
+
 
 @admin.register(SchoolSettings)
-class SchoolSettingsAdmin(admin.ModelAdmin):
+class SchoolSettingsAdmin(ScheduleReferenceAdmin):
     list_display = ('institution', 'campus')
     search_fields = ('campus_name', 'school_address')
     ordering = ('pk',)
@@ -80,6 +123,9 @@ class SchoolSettingsAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         return super().has_add_permission(request) and not SchoolSettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
     @admin.display(description='Institution')
     def institution(self, obj):

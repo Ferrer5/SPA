@@ -222,6 +222,10 @@ def preparation_count(items):
 
 
 class CurriculumSubjectSerializer(serializers.ModelSerializer):
+    lec_instructor = serializers.PrimaryKeyRelatedField(
+        queryset=Teacher.objects.filter(is_active=True), required=False, allow_null=True)
+    lab_instructor = serializers.PrimaryKeyRelatedField(
+        queryset=Teacher.objects.filter(is_active=True), required=False, allow_null=True)
     subject_code = serializers.SerializerMethodField()
     subject_title = serializers.SerializerMethodField()
     get_subject_code = staticmethod(effective_code)

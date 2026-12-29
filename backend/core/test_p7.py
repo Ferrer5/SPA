@@ -44,6 +44,9 @@ class SemesterAcceptanceTests(TestCase):
         client.force_authenticate(self.director)
         path = f'/api/management/curricula/{self.public.pk}/'
         original = list(Meeting.objects.values())
+        self.assertEqual(client.patch(path, {'name': 'Blocked'}, format='json').status_code, 409)
+        self.public.status = 'Draft'
+        self.public.save(update_fields=['status'])
         night = ClassType.objects.create(name='Night', starts_at=time(18), ends_at=time(22))
         self.other.is_active = False
         self.other.save()
@@ -60,11 +63,11 @@ class SemesterAcceptanceTests(TestCase):
         self.public.maker_full_name = 'Original'
         self.public.save()
         data = dict(name='Updated', student_count=55, major='Design', assignment='Hall',
-                    adviser=self.teacher.pk, maker_full_name='Replacement', status='Draft')
+                    adviser=self.teacher.pk, maker_full_name='Replacement', status='Published')
         response = client.patch(path, data, format='json')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['maker_full_name'], 'Original')
-        self.assertEqual(response.data['status'], 'Published')
+        self.assertEqual(response.data['status'], 'Draft')
         self.assertEqual(response.data['semester'], self.second.pk)
         for key in ['name', 'student_count', 'adviser']:
             self.assertEqual(response.data[key], data[key])
