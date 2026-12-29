@@ -3,17 +3,12 @@ import './App.css'
 import ManagementActions, { ActionMenu, BulkBar } from './ManagementActions'
 import { nameOf, readOnly } from './actionClient'
 import PublishedSchedules from './PublishedSchedules'
-import MeetingEditor from './MeetingEditor'
+import CurriculumWorkspace from './CurriculumWorkspace'
+import CurriculumList from './CurriculumList'
 import SubjectCatalog from './SubjectCatalog'
 import CampusConfiguration from './CampusConfiguration'
 import { classTypeError, directorData, hasDirectorSession } from './managementResponses'
-import { DirectorNav, DirectorLoading, WorkspaceSkeleton, EmptyRecords, Overview, RecordList, RecordForm, EditorRegion } from './DirectorWorkspace'
-
-function remainingHours(hours) {
-  const minutes = Math.round(hours * 60)
-  if (minutes % 60 === 0) return String(hours)
-  return Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'
-}
+import { DirectorNav, WorkspaceSkeleton, EmptyRecords, Overview, RecordList, RecordForm } from './DirectorWorkspace'
 
 async function checkLoginResponse(response) {
   const isJson = response.headers.get('content-type')?.includes('application/json')
@@ -61,7 +56,6 @@ function App() {
   const [schoolInfo, setSchoolInfo] = useState({ campus_name: 'Ginatilan' })
   const [programs, setPrograms] = useState([])
   const [editingClassTypeId, setEditingClassTypeId] = useState(null)
-  const [programChoice, setProgramChoice] = useState('')
   const [teacherForm, setTeacherForm] = useState({ first_name: '', middle_initial: '', last_name: '' })
   const [editingTeacherId, setEditingTeacherId] = useState(null)
   const [roomForm, setRoomForm] = useState({ name: '' })
@@ -76,19 +70,8 @@ function App() {
     fetch('/api/public/school-info/', { signal: controller.signal }).then(r => r.ok ? r.json() : null).then(data => { if (data) setSchoolInfo(data) }).catch(() => {})
     return () => controller.abort()
   }, [])
-  const [subjectSearch, setSubjectSearch] = useState('')
-  const [curriculumForm, setCurriculumForm] = useState({
-    name: '',
-    program: '',
-    major: '',
-    student_count: 0,
-    assignment: '',
-    class_type: '',
-    adviser: '',
-  })
-  const [selectedSubjectId, setSelectedSubjectId] = useState(null)
-  const selectedSubject = selectedCurriculum?.curriculum_subjects?.find(item => item.id === selectedSubjectId)
-
+  const [entryStep, setEntryStep] = useState(null)
+  const saving = useRef(false)
   const [task,setTask] = useState(null)
   const [selected,setSelected] = useState([])
   const [savedSettings,setSavedSettings] = useState({})
@@ -102,10 +85,10 @@ function App() {
       [...selected,row.id] : selected.filter(id => id !== row.id))}/>
   const bulk = (kind,rows) => <BulkBar {...{kind,rows,selected,setSelected,locked,show:showAction}}/>
   const menu = (kind,row) => <ActionMenu {...{kind,row,year:termYear,show:showAction}}/>
-  const discard = () => !dirty.current || window.confirm('Leave with unsaved changes?')
+  const discard = () => !saving.current && (!dirty.current || window.confirm('Leave with unsaved changes?'))
   useEffect(() => {
     function warn(event) {
-      if (dirty.current) { event.preventDefault(); event.returnValue = '' }
+      if (dirty.current || saving.current) { event.preventDefault(); event.returnValue = '' }
     }
     window.addEventListener('beforeunload',warn)
     return () => window.removeEventListener('beforeunload',warn)
@@ -121,7 +104,6 @@ function App() {
       setEditingSignatoryId(null)
       setTeacherForm({first_name:'',middle_initial:'',last_name:''})
       setRoomForm({name:''})
-      setCurriculumForm({name:'',program:'',major:'',student_count:0,assignment:'',class_type:'',adviser:''})
       setSignatoryForm({role:'',full_name:'',position:''})
       setClassTypeForm({name:'',starts_at:'07:00',ends_at:'19:00'})
       setSettings(savedSettings)
@@ -130,16 +112,17 @@ function App() {
     setSelected([])
     setTask(null)
     setStatusMessage('')
-    setSelectedSubjectId(null)
     setOpeningId(null)
-    if (next === 'curriculums') setCurriculums(null)
+    if (next === 'curriculums') {
+      setCurriculums(null)
+      setRevision(n => n+1)
+    }
     setView(next)
     return true
   }
   const openTerm = id => {
     if (navigate('curriculums')) {
       setSemesterId(String(id))
-      setRevision(n => n+1)
     }
   }
 
@@ -175,7 +158,6 @@ function App() {
       .then(data => {
         if (!controller.signal.aborted) {
           setSelectedCurriculum(data)
-          setProgramChoice(data.program ?? '')
           setOpeningId(null)
           setView('curriculum')
         }
@@ -273,7 +255,6 @@ function App() {
     }
     const data = await response.json()
     setSelectedCurriculum(data)
-    setProgramChoice(data.program ?? '')
     return true
   }
 
@@ -284,7 +265,6 @@ function App() {
         setSemesterId(String(terms.find(t => t.school_year === years.find(y => y.is_current)?.id)?.id || ''))
       }
       if (view === 'curriculum') {
-        setSelectedSubjectId(null)
         if (task.action === 'delete') {
           setSelectedCurriculum(null)
           setView('curriculums')
@@ -348,7 +328,6 @@ function App() {
       return
     }
     setSelectedCurriculum(null)
-    setSelectedSubjectId(null)
     dirty.current = false
     setTask(null)
     setSelected([])
@@ -357,7 +336,6 @@ function App() {
     setCurriculums(null)
     setView('public')
     setSignatoryDefaults({})
-    setCurriculumForm({ name: '', program: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
     setUsername('')
     setPassword('')
     setStatusMessage('')
@@ -386,86 +364,6 @@ function App() {
     setSchoolYearName('')
     setStatusMessage('School year added.', true)
     await loadManagementData()
-  }
-
-  const createCurriculum = async (event) => {
-    event.preventDefault()
-    if (!semesterId) return
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const response = await fetch(`/api/management/semesters/${semesterId}/curricula/`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-      body: JSON.stringify({
-        ...signatoryDefaults,
-        ...curriculumForm,
-        program: curriculumForm.program || null,
-        student_count: Number(curriculumForm.student_count),
-      }),
-    })
-    const body = await response.json()
-    if (!response.ok) {
-      const field = Object.keys(body).find(key => /^(maker|checker|approver)_(full_name|position)$/.test(key))
-      if (field) {
-        event.target.elements.namedItem(field)?.focus()
-        setStatusMessage(field.replaceAll('_', ' ') + ' - ' + body[field][0])
-      } else {
-        setStatusMessage(body.detail || body.name?.[0] || 'Curriculum could not be created.')
-      }
-    } else {
-      dirty.current = false
-      setCurriculumForm({ name: '', program: '', major: '', student_count: 0, assignment: '', class_type: '', adviser: '' })
-      await loadSignatoryDefaults()
-      setSelectedSubjectId(null)
-      setSelectedCurriculum(body)
-      setProgramChoice(body.program ?? '')
-      setView('curriculum')
-      await loadManagementData()
-    }
-  }
-
-  const addCurriculumSubject = async (subjectId) => {
-    if (!selectedCurriculum) return
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const response = await fetch(`/api/management/curricula/${selectedCurriculum.id}/subjects/`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-      body: JSON.stringify({ subject: subjectId }),
-    })
-    if (response.ok) await loadCurriculumDetail(selectedCurriculum.id)
-  }
-
-  const removeCurriculumSubject = async (item) => {
-    if (!window.confirm(`Remove ${item.subject_code} and all its meetings from this curriculum?`)) return
-    await fetch('/api/csrf/', { credentials: 'include' })
-    const remove = (confirmation) => fetch(`/api/management/curriculum-subjects/${item.id}/`, {
-      method: 'DELETE',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-      body: JSON.stringify({ confirmation }),
-    })
-    let response = await remove()
-    if (!response.ok) {
-      const body = await response.json()
-      const affected = body.removals?.[0]
-      if (response.status !== 409 || !body.confirmation || !affected) {
-        setStatusMessage(body.detail || 'Subject could not be removed.')
-        return
-      }
-      const warning = body.published ? 'This change affects a published schedule. ' : ''
-      if (!window.confirm(`${warning}Confirm removal of ${affected.code} (${affected.title})?\n` +
-        `Meetings to delete: ${affected.meeting_count}\nAssigned teachers to unlink: ${affected.teacher_count}`)) return
-      response = await remove(body.confirmation)
-      if (!response.ok) {
-        const error = await response.json()
-        setStatusMessage(error.detail || 'Subject could not be removed.')
-        return
-      }
-    }
-    if (selectedSubjectId === item.id) setSelectedSubjectId(null)
-    setStatusMessage('')
-    await loadCurriculumDetail(selectedCurriculum.id)
   }
 
   const submitTeacher = async (event) => {
@@ -674,7 +572,7 @@ function App() {
 
       {managing && (
         <div className="director-layout" onChangeCapture={e => {
-          if (!task && e.target.closest('.p2-form, .school-year-form, .meeting-fields')) dirty.current = true
+          if (!task && view !== 'curriculum' && e.target.closest('.p2-form, .school-year-form, .meeting-fields')) dirty.current = true
         }}>
           {task && <ManagementActions task={task} close={() => setTask(null)} onSaved={afterAction}
             years={schoolYears} teachers={managementTeachers} shifts={classTypes} refresh={loadManagementData}
@@ -751,161 +649,25 @@ function App() {
               feedback, getCsrfToken, dirtyRef:dirty, notify: setStatusMessage}}/>
           )}
 
-          {view === 'curriculums' && (
-            <section className="director-main">
-              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Curriculums</nav>
-              <h1 tabIndex={-1}>Curriculums</h1>
-              <div className="curriculum-browser">
-                <label className="term-picker">School year and academic term
-                  <select required value={semesterId} onChange={(event) => {
-                    setSelected([])
-                    setCurriculums(null)
-                    setOpeningId(null)
-                    setSemesterId(event.target.value)
-                    setStatusMessage('')
-                    setSelectedSubjectId(null)
-                  }}>
-                    <option value="">Select an academic term</option>
-                    {semesters.map(term => (
-                      <option key={term.id} value={term.id}>
-                        {schoolYears.find(year => year.id === term.school_year)?.name} - {term.label || (term.term === '1' ? '1st Semester' : term.term === '2' ? '2nd Semester' : 'Term ' + term.term)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!semesters.length && <EmptyRecords>Add a school year before creating a curriculum.</EmptyRecords>}
-                {semesterId && !curriculums && <DirectorLoading>Loading curriculums…</DirectorLoading>}
-                {locked && <p>This year is read-only. Use School Year actions to restore or unlock it.</p>}
-                {semesterId && bulk('curricula',curriculums)}
-                {openingId && <DirectorLoading>Opening curriculum…</DirectorLoading>}
-                {semesterId && curriculums && !openingId && (
-                  <div className="folder-list">
-                    {!curriculums.length && !statusMessage && <EmptyRecords>No curriculums in this semester yet.</EmptyRecords>}
-                    {curriculums.map(curriculum => (
-                      <article key={curriculum.id}>
-                        {check(curriculum)}
-                        <button type="button" onClick={() => {
-                          setSelectedSubjectId(null)
-                          setStatusMessage('')
-                          if (!discard()) return
-                          if (dirty.current) setCurriculumForm({name:'',program:'',major:'',student_count:0,assignment:'',class_type:'',adviser:''})
-                          dirty.current = false
-                          setSelected([])
-                          setOpeningId(curriculum.id)
-                        }}>{curriculum.name}</button>
-                        <span className="record-status" data-status={curriculum.status}>{curriculum.status}</span>
-                        {menu('curricula',curriculum)}
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {feedback}
-              {!locked && <>
-              <h2>Create a curriculum</h2>
-              <RecordForm className="p2-form curriculum-form" onSubmit={createCurriculum}>
-                <label>Curriculum name<input placeholder="Curriculum name" value={curriculumForm.name} onChange={(event) => setCurriculumForm({...curriculumForm, name: event.target.value})} /></label>
-                <label>Program<select aria-label="Program" value={curriculumForm.program} onChange={event => setCurriculumForm({...curriculumForm, program: event.target.value})}><option value="">Unassigned</option>{programs.map(p => <option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}</select></label>
-                <label>Major<input placeholder="Major" value={curriculumForm.major} onChange={(event) => setCurriculumForm({...curriculumForm, major: event.target.value})} /></label>
-                <label>Students<input type="number" min="0" placeholder="Students" value={curriculumForm.student_count} onChange={(event) => setCurriculumForm({...curriculumForm, student_count: event.target.value})} /></label>
-                <label>Assignment<input placeholder="Assignment" value={curriculumForm.assignment} onChange={(event) => setCurriculumForm({...curriculumForm, assignment: event.target.value})} /></label>
-                <label>Class type<select aria-label="class type" value={curriculumForm.class_type} onChange={(event) => setCurriculumForm({...curriculumForm, class_type: event.target.value})}>
-                  <option value="">Class type</option>
-                  {classTypes.map((classType) => <option key={classType.id} value={classType.id}>{classType.name}</option>)}
-                </select></label>
-                <label>Adviser<select aria-label="adviser" value={curriculumForm.adviser} onChange={(event) => setCurriculumForm({...curriculumForm, adviser: event.target.value})}>
-                  <option value="">Adviser</option>
-                  {managementTeachers.filter((teacher) => teacher.is_active).map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.first_name} {teacher.last_name}</option>)}
-                </select></label>
-                {[
-                  ['maker', 'Prepared by'],
-                  ['checker', 'Certified True & Correct'],
-                  ['approver', 'Approved'],
-                ].map(([role, label]) => (
-                  <fieldset className="schedule-signatory" key={role}>
-                    <legend>{label}</legend>
-                    {['full_name', 'position'].map((field) => {
-                      const key = role + '_' + field
-                      return (
-                        <label key={key}>
-                          {field === 'full_name' ? 'Full name' : 'Position'}
-                          <input required maxLength={200} pattern=".*\p{L}.*" title="Enter a value containing at least one letter." name={key}
-                            value={curriculumForm[key] ?? signatoryDefaults[key] ?? ''}
-                            onChange={(event) => setCurriculumForm({ ...curriculumForm, [key]: event.target.value })} />
-                        </label>
-                      )
-                    })}
-                  </fieldset>
-                ))}
-                <button type="submit" disabled={!semesterId || Boolean(openingId)}>New Curriculum</button>
-              </RecordForm></>}
-            </section>
-          )}
+          {view === 'curriculums' && <CurriculumList {...{schoolYears, semesters, semesterId,
+            termYear, curriculums, programs, classTypes, selected, setSelected, check, showAction,
+            openTerm, openingId, navigate, feedback, notify:setStatusMessage}}
+            onOpen={(id, step = null) => {
+              setEntryStep(step)
+              setSelected([])
+              setStatusMessage('')
+              if (id) setOpeningId(id)
+              else {
+                setSelectedCurriculum(null)
+                setView('curriculum')
+              }
+            }}/>}
 
-          {view === 'curriculum' && selectedCurriculum && (
-            <section className="director-main">
-              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('curriculums')}>Back to curriculums</button> / {selectedCurriculum.name}</nav>
-              <h1 tabIndex={-1}>{selectedCurriculum.name}</h1>
-              <p><span className="record-status" data-status={selectedCurriculum.status}>{selectedCurriculum.status}</span> {selectedCurriculum.student_count} students · {selectedCurriculum.major || 'No major'}</p>
-              {!locked && selectedCurriculum.status === 'Draft' && <RecordForm className="p2-form" onSubmit={async event => {
-                event.preventDefault()
-                try {
-                  await fetch('/api/csrf/', {credentials:'include'})
-                  const response = await fetch('/api/management/curricula/' + selectedCurriculum.id + '/', {method:'PATCH',credentials:'include',headers:{'Content-Type':'application/json','X-CSRFToken':getCsrfToken()},body:JSON.stringify({program:programChoice || null})})
-                  if (!response.ok) throw new Error('Program could not be saved.')
-                  const saved = await response.json();setSelectedCurriculum(saved);setProgramChoice(saved.program ?? '');dirty.current=false;setStatusMessage('Program saved.',true)
-                } catch (error) {setStatusMessage(error.message)}
-              }}>
-                <label>Program<select aria-label="Program" value={programChoice} onChange={e=>setProgramChoice(e.target.value)}><option value="">Unassigned</option>{programs.map(p=><option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}</select></label>
-                <button type="submit" disabled={String(programChoice) === String(selectedCurriculum.program ?? '')}>Save program</button>
-              </RecordForm>}
-              <p><strong>{selectedCurriculum.total_units}</strong> units | <strong>{remainingHours(selectedCurriculum.hours_per_week)}</strong> hours/week | <strong>{selectedCurriculum.preparations}</strong> {selectedCurriculum.preparations === 1 ? 'preparation' : 'preparations'}</p>
-              <div className="curriculum-actions">
-                {menu('curricula',selectedCurriculum)}
-                {!locked && selectedCurriculum.status === 'Draft' &&
-                  <button type="button" onClick={() => showAction('curricula','publish',[selectedCurriculum])}>Publish</button>}
-                <a href={`/api/management/curricula/${selectedCurriculum.id}/print/?semester=${selectedCurriculum.semester}`} target="_blank" rel="noreferrer">Print / Save PDF</a>
-              </div>
-              {locked || selectedCurriculum.status === 'Published' ?
-                <p>{locked ? 'This school year is read-only.' : 'Unpublish this section from Actions before editing the schedule.'}</p> : <>
-              <h2>Subject catalog</h2>
-              <input type="search" aria-label="Search subjects" placeholder="Search subjects" value={subjectSearch} onChange={(event) => setSubjectSearch(event.target.value)} />
-              <div className="master-list subject-catalog">
-                {subjects.filter((subject) => subject.is_active && `${subject.code} ${subject.title}`.toLowerCase().includes(subjectSearch.toLowerCase())).map((subject) => (
-                  <article key={subject.id}>
-                    <span>{subject.code} - {subject.title} ({subject.total_units} units, {remainingHours(subject.hours_per_week)} hours)</span>
-                    <button type="button" onClick={() => addCurriculumSubject(subject.id)}>Select</button>
-                  </article>
-                ))}
-              </div>
-              </>}
-              <h2>Selected Subjects</h2>
-              <div className="master-list selected-subjects">
-                {!selectedCurriculum.curriculum_subjects?.length && <EmptyRecords>Select a subject from the catalog to schedule its meetings.</EmptyRecords>}
-                {(selectedCurriculum.curriculum_subjects || []).map((item) => (
-                  <article key={item.id} className={selectedSubjectId === item.id ? 'selected' : ''}>
-                    <span>{item.subject_code} - {item.subject_title}: LEC {remainingHours(item.lec_remaining)}/{remainingHours(item.copied_lec_hours)} remaining, LAB {remainingHours(item.lab_remaining)}/{remainingHours(item.copied_lab_hours)} remaining</span>
-                    {!locked && selectedCurriculum.status === 'Draft' && <>
-                    <button type="button" onClick={() => removeCurriculumSubject(item)}>Remove</button>
-                    <button type="button" onClick={() => {
-                      if (selectedSubjectId === item.id || !discard()) return
-                      dirty.current=false; setStatusMessage(''); setSelectedSubjectId(item.id)
-                    }}>Select the Teacher and Schedule</button></>}
-                  </article>
-                ))}
-              </div>
-              {feedback}
-              {selectedSubject && !locked && selectedCurriculum.status === 'Draft' && (
-                <EditorRegion key={selectedSubject.id}>
-                  <MeetingEditor subject={selectedSubject} semester={selectedCurriculum.semester}
-                    dayStart={classTypes.find(type => type.id === selectedCurriculum.class_type)?.starts_at.slice(0, 5)}
-                    teachers={managementTeachers} rooms={rooms} getCsrfToken={getCsrfToken}
-                    onRefresh={() => {dirty.current=false; return loadCurriculumDetail(selectedCurriculum.id)}}
-                    onClearStatus={() => setStatusMessage('')} />
-                </EditorRegion>
-              )}
-            </section>
-          )}
+          {view === 'curriculum' && <CurriculumWorkspace {...{entryStep, programs, subjects, setSubjects,
+            classTypes, rooms, teachers:managementTeachers, semesterId, termYear, locked, signatoryDefaults,
+            term:semesters.find(t => String(t.id) === String(semesterId)), loadSignatoryDefaults,
+            section:selectedCurriculum, onSaved:setSelectedCurriculum, getCsrfToken, dirtyRef:dirty, savingRef:saving,
+            feedback, notify:setStatusMessage, showAction, exit:() => navigate('curriculums')}}/>}
 
           {view === 'rooms' && (
             <section className="director-main">

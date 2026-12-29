@@ -20,7 +20,7 @@ function Summary({ subject, rates }) {
   </dl>
 }
 
-function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }) {
+export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }) {
   const [initial] = useState(() => edit ? Object.fromEntries(Object.keys(empty).map(k=>[k,edit[k]])) : empty)
   const [form,setForm] = useState(initial)
   const changed = values => Object.keys(initial).some(key => String(initial[key]) !== String(values[key]))

@@ -1,3 +1,5 @@
+import { physicalBookings } from './sharedProposal'
+import WeekGrid from './WeekGrid'
 import { useState } from 'react'
 import { days, minutes, timeRange } from './availability'
 import { freeSlots, loadTotals, nameOf } from './actionClient'
@@ -13,6 +15,10 @@ export default function ResourceSchedule({ report, action, kind, row, resources,
   const { assignments, meetings, blocks, readonly } = report
   const { units, assigned, scheduled } = loadTotals(report)
   const ordered = [...meetings].sort((a,b) => days.indexOf(a.day) - days.indexOf(b.day) || a.start - b.start)
+  const bookings = physicalBookings(ordered.map(m => ({...m,shared_session:m.shared}))).map(group => ({
+    ...group[0],
+    detail:group.map(m => m.section+' · '+(teacher ? m.room : m.instructor)).join(' / '),
+  }))
   const breaks = report.breaks.filter(b => b.class_type === shift?.id)
     .map(b => ({start:minutes(b.start_time), end:minutes(b.end_time)}))
   const available = day => freeSlots(day, {start: minutes(shift.starts_at), end: minutes(shift.ends_at)},
@@ -33,6 +39,9 @@ export default function ResourceSchedule({ report, action, kind, row, resources,
         </label>)}
       </>}
       <h3>Weekly schedule</h3>
+      <WeekGrid shifts={action === 'availability' && shift ? [shift] : shifts}
+        blocks={blocks} breaks={action === 'availability' ? report.breaks.filter(b => b.class_type === shift?.id) : []}
+        meetings={bookings}/>
       {!ordered.length && <p>No bookings in this term.</p>}
       {ordered.map(m => <label className="action-line" key={m.id}>{select(m,false)}
         <span><strong>{m.day} · {timeRange(m.start,m.end)}</strong><br/>{m.section} · {m.code} {m.component}

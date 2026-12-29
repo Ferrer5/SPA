@@ -229,3 +229,51 @@ class DirectorActionTests(TestCase):
         self.item.refresh_from_db()
         second.refresh_from_db()
         self.assertEqual((self.item.required_minutes('LEC'), second.required_minutes('LAB')), (90, 360))
+
+    def test_workflow_details_are_atomic_and_use_the_reviewed_draft(self):
+        path = f'/api/management/curricula/{self.section.pk}/'
+        fields = dict(ids=[self.section.pk], digest=self.client.get(path).data['schedule_digest'],
+                      name='Revised', adviser=self.other.pk, student_count=30, class_type=self.day.pk,
+                      maker_full_name='Maker', checker_full_name='Checker', approver_full_name='Approver',
+                      maker_position='Director', checker_position='Dean', approver_position='Head')
+        self.action('curricula', 'details', 400, **{**fields, 'checker_position': ''})
+        self.section.refresh_from_db()
+        self.assertEqual(self.section.name, 'Section A')
+        self.action('curricula', 'details', **fields)
+        self.section.refresh_from_db()
+        self.assertEqual((self.section.name, self.section.checker_full_name), ('Revised', 'Checker'))
+        self.action('curricula', 'details', 409, **fields)
+        self.action('curricula', 'instructors', 409, ids=fields['ids'], digest=fields['digest'],
+                    assignments={str(self.item.pk): {'lec': self.other.pk}})
+
+    def test_curriculum_export_and_booked_component_protection(self):
+        self.book()
+        self.action('curricula', 'instructors', 409, ids=[self.section.pk],
+                    assignments={str(self.item.pk): {'lec': None}})
+        self.section.name = '=example'
+        self.section.save()
+        result = self.action('curricula', 'export', ids=[self.section.pk])
+        sheet = load_workbook(BytesIO(result.content)).active
+        self.assertEqual(sheet['C2'].data_type, 's')
+        self.assertEqual(list(sheet.values)[1][6:], (1, 1, 1, 1, 1, 'Draft'))
+
+    def test_workflow_stale_booking_and_confirmed_final_subject_removal(self):
+        url = f'/api/management/curricula/{self.section.pk}/'
+        digest = self.client.get(url).data['schedule_digest']
+        self.book(expected=400, instructor=self.other.pk, digest=digest)
+        meeting = self.book(digest=digest)
+        endpoint = f"/api/management/meetings/{meeting['id']}/"
+        self.assertEqual(self.client.delete(endpoint, {'digest': digest}, format='json').status_code, 409)
+        self.assertTrue(Meeting.objects.filter(pk=meeting['id']).exists())
+        payload = dict(clear_selection=True, subject_ids=[], digest=digest,
+                       assignments=[[self.item.pk, self.subject.pk]])
+        path = url + 'subjects/sync/'
+        self.assertEqual(self.client.put(path, payload, format='json').status_code, 409)
+        payload['digest'] = self.client.get(url).data['schedule_digest']
+        review = self.client.put(path, payload, format='json')
+        self.assertEqual(review.status_code, 409)
+        self.assertEqual(review.data['removals'][0]['meeting_count'], 1)
+        self.assertTrue(Meeting.objects.filter(pk=meeting['id']).exists())
+        payload['confirmation'] = review.data['confirmation']
+        self.assertEqual(self.client.put(path, payload, format='json').status_code, 200)
+        self.assertFalse(self.section.curriculum_subjects.exists())

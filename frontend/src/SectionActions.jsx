@@ -1,3 +1,4 @@
+import { readyToPublish, signed } from './curriculumFlow'
 import { useState } from 'react'
 import { teacherName } from './actionClient'
 
@@ -70,12 +71,13 @@ export default function SectionActions({ action, rows, terms, programs, teachers
   </>
   if (action === 'validate' || action === 'publish') return <>
     {rows.map(section => <div className="action-card" key={section.id}>
-      <h3>{section.name} · {section.schedule_ready ? 'Ready' : 'Needs review'}</h3>
+      <h3>{section.name} · {readyToPublish(section) ? 'Ready' : 'Needs review'}</h3>
+      {!signed(section) && <p>Complete the schedule signatories in Details.</p>}
       {!section.curriculum_subjects.length && <p>No subjects selected.</p>}
       {section.curriculum_subjects.map(item => <div key={item.id}>
         <strong>{item.subject_code}</strong> · {item.schedule_error || item.schedule_state}
         {['lec','lab'].filter(c => item['copied_'+c+'_hours'] > 0).map(c => {
-          const assigned = item[c+'_instructor'] || item.meetings.some(m => m.component === c.toUpperCase())
+          const assigned = item[c+'_instructor']
           return <p key={c}>{c.toUpperCase()} · {Math.round(item[c+'_remaining'] * 60)} minutes left{!assigned && ' · Missing instructor'}</p>
         })}
       </div>)}

@@ -19,7 +19,7 @@ export async function request(path, method = 'GET', data) {
   }
   const body = response.status === 204 ? null : await response.json().catch(() => null)
   if (response.status !== 204 && !body) throw new Error('Unexpected response. Refresh and check the record before retrying.')
-  if (!response.ok) throw new Error(errorText(body))
+  if (!response.ok) throw Object.assign(new Error(errorText(body)), {body, status:response.status})
   return body
 }
 
@@ -43,7 +43,8 @@ export function optionsFor(kind, row, year) {
       ['copy', 'Duplicate / Copy to term']]
     if (readOnly(year)) return actions
     if (row.status === 'Published') return [...actions, ['unpublish', 'Unpublish']]
-    return [['edit', 'Edit details'], ['instructors', 'Assign instructors'], ['signatories', 'Edit signatories'],
+    return [['edit', 'Edit details'], ['subjects', 'Select subjects'], ['instructors', 'Assign instructors'],
+      ['plot', 'Plot schedule'], ['review', 'Review schedule'], ['signatories', 'Edit signatories'],
       ...actions, ['publish', 'Review & publish'], ['reset', 'Reset schedule'], ['delete', 'Delete draft']]
   }
   const choices = kind === 'subjects' ? [['details', 'View details'], ['edit', 'Edit subject'], ['usage', 'Usage & instructors'], ['hours', 'Update assigned hours'],

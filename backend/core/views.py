@@ -25,7 +25,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from rest_framework.exceptions import NotFound, ValidationError
 
-from .director import editable, managed_write, protect_bookings
+from .director import Conflict, draft, editable, managed_write, protect_bookings
 from .subject_files import parse_subjectcodes as _parse_subjectcodes, subject_workbook
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
@@ -264,6 +264,8 @@ def public_curriculum_detail(request, curriculum_id):
     data['term'] = curriculum.semester.term
     data['term_label'] = curriculum.semester.get_term_display()
     data['class_type_name'] = curriculum.class_type.name
+    data['shift'] = ClassTypeSerializer(curriculum.class_type).data
+    data['breaks'] = BreakPeriodSerializer(BreakPeriod.objects.filter(class_type=curriculum.class_type), many=True).data
     data['adviser_name'] = str(curriculum.adviser)
     return Response(data)
 
@@ -1111,6 +1113,12 @@ def _review_removals(request, curriculum, selection, baseline, removed):
                      'confirmation': signing.dumps(review, salt=REMOVAL_SALT, compress=True)}, status=409)
 
 
+def check_draft_version(section, digest):
+    draft(section)
+    if digest != _director_curriculum_data(section)['schedule_digest']:
+        raise Conflict('This draft changed. Reopen the curriculum before saving.')
+
+
 @api_view(['PUT'])
 @permission_classes([IsCampusDirector])
 @managed_write
@@ -1120,7 +1128,9 @@ def curriculum_subject_sync(request, curriculum_id):
         return Response({'detail': 'Expected a subject selection.'}, status=400)
     ids = data.get('subject_ids')
     expected = data.get('assignments')
-    if (not isinstance(ids, list) or not ids or any(type(pk) is not int or not 0 < pk < 2**63 for pk in ids)
+    # Only a reviewed draft can explicitly remove its final subject.
+    clear = data.get('clear_selection') is True and 'digest' in data
+    if (not isinstance(ids, list) or (not ids and not clear) or any(type(pk) is not int or not 0 < pk < 2**63 for pk in ids)
             or len(set(ids)) != len(ids)):
         return Response({'detail': 'Select one or more distinct, valid subject IDs.'}, status=400)
     if not isinstance(expected, list) or any(
@@ -1131,6 +1141,8 @@ def curriculum_subject_sync(request, curriculum_id):
     try:
         with transaction.atomic():
             curriculum = get_object_or_404(Curriculum.objects.select_for_update(), pk=curriculum_id)
+            if 'digest' in data:
+                check_draft_version(curriculum, data['digest'])
             items = list(CurriculumSubject.objects.select_for_update().select_related('subject').filter(
                 curriculum=curriculum).order_by('pk'))
             baseline = [[item.pk, item.subject_id] for item in items]
@@ -1533,6 +1545,8 @@ def _meeting_conflict(meeting_data, exclude_id=None, replacing_session=None, con
 
 
 def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_session=None, conversions=()):
+    if 'digest' in data:
+        check_draft_version(curriculum_subject.curriculum, data['digest'])
     room_id = data.get('room', meeting.room_id if meeting else None)
     instructor_id = data.get(
         'instructor',
@@ -1591,6 +1605,8 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
         return None, error
     if component not in ('LEC', 'LAB'):
         return None, 'component must be LEC or LAB.'
+    if 'digest' in data and getattr(curriculum_subject, component.lower() + '_instructor_id') != instructor.pk:
+        return None, 'Select the assigned instructor in the Instructors step before plotting.'
     remaining = curriculum_subject.required_minutes(component)
     scheduled = _scheduled_minutes(
         curriculum_subject,
@@ -1738,6 +1754,8 @@ def meeting_detail(request, meeting_id):
             if _requires_group_edit(meeting):
                 return Response({'detail': 'Use the shared session or review legacy links.'}, status=409)
             curriculum = meeting.curriculum_subject.curriculum
+            if 'digest' in request.data:
+                check_draft_version(curriculum, request.data['digest'])
             meeting.delete()
             _update_status_after_edit(curriculum)
         return Response(status=204)

@@ -1,4 +1,6 @@
-const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+import WeekGrid from './WeekGrid'
+import { days as weekdays } from './availability'
+
 
 function Meeting({ meeting, subject }) {
   const { start_time, end_time, component, arrangement, assignments } = meeting
@@ -33,6 +35,10 @@ export default function ScheduleWeek({ data }) {
     <div className="public-detail">
       {data.class_type_name && <p>{data.student_count} students · {data.class_type_name} · {data.school_year} {data.term_label || 'Term '+data.term}</p>}
       {minutes != null && <p>Scheduled teaching time · {Math.floor(minutes / 60)}h {minutes % 60}m</p>}
+      <WeekGrid meetings={data.meetings.map(m => ({...m,
+        code:subjects.get(m.curriculum_subject)?.subject_code || m.code,
+        detail:m.arrangement || [m.section,m.room_name].filter(Boolean).join(' · '),
+      }))} shifts={data.shift ? [data.shift] : []} breaks={data.breaks}/>
       {!data.meetings.length && <p>No meetings to display.</p>}
       {[...byDay].map(([day, meetings]) => meetings.length > 0 && (
         <section className="week-day" key={day}>

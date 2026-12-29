@@ -403,3 +403,15 @@ Excel exports follow this column order.
   separately. Editing the catalog preserves existing schedule snapshots.
   **Update assigned hours** applies current rates to the saved units of the
   selected editable drafts after review.
+
+### Director curriculum workflow
+
+Open **Curriculums**, choose the year and term, then open a saved section or select **New curriculum**. A draft reopens at the first incomplete step. Use the Actions menu to open a specific step, duplicate a section or manage publication.
+
+1. **Details** saves the section, class type, adviser and print signatories together.
+2. **Subjects** allows selection across searches and pages. New selections use the campus conversion rates. Existing selections retain their saved hours. Review affected assignments and meetings before confirming a removal.
+3. **Instructors** supports separate LEC and LAB assignments and partial draft saves. The optional workload comparison applies to this view only. The projected load sums assigned hours per section. The Teachers report counts a shared booking once in booked time.
+4. **Plot schedule** becomes editable after all required components have instructors. Choose a component and an empty slot, or open a saved meeting to edit it. Meetings save individually. Timetables keep Monday through Sunday visible, including empty days.
+5. **Review & publish** checks saved hours, instructor assignments, signatories and conflicts. Preview the official print layout, then confirm publication. Unpublish before editing a published section.
+
+When another tab changes a draft, reopen it before retrying the change. This workflow uses the existing database schema.

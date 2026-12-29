@@ -24,15 +24,15 @@ function interval(row) {
   return `${row.start_time.slice(0, 5)}–${row.end_time.slice(0, 5)}`
 }
 
-function newMeeting(subject, rows, dayStart) {
-  const component = balance(subject, rows, 'LEC') > 0 || !Number(subject.copied_lab_hours) ? 'LEC' : 'LAB'
+function newMeeting(subject, rows, dayStart, initial) {
+  const component = initial?.component || (balance(subject, rows, 'LEC') > 0 || !Number(subject.copied_lab_hours) ? 'LEC' : 'LAB')
   return {
-    instructor: subject[component.toLowerCase() + '_instructor'] || '', room: '', component, day: 'Monday', start_time: dayStart,
+    instructor: subject[component.toLowerCase() + '_instructor'] || '', room: '', component, day: initial?.day || 'Monday', start_time: initial?.start_time || dayStart,
     duration_minutes: Math.max(0, balance(subject, rows, component)) || '',
   }
 }
 
-export default function MeetingEditor({ subject, semester, dayStart = '07:00', teachers, rooms, getCsrfToken, onRefresh, onClearStatus }) {
+export default function MeetingEditor({ subject, semester, dayStart = '07:00', teachers, rooms, getCsrfToken, onRefresh, onClearStatus, initial, onBusy, onChange }) {
   const listUrl = `/api/management/curriculum-subjects/${subject.id}/meetings/`
   const { copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor } = subject
   const [rows, setRows] = useState([])
@@ -58,7 +58,16 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
         const data = await response.json()
         if (!controller.signal.aborted) {
           setRows(data)
-          setForm(newMeeting({ copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor }, data, dayStart))
+          const row = data.find(m => m.id === initial?.meetingId)
+          if (initial?.meetingId && !row) {
+            setError('This meeting changed. Close and refresh the schedule.')
+            return
+          }
+          setOriginal(row || null)
+          setForm(row ? {
+            instructor:row.instructor, room:row.room, component:row.component, day:row.day,
+            start_time:row.start_time.slice(0,5), duration_minutes:duration(row),
+          } : newMeeting({ copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor }, data, dayStart, initial))
         }
       } catch {
         if (!controller.signal.aborted) setError('Could not load meetings. Reopen the curriculum to retry.')
@@ -66,7 +75,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
     }
     load()
     return () => controller.abort()
-  }, [listUrl, copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor, dayStart, revision])
+  }, [listUrl, copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor, dayStart, revision, initial])
 
   if (!form) return error ? <p role="alert">{error}</p> : <DirectorLoading fields>Loading meetings…</DirectorLoading>
 
@@ -78,7 +87,10 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
   const blocked = validLength && availability.data?.breaks?.find(p => start < p.end && start + length > p.start)
   const offer = !blocked && !shared && validLength && length <= available(form.component)
     ? invitation(subject, form, conflicts, availability.data?.section, original?.id) : null
-  const canSave = !busy && !shared && availability.data && !conflicts.length && !blocked &&
+  const outside = availability.data && validLength &&
+    (start < availability.data.start || start + length > availability.data.end)
+  const exceeds = validLength && length > available(form.component)
+  const canSave = !outside && !exceeds && !busy && !shared && availability.data && !conflicts.length && !blocked &&
     form.instructor && form.room && form.start_time && validLength
   const end = validLength ? clock(minutes(form.start_time) + length) : '—'
   const after = component => available(component) - (validLength && component === form.component ? length : 0)
@@ -135,6 +147,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
       `Delete the saved ${subject.subject_code} ${original.component} meeting on ${original.day}, ${interval(original)}? This cannot be undone.`
     )) return
 
+    onBusy?.(true)
     setBusy(true)
     clearMessages()
     let saved = false
@@ -144,7 +157,8 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
       const response = await fetch(editing ? `/api/management/meetings/${original.id}/` : listUrl, {
         method, credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-        body: removing ? undefined : JSON.stringify({ ...form, duration_minutes: length }),
+        body: JSON.stringify(removing ? {digest:initial?.digest} :
+          {...form, duration_minutes:length, digest:initial?.digest}),
       })
       availability.refresh()
       if (!response.ok) {
@@ -157,13 +171,14 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
       if (!removing) updated.push(await response.json())
       setRows(updated)
       setOriginal(null)
-      setForm(newMeeting(subject, updated, dayStart))
+      setForm(newMeeting(subject, updated, dayStart, initial))
       setNotice(removing ? 'Meeting deleted.' : 'Meeting saved.')
-      if (!await onRefresh()) throw new Error()
+      if (!await onRefresh(removing ? 'Meeting deleted.' : 'Meeting saved.')) throw new Error()
     } catch {
       setError(saved ? 'Change saved. Reopen the curriculum to refresh its status.'
         : 'Unable to confirm the change. Reopen the curriculum before retrying.')
     } finally {
+      onBusy?.(false)
       setBusy(false)
     }
   }
@@ -182,7 +197,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
       <form aria-busy={busy} onSubmit={event => { event.preventDefault(); submit(editing ? 'PATCH' : 'POST') }}>
         <fieldset disabled={busy || shared} className="p2-form meeting-fields">
           <label>Instructor
-            <select aria-label="instructor" required value={form.instructor} onChange={e => change('instructor', e.target.value)}>
+            <select aria-label="instructor" disabled={!!initial} required value={form.instructor} onChange={e => change('instructor', e.target.value)}>
               <option value="">Select instructor</option>
               {teachers.filter(t => t.is_active || t.id === original?.instructor).map(t =>
                 <option key={t.id} value={t.id} disabled={!t.is_active}>{t.first_name} {t.last_name}{!t.is_active && ' (inactive)'}</option>)}
@@ -196,7 +211,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
             </select>
           </label>
           <label>Component
-            <select aria-label="component" value={form.component} onChange={e => change('component', e.target.value)}>
+            <select aria-label="component" disabled={!!initial} value={form.component} onChange={e => change('component', e.target.value)}>
               <option disabled={!Number(copied_lec_hours)}>LEC</option>
               <option disabled={!Number(copied_lab_hours)}>LAB</option>
             </select>
@@ -225,13 +240,15 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
         {error && !conflicts.length && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         <div className="meeting-actions">
+          {outside && <p role="alert">Choose a time within the class hours.</p>}
+          {exceeds && <p role="alert">Only {hours(available(form.component))} remains for this component.</p>}
           {blocked && <p role="alert">The selected time overlaps {blocked.name}. Choose a different time or duration.</p>}
           {!shared && <button type="submit" disabled={!canSave}>{editing ? 'Save Changes' : 'Save Meeting'}</button>}
           {offer && dismissed && <button type="button" onClick={() => setDismissed(false)}>Review shared schedule</button>}
           <button type="button" disabled={busy} onClick={() => setManageGroup(true)}>
             {shared ? 'Edit Shared Session' : 'Create Shared Session'}
           </button>
-          {editing && <button type="button" disabled={busy} onClick={cancel}>Cancel</button>}
+          {editing && !initial && <button type="button" disabled={busy} onClick={cancel}>Cancel</button>}
           {editing && !shared && <button type="button" className="delete-meeting" disabled={busy} onClick={() => submit('DELETE')}>Delete Meeting</button>}
         </div>
       </form>
@@ -240,10 +257,11 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
         <AvailabilityGrid data={availability.data} form={form} conflicts={conflicts} disabled={busy || shared}
           onPick={(day, start_time) => {
             clearMessages()
+            onChange?.()
             setForm({ ...form, day, start_time })
           }} />
       )}
-      <h3>Saved meetings</h3>
+      {!initial && <><h3>Saved meetings</h3>
       <div className="meeting-grid">
         {days.map(day => (
           <div key={day}>
@@ -255,7 +273,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
             ))}
           </div>
         ))}
-      </div>
+      </div></>}
     </section>
   )
 }

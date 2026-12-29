@@ -1,3 +1,4 @@
+import { readyToPublish } from './curriculumFlow'
 import { useEffect, useRef, useState } from 'react'
 import { Catalog } from './CampusConfiguration'
 import { nameOf, optionsFor, readOnly, request } from './actionClient'
@@ -214,7 +215,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   }
   const blocked = (kind === 'years' && action === 'delete' && Boolean(report?.sections || report?.restrictions)) ||
     (action === 'rename' && Boolean(report?.published)) ||
-    (action === 'publish' && !sections?.every(c => c.schedule_ready && c.status === 'Draft')) ||
+    (action === 'publish' && !sections?.every(c => readyToPublish(c) && c.status === 'Draft')) ||
     (action === 'instructors' && !row.curriculum_subjects.length) ||
     (action === 'hours' && !report?.some(r => r.editable))
   const content = <>
@@ -245,7 +246,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
       !error && <p role="status">{restoring ? 'Restoring record…' : 'Loading records…'}</p> : save ?
         <form onSubmit={submit} onChange={() => {dirty.current=true}}>
           <fieldset disabled={busy} className="action-body">{content}</fieldset>
-          {action === 'publish' && blocked && <p>Select complete drafts only.</p>}
+          {action === 'publish' && blocked && <p>Select complete drafts with signatories and assigned instructors.</p>}
           <footer><button type="submit" disabled={busy || blocked}
             className={['delete','reset','unpublish','deactivate'].includes(action) ? 'danger' : 'primary'}>
             {busy ? 'Working…' : action === 'availability' ? 'Mark unavailable' : ['rename','edit','instructors','signatories'].includes(action) ? 'Save changes' : labels[action]}

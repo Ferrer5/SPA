@@ -184,7 +184,7 @@ export default function SharedSession({ semester, subject, original, draft, teac
         sessionId ? read(root + sessionId + '/') : null,
       ])
       if (controller.signal.aborted) return
-      setChoices(sections.flatMap(s => s.curriculum_subjects.map(item => ({ ...item, section: s.name }))))
+      setChoices(sections.flatMap(s => s.curriculum_subjects.map(item => ({ ...item, section: s.name, status: s.status }))))
       if (group) {
         const duration = minutes(group.end_time) - minutes(group.start_time)
         const entries = group.participants.map(p => member(p.curriculum_subject, p.assigned_room || group.room))
@@ -207,6 +207,8 @@ export default function SharedSession({ semester, subject, original, draft, teac
     setActive(index)
   }
 
+  const eligible = choices.filter(s => initial.some(m => m.curriculum_subject === s.id) ||
+    (s[form.component.toLowerCase()+'_instructor'] === Number(form.instructor) && s.status === 'Draft'))
   const selected = members[active]
   const validLength = validDuration(form.duration_minutes)
   return (
@@ -223,12 +225,12 @@ export default function SharedSession({ semester, subject, original, draft, teac
           <label>Shared-session type<select value={type} onChange={e => setType(e.target.value)}>
             {Object.entries(sessionLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
-          <label>Instructor<select aria-label="Instructor" required value={form.instructor} onChange={e => edit({ instructor: e.target.value })}>
+          <label>Instructor<select aria-label="Instructor" required disabled={!!draft.instructor} value={form.instructor} onChange={e => edit({ instructor: e.target.value })}>
             <option value="">Choose instructor</option>
             {teachers.filter(t => t.is_active).map(t => <option key={t.id} value={t.id}>{t.first_name} {t.last_name}</option>)}
           </select></label>
           {type === 'combined' && <RoomField rooms={rooms} value={form.room} change={room => edit({ room })} />}
-          <label>Component<select value={form.component} onChange={e => edit({ component: e.target.value })}>
+          <label>Component<select disabled={!!draft.component} value={form.component} onChange={e => edit({ component: e.target.value })}>
             <option>LEC</option><option>LAB</option>
           </select></label>
           <label>Day<select value={form.day} onChange={e => edit({ day: e.target.value })}>
@@ -245,8 +247,9 @@ export default function SharedSession({ semester, subject, original, draft, teac
         {!validLength && <p role="alert">Enter at least {minimumMinutes} whole minutes.</p>}
         {original && !sessionId && <p>Keep the original meeting’s instructor, room, component and interval to convert it.</p>}
         <h3>Participating sections</h3>
+        <p>To add a section, assign this instructor to its {form.component} component in Step 3 first.</p>
         {members.map((p, i) => <Participant key={i} entry={p} form={form} type={type} initial={initial}
-          choices={choices} rooms={rooms} update={entry => changeMember(i, entry)}
+          choices={eligible} rooms={rooms} update={entry => changeMember(i, entry)}
           canRemove={members.length > (sessionId ? 1 : 2)}
           remove={() => { setMembers(members.filter((_, j) => i !== j)); setActive(0) }} />)}
         <button type="button" onClick={() => { setActive(members.length); setMembers([...members, member(0, 0)]) }}>+ Add section</button>

@@ -357,8 +357,8 @@
 
 /* ---------- Schedule table ---------- */
 .public-table { width: 100%; border-collapse: collapse; }
-.public-table th { padding: 12px 24px; background: #f5f8fb; color: #3f5469; font-size: 14px; font-weight: 600; text-align: left; }
-.public-table td { padding: 16px 24px; border-top: 1px solid #e4ebf1; vertical-align: middle; }
+.public-table > thead > tr > th { padding: 12px 24px; background: #f5f8fb; color: #3f5469; font-size: 14px; font-weight: 600; text-align: left; }
+.public-table > tbody > tr > td { padding: 16px 24px; border-top: 1px solid #e4ebf1; vertical-align: middle; }
 .public-card:hover { background: #f8fbfd; }
 .public-card.is-open { background: #edf5fe; box-shadow: inset 4px 0 #28659e; }
 .public-name { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -378,7 +378,7 @@
 .public-actions svg { width: 18px; height: 18px; flex: none; }
 .public-actions button svg { width: 14px; }
 .public-actions button[aria-expanded=true] svg { transform: rotate(180deg); }
-.public-table .public-detail-row td { padding: 18px 24px 22px; background: #f5f8fb; }
+.public-table .public-detail-row > td { padding: 18px 24px 22px; background: #f5f8fb; }
 .public-detail { font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .public-detail p { margin: 0; color: #3f5469; }
 .public-shell .week-day {
@@ -427,17 +427,17 @@
   .segmented { width: 100%; }
   .segmented button { flex: 1; padding: 0 12px; }
   .public-search { flex: 1 1 100%; max-width: none; }
-  .public-table, .public-table tbody, .public-table tr, .public-table td { display: block; width: 100%; }
-  .public-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .public-table td { padding: 0; border: 0; }
+  .public-table, .public-table > tbody, .public-table > tbody > tr, .public-table > tbody > tr > td { display: block; width: 100%; }
+  .public-table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .public-table > tbody > tr > td { padding: 0; border: 0; }
   .public-card { padding: 14px 16px; border-top: 1px solid #e4ebf1; }
-  .public-table tbody tr:first-child { border-top: 0; }
+  .public-table > tbody > tr:first-child { border-top: 0; }
   .public-shift { margin-top: 10px; }
   .public-card .public-actions { margin-top: 12px; }
   .public-table .public-actions { display: flex; gap: 8px; }
   .public-actions button, .public-actions a { flex: 1; margin: 0; padding: 0 12px; }
   .public-detail-row { border-top: 0; }
-  .public-table .public-detail-row td { padding: 14px 16px 18px; background: #f5f8fb; }
+  .public-table .public-detail-row > td { padding: 14px 16px 18px; background: #f5f8fb; }
   .public-shell .week-day, .public-shell .week-day li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .public-shell .week-day h2 { padding: 8px 12px; }
   .public-shell .week-day ul { padding: 0 12px; }
@@ -458,7 +458,7 @@
   outline: 3px solid #174b80; outline-offset: 2px;
 }
 @media (max-width: 720px) {
-  .public-shell .public-table td,
+  .public-shell .public-table > tbody > tr > td,
   .public-shell .public-card { box-sizing: border-box; }
   .public-shell .public-table .public-actions { flex-wrap: wrap; white-space: normal; }
   .public-shell .public-actions button,

@@ -192,13 +192,18 @@ def save_instructors(section, data):
             if kind not in values or not item.required_minutes(kind.upper()):
                 continue
             teacher = get_object_or_404(Teacher, pk=identifier(values[kind]), is_active=True) if values[kind] else None
-            if teacher and item.meetings.filter(component=kind.upper()).exclude(instructor=teacher).exists():
+            bookings = item.meetings.filter(component=kind.upper())
+            if bookings.exclude(instructor=teacher).exists():
                 raise Conflict('Use Reassign classes to transfer existing meetings first.')
             setattr(item, kind + '_instructor', teacher)
         item.save(update_fields=['lec_instructor', 'lab_instructor'])
 
 
 def section_action(action, data):
+    if action == 'export':
+        query = Curriculum.objects.select_related('semester__school_year', 'program', 'class_type').prefetch_related(
+            'curriculum_subjects__meetings')
+        return export_records('curricula', selected(query, data.get('ids')))
     rows = selected(Curriculum.objects.select_for_update(), data.get('ids'))
     if action not in ('copy', 'publish') and len(rows) != 1:
         raise ValidationError({'detail': 'Select one curriculum.'})
@@ -214,6 +219,8 @@ def section_action(action, data):
             section.save(update_fields=['status'])
             continue
         draft(section)
+        if action == 'details' or (action == 'instructors' and 'digest' in data):
+            views.check_draft_version(section, data.get('digest'))
         if action == 'publish':
             state = views._director_curriculum_data(section)
             if not state['schedule_ready'] or not views._curriculum_is_complete(section):
@@ -233,6 +240,10 @@ def section_action(action, data):
             meetings.delete()
         elif action == 'delete':
             recycle(section)
+        elif action == 'details':
+            serializer = CurriculumCreateSerializer(section, data=data)
+            serializer.is_valid(raise_exception=True)
+            serializer.save(**select_signatories(serializer.validated_data))
         elif action == 'edit':
             serializer = CurriculumSerializer(section, data=data, partial=True)
             serializer.is_valid(raise_exception=True)
@@ -279,7 +290,7 @@ def resource_report(kind, pk, term):
         'meetings': rows, 'assignments': assignments,
         'blocks': [{'id': p.pk, 'day': p.day, 'start': views._time_to_minutes(p.start_time),
                     'end': views._time_to_minutes(p.end_time)} for p in limits],
-        'breaks': list(BreakPeriod.objects.values('class_type', 'start_time', 'end_time')),
+        'breaks': list(BreakPeriod.objects.values('class_type', 'break_name', 'start_time', 'end_time')),
         'readonly': term.school_year.locked or term.school_year.archived,
     }
 
@@ -391,10 +402,28 @@ def refresh_hours(data):
     return f'Updated hours on {len(rows)} draft assignments.'
 
 
+def curriculum_export(row):
+    items = list(row.curriculum_subjects.all())
+    components = [(item, kind) for item in items for kind in ('LEC', 'LAB') if item.required_minutes(kind)]
+    return {
+        'year': row.semester.school_year.name, 'term': row.semester.get_term_display(), 'name': row.name,
+        'program': row.program.program_code if row.program else '', 'class_type': row.class_type.name,
+        'students': row.student_count, 'subjects': len(items),
+        'assigned': sum(bool(getattr(item, kind.lower() + '_instructor_id')) for item, kind in components),
+        'components': len(components),
+        'scheduled_hours': sum(views._meeting_minutes(m)
+                               for item in items for m in item.meetings.all()) / 60,
+        'required_hours': sum(item.required_minutes(kind) for item, kind in components) / 60,
+        'status': row.status,
+    }
+
+
 def export_records(kind, rows):
     if kind == 'subjects':
         return subject_workbook(rows)
-    fields = {
+    if kind == 'curricula':
+        rows = [curriculum_export(row) for row in rows]
+    fields = list(rows[0]) if kind == 'curricula' else {
         'teachers': ['first_name', 'middle_initial', 'last_name', 'is_active'],
         'rooms': ['name', 'is_active'],
     }[kind]
@@ -404,7 +433,7 @@ def export_records(kind, rows):
     sheet.append([f.replace('_', ' ').title() for f in fields])
     for index, row in enumerate(rows, start=2):
         for column, field in enumerate(fields, start=1):
-            cell = sheet.cell(row=index, column=column, value=getattr(row, field))
+            cell = sheet.cell(row=index, column=column, value=row[field] if kind == 'curricula' else getattr(row, field))
             if isinstance(cell.value, str):
                 cell.data_type = 's'
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
