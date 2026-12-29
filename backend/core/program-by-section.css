@@ -43,14 +43,20 @@ body { background: #e8e8e8; color: #000; font-family: Calibri, Carlito, Arial, s
 .detail-value { min-width: 0; }
 .curriculum { left: 9pt; top: 0; width: 212pt; font-size: 9pt; gap: 9pt; }
 .curriculum .detail-value { font-size: 11pt; }
-.major { left: 225pt; top: 0; width: 325pt; gap: 10pt; font-size: 9pt; }
+.program[hidden] { display: none; }
+.program { left: 2pt; top: 11pt; width: 565pt; gap: 6pt; font-size: 9pt; line-height: 1.05; max-height: 21pt; }
+.academic-details.with-program .curriculum { top: -3pt; left: 2pt; width: 350pt; }
+.program .detail-value { white-space: normal; overflow-wrap: anywhere; }
+.academic-details.with-program :is(.count, .adviser) { top: 32pt; }
+.academic-details.with-program :is(.preparation, .units, .hours) { top: 46pt; }
+.original-specialization { left: 225pt; top: 0; width: 325pt; gap: 10pt; font-size: 9pt; }
 .count { top: 21pt; left: 2pt; width: 207pt; font-size: 11pt; gap: 26pt; }
 .adviser { top: 21pt; left: 221pt; width: 326pt; font-size: 10pt; gap: 12pt; }
 .adviser .detail-value, .count .detail-value { font-size: 12pt; }
 .preparation { top: 39pt; left: 2pt; width: 148pt; font-size: 9pt; gap: 12pt; }
 .units { top: 39pt; left: 152.8pt; width: 112pt; font-size: 9pt; gap: 10pt; }
 .hours { top: 39pt; left: 268pt; width: 150pt; font-size: 9pt; gap: 10pt; }
-.assignment { top: 49pt; left: 2pt; width: 548pt; font-size: 9pt; gap: 4pt; }
+.original-duty { top: 49pt; left: 2pt; width: 548pt; font-size: 9pt; gap: 4pt; }
 .schedule {
   position: absolute; left: 20pt; top: 166pt;
   width: 439pt; height: 520pt;

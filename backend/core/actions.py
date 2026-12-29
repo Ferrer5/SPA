@@ -60,7 +60,7 @@ def copy_section(section, term, name):
     if term.curricula.filter(name=name).exists():
         raise Conflict(f'{name} already exists in {term}. Choose another section name.')
     # Carry forward structure only. Keep saved subject hours, never reuse bookings.
-    fields = ['program_id', 'class_type_id', 'adviser_id', 'major', 'student_count', 'assignment']
+    fields = ['program_id', 'class_type_id', 'adviser_id', 'student_count']
     fields += [role + suffix for role, *_ in ROLES for suffix in ('_id', '_full_name', '_position')]
     new = Curriculum.objects.create(semester=term, name=name, **{f: getattr(section, f) for f in fields})
     for item in section.curriculum_subjects.select_related('subject'):

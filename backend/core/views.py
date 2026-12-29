@@ -213,6 +213,7 @@ def public_semesters(request):
 def public_curriculum_list(request):
     search = request.query_params.get('search', '').strip()
     curricula = Curriculum.objects.filter(status='Published').select_related(
+        'program',
         'class_type',
         'semester',
         'semester__school_year',
@@ -222,7 +223,8 @@ def public_curriculum_list(request):
     )
     curricula = curricula.filter(**_semester_filter(request))
     if search:
-        curricula = curricula.filter(Q(name__icontains=search) | Q(major__icontains=search))
+        curricula = curricula.filter(Q(name__icontains=search) | Q(program__program_code__icontains=search)
+                                     | Q(program__program_title__icontains=search))
     return Response(PublicCurriculumSerializer(curricula, many=True).data)
 
 
@@ -240,6 +242,7 @@ def public_teacher_list(request):
 def public_curriculum_detail(request, curriculum_id):
     try:
         curriculum = Curriculum.objects.select_related(
+            'program',
             'semester',
             'semester__school_year',
             'class_type',
@@ -926,12 +929,11 @@ def _legacy_curriculum_print_html(curriculum):
     </header>
     <section class="details">
       <span><strong>Curriculum and Year:</strong> {escape(curriculum.name)}</span>
-      <span><strong>Major:</strong> {escape(curriculum.major or '')}</span>
+      <span><strong>Program:</strong> {escape(curriculum.program.program_title if curriculum.program_id else '')}</span>
       <span><strong>Term:</strong> {escape(curriculum.semester.term)} Semester {escape(curriculum.semester.school_year.name)}</span>
       <span><strong>No. of Students:</strong> {curriculum.student_count}</span>
       <span><strong>No. of Preparations:</strong> {preparations}</span>
       <span><strong>Adviser:</strong> {escape(str(curriculum.adviser))}</span>
-      <span><strong>Assignment:</strong> {escape(curriculum.assignment or '')}</span>
       <span><strong>Total Units:</strong> {total_units}</span>
       <span><strong>Hours/week:</strong> {format_hours(total_hours)}</span>
     </section>
@@ -1000,10 +1002,9 @@ def _curriculum_print_data(curriculum):
                          for b in curriculum.class_type.break_periods.all()],
         'schoolYear': curriculum.semester.school_year.name,
         'curriculum': curriculum.name,
-        'major': curriculum.major,
+        'programTitle': curriculum.program.program_title if curriculum.program_id else '',
         'students': curriculum.student_count,
         'adviser': str(curriculum.adviser),
-        'assignment': curriculum.assignment,
         'subjects': subjects,
         'meetings': [
             {
@@ -1033,7 +1034,7 @@ def _curriculum_print_data(curriculum):
 def _supplied_curriculum_print_html(curriculum, *, signed=False):
     dto = _curriculum_print_data(curriculum)
     if signed:
-        signature_images.signed_copy(curriculum, dto)
+        dto = signature_images.signed_copy(curriculum, dto)
     json_data = (
         json.dumps(dto, ensure_ascii=False)
         .replace('<', '\\u003C')
@@ -1048,6 +1049,11 @@ def _supplied_curriculum_print_html(curriculum, *, signed=False):
     js = js.split('// Illustrative fixtures for layout only.', 1)[0]
     js += '\n' + Path(__file__).with_name('program-fit.js').read_text(encoding='utf-8')
     html_template = (design_root / 'program-by-section.html').read_text(encoding='utf-8')
+    if signed and 'major' in dto:
+        html_template = html_template.replace('<!-- signed-original-details -->', (
+            f'<div class="detail original-specialization"><span>Major:</span><span class="detail-value">{escape(dto["major"])}</span></div>'
+            f'<div class="detail original-duty"><span>Assignment:</span><span class="detail-value">{escape(dto["assignment"])}</span></div>'
+        ))
     html_template = re.sub(r'<link[^>]+>', '', html_template)
     html_template = re.sub(r'<script[^>]*>', '', html_template)
     html_template = re.sub(r'</script>', '', html_template)
@@ -1071,6 +1077,7 @@ def _supplied_curriculum_print_html(curriculum, *, signed=False):
 def curriculum_print(request, curriculum_id):
     try:
         curriculum = Curriculum.objects.select_related(
+            'program',
             'semester',
             'semester__school_year',
             'class_type',
@@ -1102,6 +1109,7 @@ def curriculum_print(request, curriculum_id):
 def public_curriculum_print(request, curriculum_id):
     try:
         curriculum = Curriculum.objects.select_related(
+            'program',
             'semester',
             'semester__school_year',
             'class_type',
@@ -1465,7 +1473,7 @@ def _readiness_curricula(**scope):
     ).select_related(
         'room', 'instructor', 'shared_session').prefetch_related(
         'shared_session__participants')
-    curricula = list(Curriculum.objects.filter(**scope).select_related('class_type', 'semester__school_year', 'adviser').prefetch_related(
+    curricula = list(Curriculum.objects.filter(**scope).select_related('class_type', 'semester__school_year', 'adviser', 'program').prefetch_related(
         models.Prefetch('curriculum_subjects', queryset=CurriculumSubject.objects.select_related(
             'subject', 'lec_instructor', 'lab_instructor')),
         models.Prefetch('curriculum_subjects__meetings', queryset=bookings)))

@@ -63,9 +63,9 @@ function ScheduleList({ semester, kind, search, clearSearch }) {
   const rows = (data || []).map(row => ({
     id: row.id,
     name: teachers ? [row.first_name, row.middle_initial, row.last_name].filter(Boolean).join(' ') : row.name,
-    major: row.major || '',
+    program: [row.program_code, row.program_title].filter(Boolean).join(' — '),
     shift: row.class_type_name || '',
-  })).filter(row => (row.name + ' ' + row.major).toLowerCase().includes(needle))
+  })).filter(row => (row.name + ' ' + row.program).toLowerCase().includes(needle))
   if (error) return <LoadError retry={retry}>Unable to load schedules.</LoadError>
   if (!data) return <ListSkeleton teachers={teachers} />
   if (!data.length) return <p className="public-message" role="status">No {teachers ? 'teacher' : 'curriculum'} schedules are published for this semester.</p>
@@ -101,7 +101,7 @@ function ScheduleList({ semester, kind, search, clearSearch }) {
                 <td>
                   <div className="public-name">
                     <FolderIcon />
-                    <span><strong>{row.name}</strong>{row.major && <small>{row.major}</small>}</span>
+                    <span><strong>{row.name}</strong>{row.program && <small>{row.program}</small>}</span>
                   </div>
                 </td>
                 {!teachers && <td className="public-shift"><span className={'shift-badge' + shiftClass}>{row.shift || 'Not set'}</span></td>}
@@ -192,7 +192,7 @@ export default function PublishedSchedules() {
             <label className="public-search">
               <SearchIcon />
               <input ref={searchField} type="search" aria-label={teachers ? 'Search teacher' : 'Search curriculum'}
-                placeholder={teachers ? 'Search teacher' : 'Search name or major'}
+                placeholder={teachers ? 'Search teacher' : 'Search name or program'}
                 value={search} onChange={event => setSearch(event.target.value)} />
             </label>
           </div>

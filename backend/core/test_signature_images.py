@@ -8,7 +8,7 @@ from django.test import TestCase
 from PIL import Image
 from rest_framework.test import APIClient
 
-from .models import (ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Official,
+from .models import (ClassType, Curriculum, CurriculumSubject, Department, DirectorActivity, Meeting, Official, Program,
                      Room, SchoolYear, Semester, SignatureAsset, SignatoryAssignment, SignatorySnapshot,
                      Subject, Teacher)
 
@@ -137,6 +137,43 @@ class SignatureTests(TestCase):
         self.assertEqual(print_data(self.client.get(url))['signatories'], people)
         self.publish(path, 409, authorize=False)
         Curriculum.objects.update(student_count=16)
+        self.assertEqual(self.client.get(url).status_code, 409)
+
+    def test_signed_program_title_must_match_the_reviewed_title(self):
+        self.prepare()
+        department = Department.objects.create(department_code='IT', department_name='Technology')
+        program = Program.objects.create(department=department, program_code='BIT-CT', program_title='Computer Technology')
+        path = self.section(program=program.pk, major='Ignored', assignment='Ignored')
+        section = Curriculum.objects.get()
+        self.assertEqual((section.major, section.assignment), ('', ''))
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        url = path+'print/?signed=1'
+        data = print_data(self.client.get(url))
+        self.assertEqual(data['programTitle'], program.program_title)
+        self.assertFalse({'major', 'assignment'}.intersection(data))
+        Program.objects.update(program_title='A different title')
+        self.assertEqual(self.client.get(url).status_code, 409)
+
+    def test_original_signed_reprint_keeps_only_the_previously_approved_details(self):
+        from .signature_images import digest
+        from .views import _curriculum_print_data
+        self.prepare()
+        path = self.section()
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        Curriculum.objects.update(major='Original <title>', assignment='Original duty')
+        section = Curriculum.objects.get()
+        old = _curriculum_print_data(section)
+        del old['programTitle']
+        old.update(major=section.major, assignment=section.assignment)
+        SignatorySnapshot.objects.update(print_digest=digest(old))
+        url = path+'print/?signed=1'
+        response = self.client.get(url)
+        self.assertContains(response, 'Original &lt;title&gt;')
+        self.assertContains(response, 'Original duty')
+        self.assertNotIn('programTitle', print_data(response))
+        self.assertNotContains(self.client.get(path+'print/'), 'Original duty')
+        self.assertNotContains(APIClient().get(url.replace('/management/', '/public/')), 'Original duty')
+        Curriculum.objects.update(student_count=50)
         self.assertEqual(self.client.get(url).status_code, 409)
 
     def test_section_override_requires_physical_signing_and_does_not_change_defaults(self):

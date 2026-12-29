@@ -10,10 +10,8 @@ function initialValues(curriculum, defaults, types) {
   return {
     name: curriculum?.name ?? '',
     class_type: curriculum?.class_type ?? day?.id ?? '',
-    major: curriculum?.major ?? '',
     student_count: String(curriculum?.student_count ?? ''),
     adviser: curriculum?.adviser ?? '',
-    assignment: curriculum?.assignment ?? '',
     ...Object.fromEntries(snapshots.map(key => [key, source[key] ?? ''])),
   }
 }
@@ -156,7 +154,7 @@ export default function CurriculumDetails({
       {curriculum?.status === 'Published' && <p>Saved changes will appear on the published curriculum.</p>}
       <fieldset className="wizard-fields" disabled={saving || saved}>
         <div className="curriculum-details-grid">
-          {input('name', 'Curriculum name', 'e.g. BSIT-2A')}
+          {input('name', 'Curriculum name', 'BSIT - 1A')}
           <div className="curriculum-field">
             <span id="type-label">Class type</span>
             <div role="group" aria-labelledby="type-label" className="class-type-switch"
@@ -168,7 +166,6 @@ export default function CurriculumDetails({
             </div>
             {feedback('class_type')}
           </div>
-          {input('major', 'Major', 'e.g. Information Technology')}
           {input('student_count', 'Number of students', 'e.g. 40')}
           <Field label="Adviser" error={feedback('adviser')}>
             <select name="adviser" required value={values.adviser} {...validation('adviser')}
@@ -181,7 +178,6 @@ export default function CurriculumDetails({
               ))}
             </select>
           </Field>
-          {input('assignment', 'Assignment', 'e.g. Ground and Classroom Cleaning')}
         </div>
         <p className="preparations-note"><InfoIcon />
           No. of preparations is counted for you from the subjects you pick next, so you do not need to enter it.

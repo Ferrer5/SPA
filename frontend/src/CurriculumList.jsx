@@ -21,7 +21,7 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
   const rows = (curriculums || []).filter(row =>
     (!filters.status || row.status === filters.status) &&
     (!filters.program || String(row.program ?? 'none') === filters.program) &&
-    [row.name, row.major, programOf(row)].join(' ').toLowerCase().includes(filters.query.trim().toLowerCase()))
+    [row.name, row.program_title, programOf(row)].join(' ').toLowerCase().includes(filters.query.trim().toLowerCase()))
   const action = (kind,key,chosen) => {
     if (Object.hasOwn(links,key)) onOpen(chosen[0].id,links[key])
     else showAction(kind,key,chosen)
@@ -50,7 +50,7 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
           {schoolYears.find(y => y.id === t.school_year)?.name} · {t.label || 'Term '+t.term}
         </option>)}
       </select></label>
-      {semesterId && <><label>Search<input type="search" value={filters.query} placeholder="Name, major or program" onChange={change('query')}/></label>
+      {semesterId && <><label>Search<input type="search" value={filters.query} placeholder="Name or program" onChange={change('query')}/></label>
       <label>Program<select aria-label="Program" value={filters.program} onChange={change('program')}><option value="">All programs</option>
         <option value="none">Unassigned</option>
         {programs.map(p => <option key={p.id} value={p.id}>{p.program_code}</option>)}</select></label>

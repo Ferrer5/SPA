@@ -37,7 +37,7 @@ Build a web application for preparing and sharing the school's class schedules o
 
 1. Log in as the Campus Director.
 2. Open School Year, then Semester, then Curriculums.
-3. Add or open a curriculum. A pop-up asks for class type, major, number of students, adviser and assignment.
+3. Add or open a curriculum. Details include the curriculum name, program, student count, class type and adviser. Any specialization belongs in the program title.
 4. Pick subjects from All Subjects. The system shows total units, hours per week and the number of preparations (counted from the selected subject codes).
 5. For each subject, open **Select the Teacher and Schedule**. Choose a teacher, component (LEC or LAB), room, day and start time. The end time is calculated from the hours. The teacher's existing classes appear shaded.
 6. Split the required hours across several meetings if needed. The server checks teacher, curriculum and room conflicts in the same semester, day and night.
@@ -104,7 +104,7 @@ The [implemented schema](design/ERD.md) at 0007 on spa_dev and spa_test has 17 c
 | teachers | first name, middle initial, last name, is_active |
 | rooms | name (unique), is_active |
 | subjects | code (unique), title, LEC units, LAB units, is_active. Total units and hours are computed |
-| curricula | semester, class type, adviser (teacher), name, major (optional), student count, assignment, status (Draft or Published). Unique name per semester |
+| curricula | semester, optional program, class type, adviser (teacher), name, student count, status (Draft or Published). Unique name per semester. Major and assignment remain for historical records only |
 | curriculum_subjects | curriculum, subject, lec_instructor, lab_instructor, copied LEC and LAB units and hours. Unique per curriculum and subject |
 | meetings | curriculum subject, instructor, room, component (LEC or LAB), day of week, start time, end time. Independent meetings require conflict validation |
 | shared_teaching_sessions | type, instructor, common room for combined classes, component, day, interval, authorization status |

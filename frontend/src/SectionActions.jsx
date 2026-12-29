@@ -43,14 +43,12 @@ export default function SectionActions({ action, rows, terms, programs, teachers
     .map(t => <option key={t.id} value={t.id}>{teacherName(t)}</option>)
   if (action === 'print') return <Preview sections={rows}/>
   if (action === 'edit') return <div className="action-grid">
-    <label>Curriculum name<input required name="name" defaultValue={row.name}/></label>
+    <label>Curriculum name<input required name="name" placeholder="BSIT - 1A" defaultValue={row.name}/></label>
     <label>Program<select name="program" defaultValue={row.program || ''}>
       <option value="">Unassigned</option>
       {programs.map(p => <option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}
     </select></label>
-    <label>Major<input name="major" defaultValue={row.major}/></label>
     <label>Students<input name="student_count" type="number" min="0" required defaultValue={row.student_count}/></label>
-    <label>Assignment<input name="assignment" defaultValue={row.assignment}/></label>
     <label>Adviser<select name="adviser" defaultValue={row.adviser}>{teacherOptions(row.adviser)}</select></label>
     <label>Class type<select name="class_type" defaultValue={row.class_type}>
       {shifts.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}

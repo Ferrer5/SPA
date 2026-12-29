@@ -207,12 +207,18 @@ class SchoolSettingsSerializer(serializers.ModelSerializer):
         ]
 
 
-class PublicCurriculumSerializer(serializers.ModelSerializer):
+class CurriculumProgramSerializer(serializers.ModelSerializer):
+    program_code = serializers.CharField(source='program.program_code', read_only=True, default='')
+    program_title = serializers.CharField(source='program.program_title', read_only=True, default='')
+
+
+class PublicCurriculumSerializer(CurriculumProgramSerializer):
     class_type_name = serializers.CharField(source='class_type.name', read_only=True)
 
     class Meta:
         model = Curriculum
-        fields = ['id', 'name', 'major', 'student_count', 'assignment', 'status', 'class_type', 'class_type_name', 'semester']
+        fields = ['id', 'name', 'program_code', 'program_title', 'student_count', 'status',
+                  'class_type', 'class_type_name', 'semester']
 
 
 def effective_code(item):
@@ -276,7 +282,7 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
         return self._remaining_hours(obj, 'LAB', obj.required_minutes('LAB'))
 
 
-class CurriculumSerializer(serializers.ModelSerializer):
+class CurriculumSerializer(CurriculumProgramSerializer):
     subject_count = serializers.IntegerField(read_only=True)
     scheduled_subject_count = serializers.IntegerField(read_only=True)
     schedule_state = serializers.CharField(read_only=True)
@@ -296,9 +302,9 @@ class CurriculumSerializer(serializers.ModelSerializer):
             'class_type',
             'adviser',
             'name',
-            'major',
+            'program_code',
+            'program_title',
             'student_count',
-            'assignment',
             'status',
             'maker',
             'checker',

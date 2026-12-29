@@ -48,9 +48,17 @@ function renderProgram(d) {
   setText('campus-location',d.location ?? 'Ginatilan, Cebu');
   setText('program-type', type+' PROGRAM');
   setText('semester-label',d.semester+' '+d.schoolYear);
-  setText('curriculum',d.curriculum); setText('major',d.major);
+  setText('curriculum',d.curriculum);
   setText('students',d.students); setText('adviser',d.adviser);
-  setText('assignment',d.assignment);
+  const program = $('program-title').parentElement;
+  program.hidden = !d.programTitle;
+  program.parentElement.classList.toggle('with-program', !program.hidden);
+  setText('program-title',d.programTitle);
+  program.style.fontSize = '';
+  for (const size of [8, 7.5, 7, 6.5]) {
+    if (program.scrollHeight <= program.clientHeight) break;
+    program.style.fontSize = size + 'pt';
+  }
   // Provided totals are assumed verified by the backend. Preview fallback uses
   // the immutable curriculum-subject snapshot values, never rounded meetings.
   const subjectRows = d.subjects || [];

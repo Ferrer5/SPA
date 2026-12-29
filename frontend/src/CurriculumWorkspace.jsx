@@ -16,16 +16,22 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
     if (!readonly && !saved && defaults[key]) return defaults[key]
     return saved ?? ''
   }
+  const [programId, setProgramId] = useState(value('program'))
+  const selected = programs.find(p => String(p.id) === String(programId))
   return <>
     <h2>Curriculum details</h2>
     <form ref={form} onChange={onChange} onInvalid={e => { if (e.target.closest('details')) e.target.closest('details').open = true }} onSubmit={e => e.preventDefault()}>
       <fieldset className="flow-fields" disabled={readonly}>
-        <label>Curriculum name<input name="name" required maxLength={100} defaultValue={value('name')} placeholder="BSIT 1-A"/></label>
-        <label>Program<select aria-label="Program" name="program" defaultValue={value('program')}>
-          <option value="">Unassigned</option>
-          {programs.map(p => <option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}
-        </select></label>
-        <label>Major<input name="major" maxLength={200} defaultValue={value('major')}/></label>
+        <label>Curriculum name<input name="name" required maxLength={100} defaultValue={value('name')} placeholder="BSIT - 1A"/></label>
+        <label className="curriculum-program">Program
+          <span className="program-selection">
+            <select aria-label="Program" name="program" value={programId} onChange={e => setProgramId(e.target.value)}>
+              <option value="">Unassigned</option>
+              {programs.map(p => <option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}
+            </select>
+            <span aria-hidden="true">{selected ? selected.program_code+' — '+selected.program_title : 'Unassigned'}</span>
+          </span>
+        </label>
         <label>Students<input name="student_count" required type="number" min="0" defaultValue={value('student_count')}/></label>
         <label>Class type<select aria-label="Class type" name="class_type" required defaultValue={value('class_type')}>
           <option value="">Choose class type</option>
@@ -36,7 +42,6 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
           {teachers.filter(t => t.is_active || section?.adviser === t.id).map(t =>
             <option key={t.id} value={t.id}>{teacherName(t)}</option>)}
         </select></label>
-        <label>Assignment<input name="assignment" maxLength={200} defaultValue={value('assignment')}/></label>
       </fieldset>
       <details open={!signed(section || defaults)}>
         <summary>Schedule signatories</summary>

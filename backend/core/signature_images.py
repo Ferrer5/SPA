@@ -150,6 +150,12 @@ def signed_copy(section, dto):
     if set(signed) != set(ROLE_LABELS):
         raise Conflict('This schedule was published for physical signing.')
     fingerprint = digest(dto)
+    # Old authorizations cover only the original details. Verify that exact
+    # document and render it unchanged, never attach its ink to a new title.
+    if any(entry.print_digest != fingerprint for entry in signed.values()):
+        dto = dict(dto, major=section.major, assignment=section.assignment)
+        del dto['programTitle']
+        fingerprint = digest(dto)
     for key, entry in signed.items():
         label = ROLE_LABELS[key]
         official = entry.asset.official
@@ -160,3 +166,4 @@ def signed_copy(section, dto):
             'src': 'data:image/png;base64,' + base64.b64encode(entry.asset.png).decode('ascii'),
             **{k: getattr(entry, k) for k in PLACEMENT},
         }
+    return dto

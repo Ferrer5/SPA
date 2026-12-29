@@ -18,6 +18,19 @@ const draft = {...signatures, status:'Draft', curriculum_subjects:[item],id:8}
 const shift = {id:1, name:'Day',starts_at:'07:00:00',ends_at:'19:00:00'}
 
 describe('Curriculum workflow', () => {
+  it('uses one program selection for the specialization in create and edit', () => {
+    const programs = [{id:4,program_code:'BIT-CT',program_title:'Industrial Technology – Computer Technology'}]
+    for (const section of [null, {...draft,program:4,major:'Old specialization',assignment:'Old duty'}]) {
+      const html = renderToStaticMarkup(<CurriculumWorkspace entryStep={0} section={section}
+        programs={programs} teachers={[]} classTypes={[shift]} signatoryDefaults={signatures}/>)
+      expect(html).toContain('placeholder="BSIT - 1A"')
+      expect(html).toContain('BIT-CT — Industrial Technology – Computer Technology')
+      expect(html).not.toMatch(/name="(major|assignment)"|Old specialization|Old duty/)
+      for (const name of ['name','program','student_count','class_type','adviser']) {
+        expect(html).toContain('name="'+name+'"')
+      }
+    }
+  })
   it('resumes at the first incomplete step, including partial assignments', () => {
     expect(firstIncomplete(null)).toBe(0)
     expect(firstIncomplete({...draft,curriculum_subjects:[]})).toBe(1)

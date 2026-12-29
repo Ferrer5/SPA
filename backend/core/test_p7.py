@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .models import (ClassType, Curriculum, CurriculumSubject, Meeting, Room,
+from .models import (ClassType, Curriculum, CurriculumSubject, Department, Meeting, Program, Room,
                      SchoolYear, Semester, Subject, Teacher)
 
 
@@ -55,6 +55,8 @@ class SemesterAcceptanceTests(TestCase):
             self.assertIn(field, response.data)
         self.teacher.is_active = False
         self.teacher.save()
+        self.public.major = 'Saved specialization'
+        self.public.assignment = 'Saved duty'
         self.public.maker_full_name = 'Original'
         self.public.save()
         data = dict(name='Updated', student_count=55, major='Design', assignment='Hall',
@@ -64,13 +66,43 @@ class SemesterAcceptanceTests(TestCase):
         self.assertEqual(response.data['maker_full_name'], 'Original')
         self.assertEqual(response.data['status'], 'Published')
         self.assertEqual(response.data['semester'], self.second.pk)
-        for key in ['name', 'student_count', 'adviser', 'major', 'assignment']:
+        for key in ['name', 'student_count', 'adviser']:
             self.assertEqual(response.data[key], data[key])
+        self.assertNotIn('major', response.data)
+        self.assertNotIn('assignment', response.data)
+        self.public.refresh_from_db()
+        self.assertEqual((self.public.major, self.public.assignment), ('Saved specialization', 'Saved duty'))
         self.assertEqual(list(Meeting.objects.values()), original)
         self.other.is_active = True
         self.other.save()
         self.assertEqual(client.patch(path, {'adviser': self.other.pk}, format='json').data['adviser'],
                          self.other.pk)
+
+    def test_program_title_replaces_retired_details_on_public_schedules_and_copies(self):
+        from .actions import copy_section
+        department = Department.objects.create(department_code='IT', department_name='Technology')
+        program = Program.objects.create(department=department, program_code='BIT-CT',
+                                         program_title='Industrial Technology – Computing')
+        self.public.program = program
+        self.public.major = 'Old specialization'
+        self.public.assignment = 'Old duty'
+        self.public.save()
+        url = '/api/public/curricula/'
+        for search in ['computing', 'bit-ct', 'Second Section']:
+            rows = self.client.get(url, {'semester': self.second.pk, 'search': search}).json()
+            self.assertEqual([r['id'] for r in rows], [self.public.pk])
+            self.assertEqual(rows[0]['program_title'], program.program_title)
+            self.assertEqual(rows[0]['program_code'], program.program_code)
+            self.assertNotIn('major', rows[0])
+            self.assertNotIn('assignment', rows[0])
+        self.assertEqual(self.client.get(url, {'search': self.public.major}).json(), [])
+        for suffix in ['', 'print/']:
+            response = self.client.get(f'{url}{self.public.pk}/{suffix}')
+            self.assertContains(response, program.program_title)
+            for value in [self.public.major, self.public.assignment, 'Assignment:', 'Major:']:
+                self.assertNotContains(response, value)
+        copied = copy_section(self.public, self.first, 'BIT-CT - 1A')
+        self.assertEqual((copied.program, copied.major, copied.assignment), (program, '', ''))
 
     def test_night_to_day(self):
         client = APIClient()
