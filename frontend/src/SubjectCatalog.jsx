@@ -4,6 +4,7 @@ import { request } from './actionClient'
 import { directorData } from './managementResponses'
 import { columns, subjectRows, subjectValues } from './subjectFields'
 import SubjectDialog from './SubjectDialog'
+import { PageHeading } from './WorkspaceControls'
 import SubjectImport from './SubjectImport'
 import './SubjectCatalog.css'
 
@@ -189,9 +190,7 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
     finally { setExporting(false) }
   }
   return <section className="director-main catalog" ref={top}>
-    <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Subjects</nav>
-    <div className="catalog-heading">
-      <h1 tabIndex={-1}>Subjects <span className="catalog-count">{subjects.length}</span></h1>
+    <PageHeading title="Subjects" count={subjects.length} navigate={navigate}>
       <div className="subject-controls">
         <button type="button" className="primary" aria-haspopup="dialog" onClick={() => open('add')}>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 3v14M3 10h14"/></svg>Add subject
@@ -199,9 +198,10 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
         <button type="button" aria-haspopup="dialog" onClick={() => open('import')}>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 13V2m-5 5 5-5 5 5M3 13v4h14v-4"/></svg>Import subjects
         </button>
-        <button className="catalog-export" type="button" title={!subjects.length ? 'Add or import a subject first.' : undefined} disabled={exporting || !subjects.length} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export all to Excel'}</button>
+        {!!subjects.length && <button className="catalog-export" type="button" disabled={exporting}
+          onClick={exportAll}>{exporting ? 'Exporting…' : 'Export all to Excel'}</button>}
       </div>
-    </div>
+    </PageHeading>
     <div className="catalog-info">
       {rates && <span>Minutes per unit <strong>LAB {rates.lab_minutes_per_unit} · LEC {rates.lec_minutes_per_unit}</strong></span>}
     </div>
@@ -221,7 +221,7 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
       </footer>
     </SubjectDialog>}
     {feedback}
-    <div className="subject-filters">
+    {!!subjects.length && <div className="subject-filters">
       <label>Search subjects<input type="search" placeholder="Subject code or title" value={search} onChange={e=>filter(setSearch,e.target.value)}/></label>
       <button type="button" className="filter-toggle" aria-expanded={filtersOpen}
         onClick={() => setFiltersOpen(!filtersOpen)}>
@@ -244,9 +244,9 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
             <option key={key+direction} value={key+':'+direction}>{label} {direction === 1 ? '↑' : '↓'}</option>))}
         </select>
       </label>
-    </div>
+    </div>}
     <BulkBar rows={filtered} kind="subjects" {...{selected,setSelected,show:action}}/>
-    {!filtered.length ? <p>{subjects.length ? 'No subjects match your filters.' : 'Use Add subject or Import subjects to get started.'}</p> :
+    {!filtered.length ? <p className="empty-records">{subjects.length ? 'No subjects match your filters.' : 'Use Add subject or Import subjects to get started.'}</p> :
       <div className="subject-scroll" role="region" aria-label="Subjects on file" tabIndex={0} ref={viewport}>
         <table className="subject-table">
           <thead><tr>{columns.map(([key,label]) => <th key={key} scope="col"

@@ -108,22 +108,3 @@ export function DirectorLoading({ children, grid = false, fields = false }) {
     </div>
   )
 }
-
-export function RecordList({ rows, name, children, empty }) {
-  const [search, setSearch] = useState('')
-  const query = search.trim().toLowerCase()
-  const visible = rows.filter(row => name(row).toLowerCase().includes(query))
-  return (
-    <>
-      {!!rows.length && <div className="record-search">
-        <input type="search" placeholder="Search records" aria-label="Search records"
-          value={search} onChange={event => setSearch(event.target.value)} />
-        <span role="status">{visible.length} of {rows.length}</span>
-      </div>}
-      <div className="master-list">
-        {visible.map(children)}
-        {!visible.length && <EmptyRecords>{rows.length ? 'No matching records.' : empty}</EmptyRecords>}
-      </div>
-    </>
-  )
-}

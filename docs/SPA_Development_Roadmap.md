@@ -325,7 +325,7 @@ in this change.
 
 ## Campus Director management actions on Nad
 
-The director now manages years from **School Year → Actions**. The **Open**
+In **School Year**, use the **⋯** menu on the row you want to manage. The **Open**
 button selects the first term. **Manage terms** opens any term or edits the
 term list. Setting a current year selects its first term on sign-in. Archiving
 clears that default and keeps published schedules available. Restoring an
@@ -375,7 +375,7 @@ Migration `0011_subject_subcode` copies each existing subject code into its
 new workbook identifier. It leaves saved curriculum data and meetings intact.
 
 Open **Subjects** to see the list. **Add subject** opens the manual form.
-Use a row's **Actions** menu to edit it. **Import subjects** opens the file
+Use a row's **⋯** menu to edit it. **Import subjects** opens the file
 picker and the **Download standard XLSX template** link. The template and
 Excel exports follow this column order.
 
@@ -404,9 +404,22 @@ Excel exports follow this column order.
   **Update assigned hours** applies current rates to the saved units of the
   selected editable drafts after review.
 
+### School Settings and director lists
+
+Open **School Settings** and choose a tab. The arrow keys switch between tabs when the tab bar has focus.
+
+| Tab | What to do |
+| --- | --- |
+| General | Edit the campus name and school address. Set official print signatories in each curriculum’s Details step. The legacy signatory records remain in the database. |
+| Academic Structure | Add a department first, then link each program to a department. Search by code or name. Use **⋯** to inspect linked records or review a removal. |
+| Scheduling Rules | Set teaching minutes per LEC or LAB unit. Adjust Day and Night times and manage breaks. **Add class type** appears only when a class type is missing. |
+| Academic Terms | Choose a school year, then edit its terms or use **⋯** to open a term’s curriculums. Locked and archived years stay read-only. |
+
+In Teachers and Rooms, search by name and filter by status. Changing either filter clears the current selection. Select records to reveal bulk actions. The **⋯** menu beside each record contains its secondary actions. On small screens the rows stack with their column labels.
+
 ### Director curriculum workflow
 
-Open **Curriculums**, choose the year and term, then open a saved section or select **New curriculum**. A draft reopens at the first incomplete step. Use the Actions menu to open a specific step, duplicate a section or manage publication.
+Open **Curriculums**, choose the year and term, then open a saved section or select **New curriculum**. A draft reopens at the first incomplete step. Use the **⋯** menu to open a specific step, duplicate a section or manage publication.
 
 1. **Details** saves the section, class type, adviser and print signatories together.
 2. **Subjects** allows selection across searches and pages. New selections use the campus conversion rates. Existing selections retain their saved hours. Review affected assignments and meetings before confirming a removal.

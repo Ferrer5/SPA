@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PageHeading } from './WorkspaceControls'
 import { ActionMenu, BulkBar } from './ManagementActions'
 import { DirectorLoading, EmptyRecords } from './DirectorWorkspace'
 import { request, readOnly } from './actionClient'
@@ -35,30 +36,32 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
     finally { setExporting(false) }
   }
   return <section className="director-main flow">
-    <nav className="breadcrumbs" aria-label="Breadcrumb"><button onClick={() => navigate('director')}>Director</button> / Curriculums</nav>
-    <div className="flow-heading"><h1 tabIndex={-1}>Curriculums</h1>
-      <div className="flow-tools">
-        <button className="secondary" title={!rows.length ? 'Choose a term with matching curriculums.' : undefined} disabled={!rows.length || exporting} onClick={download}>{exporting ? 'Exporting…' : selected.length ? 'Export selected' : 'Export Excel'}</button>
-        {!locked && <button className="primary" title={!semesterId ? 'Choose an academic term first.' : undefined} disabled={!semesterId || !!openingId} onClick={() => onOpen(null,0)}>+ New curriculum</button>}
-      </div>
-    </div>
-    <div className="flow-fields filters">
+    <PageHeading title="Curriculums" navigate={navigate}>
+      {semesterId && !locked && <button className="primary" disabled={!!openingId}
+        onClick={() => onOpen(null,0)}>+ New curriculum</button>}
+      {!!rows.length && <button className="secondary" disabled={exporting} onClick={download}>
+        {exporting ? 'Exporting…' : selected.length ? 'Export selected' : 'Export Excel'}
+      </button>}
+    </PageHeading>
+    {!!semesters.length && <div className="flow-fields filters">
       <label>School year and academic term<select aria-label="School year and academic term" value={semesterId} onChange={e => openTerm(e.target.value)}>
         <option value="">Select an academic term</option>
         {semesters.map(t => <option key={t.id} value={t.id}>
           {schoolYears.find(y => y.id === t.school_year)?.name} · {t.label || 'Term '+t.term}
         </option>)}
       </select></label>
-      <label>Search<input type="search" value={filters.query} placeholder="Name, major or program" onChange={change('query')}/></label>
+      {semesterId && <><label>Search<input type="search" value={filters.query} placeholder="Name, major or program" onChange={change('query')}/></label>
       <label>Program<select aria-label="Program" value={filters.program} onChange={change('program')}><option value="">All programs</option>
         <option value="none">Unassigned</option>
         {programs.map(p => <option key={p.id} value={p.id}>{p.program_code}</option>)}</select></label>
       <label>Status<select aria-label="Status" value={filters.status} onChange={change('status')}>
-        <option value="">All statuses</option><option>Draft</option><option>Published</option></select></label>
-    </div>
+        <option value="">All statuses</option><option>Draft</option><option>Published</option></select></label></>}
+    </div>}
     {feedback}
-    {!!semesters.length && !semesterId && <p className="button-note">Select an academic term to create or export curriculums.</p>}
-    {!semesters.length && <EmptyRecords>Add a school year before creating a curriculum.</EmptyRecords>}
+    {!!semesters.length && !semesterId && <EmptyRecords>Select an academic term to create or export curriculums.</EmptyRecords>}
+    {!semesters.length && <EmptyRecords>Add a school year and an academic term to create a curriculum.
+      <button type="button" onClick={() => navigate('director')}>Go to School Years</button>
+    </EmptyRecords>}
     {locked && <p>This year is read-only. Use School Year actions to restore or unlock it.</p>}
     {semesterId && !curriculums && <DirectorLoading>Loading curriculums…</DirectorLoading>}
     {openingId && <DirectorLoading>Opening curriculum…</DirectorLoading>}

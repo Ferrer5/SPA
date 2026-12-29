@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import RecordEditor from './RecordEditor'
 import { recordFields } from './recordFields'
-import ManagementActions, { ActionMenu, BulkBar } from './ManagementActions'
+import ManagementActions from './ManagementActions'
 import { nameOf, readOnly } from './actionClient'
 import PublishedSchedules from './PublishedSchedules'
 import CurriculumWorkspace from './CurriculumWorkspace'
@@ -11,7 +11,9 @@ import SubjectCatalog from './SubjectCatalog'
 import CampusConfiguration from './CampusConfiguration'
 import { directorData, hasDirectorSession } from './managementResponses'
 import './DirectorActions.css'
-import { DirectorNav, WorkspaceSkeleton, EmptyRecords, Overview, RecordList } from './DirectorWorkspace'
+import { DirectorNav, WorkspaceSkeleton } from './DirectorWorkspace'
+import { ResourceDirectory, YearsDirectory } from './Directory'
+import './WorkspaceControls.css'
 
 async function checkLoginResponse(response) {
   const isJson = response.headers.get('content-type')?.includes('application/json')
@@ -45,6 +47,11 @@ function App() {
   const [semesters, setSemesters] = useState([])
   const [editor,setEditor] = useState(null)
   const [status, setStatus] = useState({ message: '', success: false })
+  useEffect(() => {
+    if (!status.success || view !== 'settings') return
+    const timer = window.setTimeout(() => setStatus(current => current === status ? {message:'',success:false} : current),6000)
+    return () => window.clearTimeout(timer)
+  },[status,view])
   const statusMessage = status.message
   const setStatusMessage = (message, success = false) => setStatus({ message, success })
   const feedback = statusMessage && (
@@ -54,7 +61,6 @@ function App() {
   const [subjects, setSubjects] = useState([])
   const [classTypes, setClassTypes] = useState([])
   const [signatoryDefaults, setSignatoryDefaults] = useState({})
-  const [signatories, setSignatories] = useState([])
   const [settings, setSettings] = useState({ campus_name: '', school_address: '' })
   const [schoolInfo, setSchoolInfo] = useState({ campus_name: 'Ginatilan' })
   const [programs, setPrograms] = useState([])
@@ -77,8 +83,6 @@ function App() {
   const check = row => <input type="checkbox" aria-label={'Select ' + nameOf(row)}
     checked={selected.includes(row.id)} onChange={e => setSelected(e.target.checked ?
       [...selected,row.id] : selected.filter(id => id !== row.id))}/>
-  const bulk = (kind,rows) => <BulkBar {...{kind,rows,selected,setSelected,locked,show:showAction}}/>
-  const menu = (kind,row) => <ActionMenu {...{kind,row,year:termYear,show:showAction}}/>
   const discard = () => !saving.current && (!dirty.current || window.confirm('Leave with unsaved changes?'))
   useEffect(() => {
     function warn(event) {
@@ -127,6 +131,7 @@ function App() {
     if (shell.current.dataset.input === 'keyboard') {
       shell.current.querySelector('.director-main h1')?.focus({ preventScroll: true })
     }
+    shell.current.querySelector('.director-layout > section')?.scrollTo(0,0)
     window.scrollTo(0, 0)
   }, [view, managing])
 
@@ -177,7 +182,6 @@ function App() {
       ['rooms', setRooms],
       ['subjects', setSubjects],
       ['class-types', setClassTypes],
-      ['signatories', setSignatories],
       ['settings', setSettings],
       ['programs', setPrograms],
     ]
@@ -325,18 +329,20 @@ function App() {
     setStatusMessage('')
   }
 
-  const edit = (kind,row,remove=false) => {
+  const edit = (kind,row) => {
     setStatusMessage('')
-    setEditor(recordFields(kind,row,classTypes,remove))
+    setEditor(recordFields(kind,row,classTypes))
   }
   async function recordSaved(saved) {
-    const {path,row,remove} = editor
+    const {path,row} = editor
     setEditor(null)
     setSelected([])
-    const message = remove ? 'Legacy signatory removed.' : path === 'school-years/' ? 'School year added.' :
-      (saved.name || nameOf(saved) || saved.role || 'School information') + (row ? ' updated.' : ' added.')
+    const message = path === 'school-years/' ? 'School year added.' :
+      (nameOf(saved) || 'School information') + (row ? ' updated.' : ' added.')
     setStatusMessage(message,true)
-    requestAnimationFrame(() => shell.current?.querySelector('.director-main > .status-message')?.scrollIntoView({block:'nearest'}))
+    if (view !== 'settings') {
+      requestAnimationFrame(() => shell.current?.querySelector('.director-layout > section .status-message')?.scrollIntoView({block:'nearest'}))
+    }
     try {
       if (path === 'school-years/') await loadManagementData()
       else if (path === 'settings/') {setSettings(saved);setSchoolInfo(saved)}
@@ -448,61 +454,12 @@ function App() {
             {...{semesters,programs,rooms,semesterId,openTerm}}/>}
           <DirectorNav view={view} navigate={navigate} />
 
-          {view === 'director' && (
-            <section className="director-main">
-              <nav className="breadcrumbs" aria-label="Breadcrumb">Director / School Year</nav>
-              <h1 tabIndex={-1}>School Years</h1>
-              <Overview teachers={managementTeachers} rooms={rooms} subjects={subjects} navigate={navigate} />
-              <div className="list-heading"><h2>School year setup</h2>
-                <button type="button" className="primary" onClick={() => edit('school-years')}>Add school year</button>
-              </div>
-              <p>New school years start with two semesters. Use Actions to manage terms or copy a year.</p>
-              {feedback}
-              <div className="list-heading"><h2>School years on file</h2>
-                <button type="button" onClick={() => showAction('history','history',[])}>Activity &amp; recycle bin</button>
-              </div>
-              <div className="folder-list">
-                {!schoolYears.length && <EmptyRecords illustrated>Add your first school year to start a curriculum.</EmptyRecords>}
-                {[...schoolYears].sort((a,b) => Number(a.archived)-Number(b.archived)).map(year => (
-                  <article key={year.id}>
-                    <div className="year-title"><strong>{year.name}</strong>
-                      {year.is_current && <span>Current</span>}{year.archived && <span>Archived</span>}{year.locked && <span>Locked</span>}
-                      <small>{year.semester_count} academic terms · {year.curriculum_count} curriculums</small>
-                    </div>
-                    <button type="button" className="year-open" onClick={() => {
-                      const first = semesters.find(t => t.school_year === year.id)
-                      if (first) openTerm(first.id)
-                      else showAction('years','terms',[year])
-                    }}>Open</button>
-                    {menu('years',year)}
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
+          {view === 'director' && <YearsDirectory {...{schoolYears,semesters,teachers:managementTeachers,rooms,subjects,
+            navigate,feedback,edit,showAction,openTerm}}/>}
 
-          {view === 'teachers' && (
-            <section className="director-main">
-              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Teachers</nav>
-              <div className="list-heading"><h1 tabIndex={-1}>Teachers</h1>
-                <button type="button" className="primary" onClick={() => edit('teachers')}>Add teacher</button>
-              </div>
-              {feedback}
-              {bulk('teachers',managementTeachers)}
-              <RecordList rows={managementTeachers} name={row => [row.first_name, row.middle_initial, row.last_name].filter(Boolean).join(' ')} empty="No teachers yet. Add a teacher above.">
-                {(teacher) => (
-                  <article key={teacher.id}>
-                    {check(teacher)}
-                    <span>{teacher.first_name} {teacher.middle_initial} {teacher.last_name}</span>
-                    {teacher.is_active ?
-                      <button type="button" onClick={() => edit('teachers',teacher)}>Edit</button> :
-                      <span>Inactive</span>}
-                    {menu('teachers',teacher)}
-                  </article>
-                )}
-              </RecordList>
-            </section>
-          )}
+          {(view === 'teachers' || view === 'rooms') && <ResourceDirectory key={view} kind={view}
+            rows={view === 'teachers' ? managementTeachers : rooms}
+            {...{navigate,feedback,edit,check,showAction,selected,setSelected}}/>}
 
           {view === 'subjects' && (
             <SubjectCatalog {...{subjects, setSubjects, navigate, selected, setSelected, check, showAction,
@@ -529,65 +486,10 @@ function App() {
             section:selectedCurriculum, onSaved:setSelectedCurriculum, getCsrfToken, dirtyRef:dirty, savingRef:saving,
             feedback, notify:setStatusMessage, showAction, exit:() => navigate('curriculums')}}/>}
 
-          {view === 'rooms' && (
-            <section className="director-main">
-              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / Rooms</nav>
-              <div className="list-heading"><h1 tabIndex={-1}>Rooms</h1>
-                <button type="button" className="primary" onClick={() => edit('rooms')}>Add room</button>
-              </div>
-              {feedback}
-              {bulk('rooms',rooms)}
-              <RecordList rows={rooms} name={row => row.name} empty="No rooms yet. Add a room above.">
-                {(room) => (
-                  <article key={room.id}>
-                    {check(room)}
-                    <span>{room.name}</span>
-                    {room.is_active ?
-                      <button type="button" onClick={() => edit('rooms',room)}>Edit</button> :
-                      <span>Inactive</span>}
-                    {menu('rooms',room)}
-                  </article>
-                )}
-              </RecordList>
-            </section>
-          )}
-
-          {view === 'settings' && (
-            <section className="director-main">
-              <nav className="breadcrumbs" aria-label="Breadcrumb"><button type="button" onClick={() => navigate('director')}>Director</button> / School Settings</nav>
-              <h1 tabIndex={-1}>School Settings</h1>
-              {feedback}
-              <div className="list-heading"><h2>School information</h2>
-                <button type="button" onClick={() => edit('settings',settings)}>Edit school information</button>
-              </div>
-              <p>{[settings.campus_name,settings.school_address].filter(Boolean).join(' · ') || 'No campus information yet.'}</p>
-              <div className="list-heading"><h2>Class types</h2>
-                <button className="primary" type="button" disabled={['Day','Night'].every(name => classTypes.some(t => t.name === name))}
-                  onClick={() => edit('class-types')}>Add class type</button>
-              </div>
-              {['Day','Night'].every(name => classTypes.some(t => t.name === name)) &&
-                <p className="button-note">Day and Night are configured. Edit an existing class type to change its hours.</p>}
-              <div className="master-list">
-                {classTypes.map(classType => <article key={classType.id}>
-                  <span>{classType.name} · {classType.starts_at.slice(0,5)}–{classType.ends_at.slice(0,5)}</span>
-                  <button type="button" onClick={() => edit('class-types',classType)}>Edit</button>
-                  <button type="button" onClick={() => showAction('class-types','usage',[classType])}>View schedules</button></article>)}
-              </div>
-              <CampusConfiguration showAction={showAction} openTerm={openTerm} key={classTypes.map(t=>t.id+':'+t.starts_at+':'+t.ends_at).join(',')} schoolYears={schoolYears} classTypes={classTypes} onRefresh={async ()=>{await Promise.all([loadManagementData(),directorData('subjects').then(setSubjects),directorData('programs').then(setPrograms)])}} />
-              <div className="list-heading"><h2>Legacy signatories</h2>
-                <button className="primary" type="button" onClick={() => edit('signatories')}>Add signatory</button></div>
-              <p>Set official signatories in Curriculum details. These legacy records do not change schedule PDFs.</p>
-              <div className="master-list">
-                {signatories.map((signatory) => (
-                  <article key={signatory.id}>
-                    <span>{signatory.role}: {signatory.full_name || 'Name pending'} - {signatory.position || 'Position pending'}</span>
-                    <button type="button" onClick={() => edit('signatories',signatory)}>Edit</button>
-                    <button type="button" className="danger" onClick={() => edit('signatories',signatory,true)}>Remove</button>
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
+          {view === 'settings' && <CampusConfiguration {...{schoolYears,termYear,semesters,programs,classTypes,settings,
+            showAction,openTerm,navigate,feedback,edit,refreshTerms:loadManagementData,notify:setStatusMessage}}
+            refreshPrograms={() => directorData('programs').then(setPrograms)}
+            refreshSubjects={() => directorData('subjects').then(setSubjects)}/>}
         </div>
       )}
     </main>

@@ -88,6 +88,7 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
   },[retry])
   useEffect(() => {
     heading.current.focus({preventScroll:true})
+    heading.current.closest('.director-main')?.scrollTo(0,0)
     window.scrollTo(0,0)
   },[step])
   const pendingSubjects = picks !== null

@@ -1,5 +1,5 @@
 .director-shell .app-header-inner, .director-layout {
-  max-width: 1280px;
+  max-width: 1480px;
   margin-inline: auto;
 }
 .director-layout {
@@ -17,7 +17,7 @@
   background: white;
   box-shadow: 0 8px 28px #1a4a7a14;
 }
-.director-sidebar { position: sticky; top: 22px; padding: 14px; }
+.director-sidebar { padding: 14px; }
 .director-sidebar strong {
   display: block;
   padding: 9px 12px 18px;

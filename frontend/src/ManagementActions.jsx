@@ -1,6 +1,7 @@
 import { readyToPublish } from './curriculumFlow'
 import { useEffect, useRef, useState } from 'react'
-import { Catalog } from './CampusConfiguration'
+import { TermCatalog } from './CampusConfiguration'
+import { MoreActions } from './WorkspaceControls'
 import { nameOf, optionsFor, readOnly, request } from './actionClient'
 import ResourceSchedule from './ResourceSchedule'
 import SectionActions from './SectionActions'
@@ -18,11 +19,7 @@ const labels = {
 }
 
 export function ActionMenu({ kind, row, year, show }) {
-  return <select className="action-menu" aria-label={'Actions for ' + nameOf(row)} value=""
-    onChange={event => show(kind, event.target.value, [row])}>
-    <option disabled value="">Actions</option>
-    {optionsFor(kind, row, year).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
-  </select>
+  return <MoreActions name={nameOf(row)} choices={optionsFor(kind,row,year)} onPick={key => show(kind,key,[row])}/>
 }
 
 export function BulkBar({ rows, kind, selected, setSelected, show, locked }) {
@@ -35,22 +32,17 @@ export function BulkBar({ rows, kind, selected, setSelected, show, locked }) {
     <label><input type="checkbox" checked={all} onChange={() => setSelected(all ? [] : rows.map(row=>row.id))}/>
       Select all {rows.length}</label>
     <span>{chosen.length ? chosen.length+' selected' : 'Select records for bulk actions'}</span>
-    <select className="action-menu" value="" aria-label="Bulk actions" title={!chosen.length ? 'Select at least one record first.' : undefined} disabled={!chosen.length}
+    {!!chosen.length && <select className="action-menu" value="" aria-label="Bulk actions"
       onChange={e => show(kind,e.target.value,chosen)}>
       <option value="" disabled>Bulk actions</option>
       {options.map(a => <option key={a} value={a}>{labels[a]}</option>)}
-    </select>
+    </select>}
     {!!chosen.length && <button type="button" onClick={()=>setSelected([])}>Clear</button>}
   </div>
 }
 
 function YearAction({ row, action, terms, refresh, openTerm, data }) {
-  const readonly = readOnly(row)
-  if (action === 'terms') return <Catalog title="Academic terms" path="semesters/"
-    rows={terms.filter(t => t.school_year === row.id)} refresh={refresh}
-    describe={r => r.sequence+' — '+r.label} fixed={{school_year:row.id}} readOnly={() => readonly}
-    extra={t => <button type="button" onClick={() => openTerm(t.id)}>Open curriculums</button>}
-    fields={readonly ? [] : [{key:'term',label:'Sequence',type:'number',min:1},{key:'name',label:'Term name'}]}/>
+  if (action === 'terms') return <TermCatalog year={row} {...{terms,refresh,openTerm}}/>
   if (action === 'summary') return <div className="action-grid">
     {Object.entries(data).map(([key,value]) => <div className="action-card" key={key}><strong>{value}</strong> {key}</div>)}
   </div>
