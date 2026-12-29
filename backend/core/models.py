@@ -547,3 +547,53 @@ class RecycledRecord(models.Model):
     kind = models.CharField(max_length=20)
     label = models.CharField(max_length=200)
     snapshot = models.JSONField()
+
+
+class Official(models.Model):
+    """Fixed identities. Changing the name or title creates a separate identity."""
+    full_name = models.CharField(max_length=200, db_collation='utf8mb4_bin')
+    position = models.CharField(max_length=200, db_collation='utf8mb4_bin')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['full_name', 'position'], name='unique_signing_official')]
+
+
+class SignatureAsset(models.Model):
+    # Immutable, re-encoded PNG. No public storage URL or user-supplied filename.
+    official = models.ForeignKey(Official, on_delete=models.PROTECT)
+    png = models.BinaryField(editable=False)
+    created = models.DateTimeField(auto_now_add=True)
+
+
+class SignaturePlacement(models.Model):
+    role = models.CharField(max_length=10, choices=[
+        ('maker', 'Prepared by'), ('checker', 'Certified True & Correct'), ('approver', 'Approved'),
+    ])
+    asset = models.ForeignKey(SignatureAsset, on_delete=models.PROTECT, null=True, blank=True)
+    scale = models.PositiveSmallIntegerField(default=85)
+    offset_x = models.SmallIntegerField(default=0)
+    offset_y = models.SmallIntegerField(default=0)
+
+    class Meta:
+        abstract = True
+
+
+class SignatoryAssignment(SignaturePlacement):
+    official = models.ForeignKey(Official, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['role'], name='unique_default_signatory_role')]
+
+
+class SignatorySnapshot(SignaturePlacement):
+    curriculum = models.ForeignKey(Curriculum, on_delete=models.CASCADE, related_name='signatory_snapshots')
+    full_name = models.CharField(max_length=200, blank=True)
+    position = models.CharField(max_length=200, blank=True)
+    print_digest = models.CharField(max_length=64, blank=True)
+    authorized_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['curriculum', 'role'], name='unique_print_signatory_role'),
+        ]

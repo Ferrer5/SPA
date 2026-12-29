@@ -32,3 +32,7 @@
   /* A refusal is a single diagnostic, never an extra sheet of the timetable. */
   .print-error .print-issue ~ .print-issue { display: none; }
 }
+
+/* Keep all ink inside the original 20pt writing area, including on the rotated rail. */
+.signature-line { position: relative; }
+.signature-ink { position: absolute; object-fit: contain; }

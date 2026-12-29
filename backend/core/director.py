@@ -82,7 +82,9 @@ def managed_write(view):
                         'curriculum_subject_sync': 'Updated subjects', 'curriculum_subject_meeting_list_create': 'Added meeting',
                         'curriculum_subject_list_create': 'Added subject', 'semester_curriculum_list_create': 'Created curriculum',
                     }.get(view.__name__, verb + ' · ' + resource)
-                    record(request, action, description)
+                    # The role editor already records the role, official and exact image version.
+                    if view.__name__ != 'schedule_signatories':
+                        record(request, action, description)
                 else:
                     transaction.set_rollback(True)
                 return response

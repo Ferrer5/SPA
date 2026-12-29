@@ -35,6 +35,8 @@ urlpatterns = [
     path('management/subjects/<int:item_id>/', views.subject_detail, name='subject-detail'),
     path('management/class-types/', views.class_type_list_create, name='class-type-list-create'),
     path('management/class-types/<int:item_id>/', views.class_type_detail, name='class-type-detail'),
+    path('management/schedule-signatories/', views.schedule_signatories),
+    path('management/schedule-signatories/<slug:role>/<int:asset_id>/', views.signature_preview),
     path('management/signatory-defaults/', views.signatory_defaults),
     path('management/signatories/', views.signatory_list_create, name='signatory-list-create'),
     path('management/signatories/<int:item_id>/', views.signatory_detail, name='signatory-detail'),

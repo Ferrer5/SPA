@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { request, teacherName } from './actionClient'
 import { directorData } from './managementResponses'
-import { components, firstIncomplete, readyToPublish, roles, signed, steps, syncSubjects } from './curriculumFlow'
+import { components, firstIncomplete, hasSignatures, readyToPublish, roles, signed, steps, syncSubjects } from './curriculumFlow'
 import SubjectPicker from './SubjectPicker'
 import CurriculumInstructors from './CurriculumInstructors'
 import ScheduleReview from './ScheduleReview'
 import PlotSchedule from './PlotSchedule'
 
 function Details({ section, programs, teachers, classTypes, defaults, form, onChange, readonly }) {
+  const assigned = signed(defaults)
+  const [useDefaults,setUseDefaults] = useState(() => assigned && (!section || roles.every(([role]) =>
+    ['full_name','position'].every(key => section[role+'_'+key] === defaults[role+'_'+key]))))
   const value = key => {
     const saved = section?.[key]
     if (!readonly && !saved && defaults[key]) return defaults[key]
@@ -37,13 +40,22 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
       </fieldset>
       <details open={!signed(section || defaults)}>
         <summary>Schedule signatories</summary>
-        <p>These names and positions will appear on the official schedule.</p>
+        <p>Changes here affect this curriculum only. Set defaults in School Settings → Signatories.</p>
+        {!readonly && assigned && <label className="ink-choice">
+          <input type="checkbox" checked={useDefaults} onChange={e => {
+            setUseDefaults(e.target.checked)
+            if (e.target.checked) for (const [role] of roles) for (const field of ['full_name','position']) {
+              const key = role+'_'+field
+              form.current.elements.namedItem(key).value = defaults[key]
+            }
+          }}/>Use school default signatories
+        </label>}
         {roles.map(([role,title]) => <fieldset className="flow-fields signatures" key={role} disabled={readonly}>
           <legend>{title}</legend>
           {['full_name','position'].map(field => {
             const key = role+'_'+field
             return <label key={field}>{field === 'full_name' ? 'Full name' : 'Position'}
-              <input required name={key} defaultValue={value(key)} maxLength={200}/>
+              <input required name={key} readOnly={assigned && useDefaults} defaultValue={value(key)} maxLength={200}/>
             </label>
           })}
         </fieldset>)}
@@ -78,7 +90,10 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
   const assigned = rows.length > 0 && rows.every(r => r.instructor)
   const publishable = !!section && readyToPublish(section)
   const shift = classTypes.find(s => s.id === section?.class_type)
-  const action = key => showAction('curricula',key,[section])
+  const [signatureReview,setSignatureReview] = useState(null)
+  const signedCopy = !!section && hasSignatures(section) && signatureReview === section.schedule_digest
+  const chooseCopy = checked => setSignatureReview(checked ? section.schedule_digest : null)
+  const action = key => showAction('curricula',key,[section],key === 'publish' && signedCopy)
   useEffect(() => {
     const controller = new AbortController()
     Promise.all(['scheduling-settings','break-periods'].map(path => directorData(path,controller.signal)))
@@ -268,7 +283,7 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
       </p>}
       {step === 3 && config && shift && <PlotSchedule {...{section,rows,shift,teachers,rooms,dirtyRef,savingRef,notify,refresh,getCsrfToken}}
         readonly={readonly || !assigned} breaks={config.breaks.filter(b => b.class_type === section.class_type)}/>}
-      {step === 4 && <ScheduleReview {...{section,go,action,refresh,busy,publishable,readonly}}/>}
+      {step === 4 && <ScheduleReview {...{section,go,action,refresh,busy,publishable,readonly,signedCopy,chooseCopy}}/>}
     </fieldset>
     <footer className={step === 4 ? "flow-footer review-footer" : "flow-footer"}>
       <button className="secondary" disabled={busy} onClick={step === 0 ? exit : () => go(step-1)}>{step === 0 ? 'Cancel' : 'Back'}</button>

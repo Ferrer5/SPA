@@ -1,0 +1,44 @@
+.settings-page .settings-tabs button { overflow-wrap: normal; min-width: min-content; }
+.ink-settings .record-table :is(td,th) { overflow-wrap: break-word; }
+.ink-settings .record-table tbody td[data-label] { overflow-wrap: anywhere; }
+.ink-settings .record-table .action-cell { overflow-wrap: normal; }
+.ink-status { white-space: nowrap; background: #fff3cc; color: #795514; font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 16px; display: inline-block; }
+.ink-status.attached { background: #e0f5ea; color: #106046; }
+.ink-settings .ink-editor.record-editor { width: min(585px,calc(100vw - 24px)); }
+.ink-editor .ink-role { color: #234e76; font-size: 15px; font-weight: 600; margin: -10px 0 16px; }
+.ink-editor .ink-person { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ink-sample { display: grid; justify-items: center; background: #f3f7fa; border: 1px solid #d8e3ee; border-radius: 12px; padding: 12px; }
+.ink-paper { container-type: inline-size; width: min(100%,340px); padding: 12px; background: white; box-shadow: 0 2px 6px #274e7614; text-align: center; color: black; font-family: Arial,sans-serif; }
+.ink-paper > * { display: block; font-size: 5.25cqw; line-height: 1.2; overflow-wrap: anywhere; }
+.ink-paper > :first-child { text-align: left; font-size: 4.55cqw; }
+.ink-paper strong { font-weight: 400; font-size: 5.85cqw; }
+.ink-paper > div { position: relative; border-bottom: 1px solid; aspect-ratio: 152/20; }
+.ink-paper img { position: absolute; object-fit: contain; }
+.ink-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.ink-editor small { color: #4b657b; line-height: 1.45; }
+.ink-controls summary { cursor: pointer; color: #174c7a; font-weight: 600; padding: 6px 0; }
+.ink-editor .ink-controls label { grid-template-columns: 78px minmax(0,1fr) 45px; align-items: center; }
+.ink-editor .ink-controls input { padding: 0; margin: 0; accent-color: #175684; }
+.ink-controls output { text-align: right; }
+.ink-editor .ink-confirm, .director-main .ink-choice { display: flex; align-items: start; gap: 10px; font-size: 15px; line-height: 1.5; color: #214461; }
+.ink-editor .ink-confirm input, .director-main .ink-choice input:is([type=checkbox],[type=radio]) {
+  width: 18px; height: 18px; min-height: 18px; margin: 2px 0 0; flex: none; accent-color: #194f7d;
+}
+.copy-options { display: grid; gap: 10px; margin: 14px 0; border-radius: 10px; padding: 15px; border: 1px solid #cddde9; background: #f6fafd; }
+.copy-options small { color: #416078; line-height: 1.5; }
+.copy-options .ink-choice:has(input:disabled) { color: #586675; }
+.copy-options .ink-choice:has(input[type=checkbox]) { font-weight: 600; }
+.director-main .ink-availability { font-size: 15px; line-height: 1.5; margin: 12px 0; }
+.signed-choices { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+@media (max-width: 1150px) and (min-width:691px) {
+  .director-main .settings-tabs button { flex: 1 1 auto; padding-inline: 6px; font-size: 14px; }
+  .ink-settings .record-table :is(td,th) { padding-inline: 7px; font-size: 14px; }
+  .ink-settings .record-table th { overflow-wrap: normal; }
+}
+@media (max-width:690px) {
+  .settings-tabs button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width:520px) {
+  .ink-editor .ink-person { grid-template-columns: 1fr; }
+  .director-layout .ink-editor.record-editor footer { flex-wrap: wrap; }
+}

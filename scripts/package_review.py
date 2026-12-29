@@ -23,17 +23,19 @@ def collect():
         add('backend/' + name)
     for name in ['__init__', 'asgi', 'settings', 'urls', 'wsgi']:
         add(f'backend/config/{name}.py')
-    for name in ['__init__', 'admin', 'apps', 'models', 'serializers', 'signatories', 'urls', 'views']:
+    for name in ['__init__', 'admin', 'apps', 'models', 'serializers', 'signatories',
+                 'signature_images', 'actions', 'director', 'subject_files', 'review', 'urls', 'views']:
         add(f'backend/core/{name}.py')
     for migration in sorted((ROOT / 'backend/core/migrations').glob('*.py')):
         add('backend/core/migrations/' + migration.name)
     add('backend/core/program-print.css')
     add('backend/core/program-fit.js')
     add('backend/core/templates/core/teacher_schedule.html')
-    for name in ('ctu_logo.png', 'Bagong_Pilipinas.png', 'report_footer.png'):
-        add('docs/references/images/' + name)
+    # Only runtime artwork and code. Uploaded signatures and school data stay out of the ZIP.
+    for name in ('ctu_logo.png', 'bagong_pilipinas.png', 'report_footer.png'):
+        add('backend/pdf_assets/' + name)
     for extension in ('html', 'css', 'js'):
-        add('docs/references/pdf-design/program-by-section.' + extension)
+        add('backend/core/program-by-section.' + extension)
 
     add('frontend/index.html', BUILD / 'index.html')
     refs = re.findall(r'(?:href|src)="/([^"]+)"', files['frontend/index.html'].decode())

@@ -109,6 +109,16 @@ function renderProgram(d) {
     el.append(node('div','signatory-role',role+':'),node('div','signature-line'),
       node('div','signatory-name',signatory.name||''),
       node('div','signatory-position',signatory.position||''));
+    if (signatory.signature) {
+      const {src,scale,offset_x,offset_y}=signatory.signature;
+      const image=node('img','signature-ink');
+      image.alt=role+' signature';
+      image.src=src;
+      image.style.width=image.style.height=scale+'%';
+      image.style.left=(100-scale)*(50+offset_x)/100+'%';
+      image.style.top=(100-scale)*(50+offset_y)/100+'%';
+      el.querySelector('.signature-line').append(image);
+    }
     $('signatories').append(el);
   });
   $('subject-rows').replaceChildren();

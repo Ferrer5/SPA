@@ -15,6 +15,11 @@ erDiagram
     CurriculumSubject ||--o{ Meeting : schedules
     Teacher ||--o{ Meeting : teaches
     Room ||--o{ Meeting : hosts
+    Official ||--o{ SignatureAsset : owns
+    Official ||--o{ SignatoryAssignment : fills
+    SignatureAsset o|--o{ SignatoryAssignment : supplies
+    Curriculum ||--o{ SignatorySnapshot : preserves
+    SignatureAsset o|--o{ SignatorySnapshot : appears_on
     Maker o|--o{ Curriculum : prepared_by
     Checker o|--o{ Curriculum : certified_by
     Approver o|--o{ Curriculum : approved_by
@@ -47,3 +52,5 @@ Each participant has one meeting for its section and subject. Combined classes s
 Maker, Checker and Approver each store an ID, full name, position, normalized name and position, nullable status and creation and update timestamps. The normalized pair is unique per role. Status is NULL or latest, with at most one latest row per role.
 
 Each new Curriculum requires all three protected references and six copied fields. The pairs are maker_full_name and maker_position, checker_full_name and checker_position, approver_full_name and approver_position. Nullable links and blank snapshot columns remain available for historical records only. Printing reads the copies.
+
+Migration 0012 retains those histories and imports their latest officials into the three fixed roles. Official identities use the exact name and title. SignatureAsset holds private, re-encoded PNG bytes. SignatoryAssignment stores the active official, optional image and placement per role. SignatorySnapshot records the copied names, positions, image versions, placement and authorization for a publication. Old publications start unsigned. DirectorActivity logs authorized image use without image bytes.

@@ -588,15 +588,27 @@ class P3CurriculumTests(TestCase):
         first = self.create_curriculum('A', maker_full_name='Test Maker', checker_full_name='Test Checker',
                                        approver_full_name='Test Approver', maker_position='Test Role')
         self.assertEqual(first.status_code, 201, first.data)
+        # Only School Settings changes defaults. An individual section is never a campus-wide edit.
+        self.assertEqual(self.client.get(url).data, initial)
+        config = '/api/management/schedule-signatories/'
+        for role in ('maker', 'checker', 'approver'):
+            result = self.client.put(config, {
+                'role': role, 'full_name': first.data[role+'_full_name'], 'position': first.data[role+'_position'],
+                'revision': self.client.get(config).data['revision'], 'mode': 'none',
+            }, format='json')
+            self.assertEqual(result.status_code, 200, result.data)
         second = self.create_curriculum('B')
+        self.assertEqual(second.status_code, 201, second.data)
         for role in ('maker', 'checker', 'approver'):
             self.assertIsNotNone(first.data[role])
             self.assertEqual(first.data[role], second.data[role])
         self.director.first_name = 'Signed'
         self.director.last_name = 'In User'
         self.director.save()
-        self.assertEqual(self.client.get(url).data['maker_full_name'], 'Signed In User')
-        changed = self.create_curriculum('C', checker_position='New Role', approver_full_name='New Approver')
+        self.assertEqual(self.client.get(url).data['maker_full_name'], 'Test Maker')
+        changed = self.create_curriculum('C', maker_full_name='Signed In User', checker_position='New Role',
+                                         approver_full_name='New Approver')
+        self.assertEqual(self.client.get(url).data['approver_full_name'], 'Test Approver')
         self.assertEqual(changed.data['maker_full_name'], 'Signed In User')
         old = Curriculum.objects.get(pk=first.data['id'])
         self.assertEqual(old.maker_full_name, 'Test Maker')

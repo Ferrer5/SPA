@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { EmptyRecords } from './DirectorWorkspace'
 import { MoreActions, PageHeading, RecordsTable, Tabs } from './WorkspaceControls'
+import SignatorySettings from './SignatorySettings'
 import RecordEditor from './RecordEditor'
 import { readOnly, request } from './actionClient'
 import { directorData } from './managementResponses'
 import { minutes, timeLabel } from './availability'
 import { duration } from './curriculumFlow'
 
-const sections = ['General','Academic Structure','Scheduling Rules','Academic Terms']
+const sections = ['General','Academic Structure','Scheduling Rules','Academic Terms','Signatories']
 const time = value => timeLabel(minutes(value))
 const hours = value => value % 60 ? duration(value) : (value / 60)+(value === 60 ? ' hour' : ' hours')
 
@@ -176,7 +177,7 @@ export function SchedulingRules({ rate, classTypes, breaks, edit, showAction, re
 }
 
 export default function CampusConfiguration({ schoolYears, termYear, semesters, programs, classTypes, settings,
-  showAction, openTerm, navigate, feedback, edit, refreshTerms, refreshPrograms, refreshSubjects, notify }) {
+  setSignatoryDefaults, showAction, openTerm, navigate, feedback, edit, refreshTerms, refreshPrograms, refreshSubjects, notify }) {
   const [page,setPage] = useState(0)
   const [data,setData] = useState(null)
   const [error,setError] = useState('')
@@ -199,7 +200,7 @@ export default function CampusConfiguration({ schoolYears, termYear, semesters, 
   }
   return <section className="director-main settings-page">
     <PageHeading title="School Settings" navigate={navigate}/>
-    <p>Manage campus information, academic structure, scheduling rules and terms.</p>
+    <p>Manage campus information, academic structure, scheduling rules, terms and signatories.</p>
     <Tabs labels={sections} name="School settings" current={page} select={index => {
       if (page !== index) {setPage(index);notify('')}
     }}>
@@ -213,6 +214,7 @@ export default function CampusConfiguration({ schoolYears, termYear, semesters, 
           <div><dt>School address</dt><dd>{settings.school_address || 'Not set'}</dd></div>
         </dl>
       </section>}
+      {page === 4 && <SignatorySettings {...{notify,setSignatoryDefaults}}/>}
       {page === 3 && <AcademicTerms {...{schoolYears,termYear,semesters,openTerm,navigate,refresh:refreshTerms}}/>}
       {(page === 1 || page === 2) && (error ? <>
         <p role="alert">{error}</p>

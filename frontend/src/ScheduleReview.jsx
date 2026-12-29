@@ -1,3 +1,4 @@
+import { SignatureOptions, SignatureStatus } from './SignatureOptions'
 import { duration, reviewChecks } from './curriculumFlow'
 
 function result(key, state, report) {
@@ -37,7 +38,7 @@ export function ScheduleChecks({ section, go, readonly }) {
   </div>
 }
 
-export default function ScheduleReview({ section, go, action, refresh, busy, publishable, readonly }) {
+export default function ScheduleReview({ section, go, action, refresh, busy, publishable, readonly, signedCopy, chooseCopy }) {
   return <>
     <div className="flow-heading">
       <h2>{section.status === 'Published' ? 'Published schedule' : publishable ? 'Ready to publish' : 'Review schedule'}</h2>
@@ -46,6 +47,8 @@ export default function ScheduleReview({ section, go, action, refresh, busy, pub
     <p>{section.class_type_name} · {section.student_count} students · Adviser {section.adviser_name}</p>
     <h3>Schedule validation</h3>
     <ScheduleChecks {...{section,go,readonly}}/>
+    <SignatureStatus section={section}/>
+    {!readonly && <SignatureOptions sections={[section]} value={!!signedCopy} change={chooseCopy}/>}
     <div className="flow-tools">
       <button className="secondary" disabled={busy} onClick={() => action('print')}>Preview official schedule</button>
       <button className="flow-link" disabled={busy} onClick={() => action('validate')}>View checks by subject</button>

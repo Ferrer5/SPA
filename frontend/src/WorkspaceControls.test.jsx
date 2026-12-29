@@ -17,13 +17,13 @@ const breaks = [{id:1,class_type:1,break_name:'Lunch',start_time:'12:00:00',end_
 const rate = {lec_minutes_per_unit:60,lab_minutes_per_unit:180}
 
 describe('Director settings and lists', () => {
-  it('starts on campus information and leaves print signatories in the curriculum workflow', () => {
+  it('starts on campus information and includes a dedicated Signatories tab', () => {
     const html = render(<CampusConfiguration settings={settings} classTypes={[day,night]}/>)
-    expect(html.match(/role="tab"/g)).toHaveLength(4)
+    expect(html.match(/role="tab"/g)).toHaveLength(5)
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
-    for (const title of ['General','Academic Structure','Scheduling Rules','Academic Terms',
+    for (const title of ['General','Academic Structure','Scheduling Rules','Academic Terms','Signatories',
       settings.campus_name,settings.school_address,'Edit information']) expect(html).toContain(title)
-    expect(html).not.toMatch(/signator|Add department|Add class type/i)
+    expect(html).not.toMatch(/Legacy signatories|Add department|Add class type/i)
   })
 
   it('keeps both configured shifts, shows human-readable hours, and offers only relevant actions', () => {

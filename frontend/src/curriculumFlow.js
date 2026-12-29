@@ -5,6 +5,10 @@ export const steps = ['Details','Subjects','Instructors','Schedule','Review']
 export const roles = [['maker','Prepared by'],['checker','Certified True & Correct'],['approver','Approved']]
 export const signed = section => roles.every(([role]) => section?.[role+'_full_name']?.trim() && section[role+'_position']?.trim())
 
+export function hasSignatures(section) {
+  return roles.every(([key]) => section.signature_images?.available?.includes(key))
+}
+
 export function duration(value) {
   const n = Math.abs(value)
   const text = [n >= 60 && Math.floor(n/60)+'h', (n%60 || !n) && n%60+'m'].filter(Boolean).join(' ')

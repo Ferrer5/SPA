@@ -105,6 +105,7 @@ function Usage({ kind, action, data }) {
 export default function ManagementActions({ task, close, onSaved, openTerm, refresh, years,
   semesters, semesterId, programs, teachers, rooms, shifts }) {
   const { kind, action, rows } = task
+  const [signedCopy,setSignedCopy] = useState(!!task.signedCopy)
   const row = rows[0]
   const dialog = useRef(null)
   const dirty = useRef(false)
@@ -190,7 +191,13 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     const values = Object.fromEntries(fields)
     if (kind === 'years' && action === 'copy') values.sections = fields.has('sections')
     if (action === 'reset') values.digest = sections[0].schedule_digest
-    if (action === 'publish') values.digests = Object.fromEntries(sections.map(c => [c.id,c.schedule_digest]))
+    if (action === 'publish') {
+      if (signedCopy && !fields.has('consent')) return
+      values.authorize_signatures = signedCopy
+      delete values.printMode
+      delete values.consent
+      values.digests = Object.fromEntries(sections.map(c => [c.id,c.schedule_digest]))
+    }
     if (action === 'instructors') {
       const assignments = {}
       for (const [key,value] of fields) {
@@ -229,7 +236,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   const content = <>
     {kind === 'years' && <YearAction {...{row,action,terms,refresh,openTerm:id => {if (!dirty.current || window.confirm('Discard unsaved changes?')) openTerm(id)},data:report}}/>}
     {kind === 'history' && <History data={report} apply={apply} busy={busy}/>}
-    {kind === 'curricula' && <SectionActions {...{rows:sections,action,terms,programs,teachers,shifts}}/>}
+    {kind === 'curricula' && <SectionActions {...{rows:sections,action,terms,programs,teachers,shifts,signedCopy,setSignedCopy}}/>}
     {resource && <ResourceSchedule {...{report,action,kind,row,resources:kind === 'teachers' ? teachers : rooms,
       shifts,apply,busy,termName:terms.find(t => String(t.id) === term)?.display}}/>}
     {['usage','hours'].includes(action) && <Usage {...{kind, action, data:report}}/>}

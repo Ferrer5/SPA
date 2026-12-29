@@ -21,7 +21,7 @@ SPA serves one school with a single Campus Director. The director manages schedu
 
 ## Creation and historical data
 
-Prepared by uses the authenticated full name when available, otherwise the latest Maker. Certified True & Correct and Approved use the latest Checker and Approver. Each role starts with its latest position or the configured initial value. All values remain editable during creation.
+School Settings supplies the three role assignments for new sections. An unconfigured Prepared by role can use the logged-in director’s name. A curriculum override is local to that section. Signature images are optional, restricted to directors and never served by the public endpoints. Explicit publication approval binds the three image versions to the reviewed content.
 
 After defaults are applied, each role needs a full name and a position. All six fields must contain printable text with at least one letter and fit the 200-character storage limit, including normalized values. Reject missing, blank or invalid assignments before changing role history. Save the schedule, role links, latest selections and copied display values atomically. Historical blank snapshots stay blank. No role or identity is inferred for older schedules.
 

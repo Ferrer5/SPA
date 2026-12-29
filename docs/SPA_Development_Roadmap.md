@@ -69,7 +69,7 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 | DEC-05 | Day and night hours | Approved. Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. |
 | DEC-06 | Contact hours and teachers | Approved: 1 LEC unit = 1 hour per week, 1 LAB unit = 3 hours per week. LEC and LAB may have different instructors. |
 | DEC-07 | Public visibility | Approved for authorized LAN use: visitors may view Published curriculum and teacher schedules without accounts. Drafts and management pages remain protected; LAN deployment requires school authorization. |
-| DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Use Legal portrait (8.5 x 14 inches). No copied signatures. |
+| DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Use Legal portrait (8.5 x 14 inches). Public and draft copies have blank signature lines. Authorized director copies follow the signature workflow below. |
 | DEC-09 | School policies | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
 | DEC-10 | Import | PE and PATHFit subjects are distinct with independent codes, titles, units and scheduling records. Only the `Subjectcodes` sheet is imported. Preserve all 98 original workbook records and do not invent missing PATHFit records. |
 | DEC-11 | Published edits | Edit in place. A save that causes a conflict is refused. If an edit leaves required hours missing, the curriculum returns to Draft and leaves the public view. Changes to a complete schedule show on the homepage at once (TC-31). |
@@ -410,10 +410,13 @@ Open **School Settings** and choose a tab. The arrow keys switch between tabs wh
 
 | Tab | What to do |
 | --- | --- |
-| General | Edit the campus name and school address. Set official print signatories in each curriculum’s Details step. The legacy signatory records remain in the database. |
+| General | Edit the campus name and school address. Review signatories in each curriculum’s Details step. The legacy signatory records remain in the database. |
 | Academic Structure | Add a department first, then link each program to a department. Search by code or name. Use **⋯** to inspect linked records or review a removal. |
 | Scheduling Rules | Set teaching minutes per LEC or LAB unit. Adjust Day and Night times and manage breaks. **Add class type** appears only when a class type is missing. |
 | Academic Terms | Choose a school year, then edit its terms or use **⋯** to open a term’s curriculums. Locked and archived years stay read-only. |
+| Signatories | Choose each official and title. Upload, position or remove optional signature images for the three fixed roles. |
+
+Names and titles are copied into new sections. A section override keeps the campus defaults intact. **Without signatures** remains available for physical signing. A signed director copy requires three matching images and explicit authorization at publication. Public printouts always omit images. See the [director guide](release/User_Guide.md#manage-handwritten-signatures).
 
 In Teachers and Rooms, search by name and filter by status. Changing either filter clears the current selection. Select records to reveal bulk actions. The **⋯** menu beside each record contains its secondary actions. On small screens the rows stack with their column labels.
 

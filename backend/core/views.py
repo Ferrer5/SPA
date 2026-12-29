@@ -26,7 +26,8 @@ from django.shortcuts import get_object_or_404, render
 from rest_framework.exceptions import NotFound, ValidationError
 
 from .review import validation
-from .director import Conflict, draft, editable, managed_write, protect_bookings
+from . import signature_images
+from .director import Conflict, draft, editable, managed_write, protect_bookings, record
 from .subject_files import parse_subjectcodes as _parse_subjectcodes, subject_workbook
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
@@ -41,6 +42,7 @@ from .models import (
     SchoolYear,
     Semester,
     Signatory,
+    SignatoryAssignment,
     SharedTeachingSession,
     SharedTeachingSessionParticipant,
     SharedSessionAuthorization,
@@ -604,7 +606,26 @@ def subjectcodes_confirm(request):
 @api_view(['GET'])
 @permission_classes([IsCampusDirector])
 def signatory_defaults(request):
-    return Response(defaults_for(request.user))
+    return Response(defaults_for(request.user), headers={'Cache-Control': 'private, no-store'})
+
+
+@api_view(['GET', 'PUT'])
+@permission_classes([IsCampusDirector])
+@managed_write
+def schedule_signatories(request):
+    result = (signature_images.update_assignment(request) if request.method == 'PUT'
+              else signature_images.settings_data(request.user))
+    return Response(result, headers={'Cache-Control': 'private, no-store'})
+
+
+@api_view(['GET'])
+@permission_classes([IsCampusDirector])
+def signature_preview(request, role, asset_id):
+    assigned = get_object_or_404(SignatoryAssignment.objects.select_related('asset'), role=role, asset_id=asset_id)
+    return HttpResponse(assigned.asset.png, content_type='image/png', headers={
+        'Cache-Control': 'private, no-store', 'Cross-Origin-Resource-Policy': 'same-origin',
+        'X-Content-Type-Options': 'nosniff',
+    })
 
 
 @api_view(['GET', 'POST'])
@@ -684,11 +705,23 @@ def curriculum_publish(request, curriculum_id):
             expected = request.headers.get('If-Match')
             if expected is not None and expected != '"' + current['schedule_digest'] + '"':
                 return Response({'detail': 'The schedule changed. Review it again before publishing.'}, status=412)
-            curriculum.status = 'Published'
-            curriculum.save(update_fields=['status'])
+            if request.data.get('authorize_signatures') and expected is None:
+                raise Conflict('Review the saved schedule before authorizing signature images.')
+            publish_section(request, curriculum, current)
     except Curriculum.DoesNotExist:
         return Response({'detail': 'Curriculum not found.'}, status=404)
     return Response(_director_curriculum_data(curriculum))
+
+
+def publish_section(request, section, state):
+    draft(section)
+    authorize = request.data.get('authorize_signatures', False)
+    used = signature_images.freeze_signatures(
+        section, request.user, authorize, state['signature_images'], state.get('print_digest', ''))
+    if used:
+        record(request, 'Authorized signed copy', f'{section.name} (#{section.pk}) · {used}')
+    section.status = 'Published'
+    section.save(update_fields=['status'])
 
 
 def _print_asset_data_uri(filename):
@@ -925,7 +958,7 @@ def _legacy_curriculum_print_html(curriculum):
     return html
 
 
-def _supplied_curriculum_print_html(curriculum):
+def _curriculum_print_data(curriculum):
     settings = SchoolSettings.load()
     signatories = snapshots(curriculum)
     meetings = Meeting.objects.filter(
@@ -994,6 +1027,13 @@ def _supplied_curriculum_print_html(curriculum):
             'footer': _print_asset_data_uri('report_footer.png'),
         },
     }
+    return dto
+
+
+def _supplied_curriculum_print_html(curriculum, *, signed=False):
+    dto = _curriculum_print_data(curriculum)
+    if signed:
+        signature_images.signed_copy(curriculum, dto)
     json_data = (
         json.dumps(dto, ensure_ascii=False)
         .replace('<', '\\u003C')
@@ -1039,10 +1079,16 @@ def curriculum_print(request, curriculum_id):
     except Curriculum.DoesNotExist:
         return HttpResponse('Curriculum not found.', status=404, content_type='text/plain')
     preview = request.query_params.get('preview') == '1'
-    html = _supplied_curriculum_print_html(curriculum)
+    signed = request.query_params.get('signed') == '1'
+    html = _supplied_curriculum_print_html(curriculum, signed=signed)
+    if signed:
+        record(request, 'Opened signed copy', f'{curriculum.name} (#{curriculum.pk})')
     if preview:
-        digest = _director_curriculum_data(curriculum)['schedule_digest']
-        html = html.replace('<html ', f'<html data-schedule="{digest}" ', 1)
+        details = _director_curriculum_data(curriculum)
+        digest = details['schedule_digest']
+        available = curriculum.status == 'Published' and len(details['signature_images']['available']) == 3
+        flag = ' data-authorized="yes"' if available else ''
+        html = html.replace('<html ', f'<html data-schedule="{digest}"{flag} ', 1)
     response = HttpResponse(html, content_type='text/html')
     response['Cache-Control'] = 'private, no-store'
     if preview:
@@ -1500,6 +1546,9 @@ def _director_curriculum_data(curriculum):
     data['validation'] = validation(section)
     data['publish_ready'] = data['schedule_ready'] and all(
         check['state'] == 'pass' for check in data['validation']['checks'].values())
+    data['signature_images'] = signature_images.signature_state(section)
+    if len(data['signature_images']['available']) == 3:
+        data['print_digest'] = signature_images.digest(_curriculum_print_data(section))
     # Bind the preview and conditional publication to the same saved checklist.
     data['schedule_digest'] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     return data

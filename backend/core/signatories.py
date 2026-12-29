@@ -1,4 +1,4 @@
-from .models import Approver, Checker, Maker, _normalize_person
+from .models import Approver, Checker, Maker, SignatoryAssignment, _normalize_person
 
 
 ROLES = (
@@ -8,15 +8,16 @@ ROLES = (
 )
 
 
-def defaults_for(user):
+def defaults_for(user, assignments=None):
     defaults = {}
-    for key, model, _, position in ROLES:
-        latest = model.objects.filter(status='latest').first()
-        name = latest.full_name if latest else ''
-        if key == 'maker':
-            name = user.get_full_name().strip() or name
-        defaults[key + '_full_name'] = name
-        defaults[key + '_position'] = latest.position if latest else position
+    if assignments is None:
+        assignments = SignatoryAssignment.objects.select_related('official')
+    assigned = {a.role: a.official for a in assignments}
+    for key, _, _, position in ROLES:
+        person = assigned.get(key)
+        defaults[key + '_full_name'] = (person.full_name if person else
+                                        user.get_full_name().strip() if key == 'maker' else '')
+        defaults[key + '_position'] = person.position if person else position
     return defaults
 
 

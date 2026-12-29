@@ -1,18 +1,32 @@
+import { SignatureOptions, SignatureStatus } from './SignatureOptions'
 import { ScheduleChecks } from './ScheduleReview'
 import { readyToPublish, signed } from './curriculumFlow'
 import { useState } from 'react'
 import { teacherName } from './actionClient'
 
 function Preview({ sections }) {
+  const [signed,setSigned] = useState(false)
+  return <Sheets key={String(signed)} {...{sections,signed,setSigned}}/>
+}
+
+function Sheets({ sections, signed, setSigned }) {
+  const [available,setAvailable] = useState({})
   const [ready, setReady] = useState({})
   const loaded = sections.every(s => ready[s.id])
   return <>
+    {(signed || (loaded && sections.every(s => available[s.id]))) &&
+      <div className="signed-choices"><strong>{signed ? 'Signed director copy' : 'Unsigned copy'}</strong>
+        <button type="button" onClick={() => setSigned(!signed)}>{signed ? 'Show unsigned copy' : 'Show signed copy'}</button>
+      </div>}
     <div className="section-previews">
       {sections.map(s => <iframe key={s.id} title={s.name}
-        src={'/api/management/curricula/' + s.id + '/print/?preview=1&semester=' + s.semester}
+        src={'/api/management/curricula/' + s.id + '/print/?preview=1&semester=' + s.semester + (signed ? '&signed=1' : '')}
         onLoad={event => {
           const sheet = event.target.contentDocument
+          const images = [...(sheet?.querySelectorAll('.signature-ink') || [])]
+          setAvailable(prev => ({...prev,[s.id]:sheet?.documentElement.dataset.authorized === 'yes'}))
           const ok = Boolean(sheet?.getElementById('print-sheet')) &&
+            (!signed || (images.length === 3 && images.every(image => image.complete && image.naturalWidth))) &&
             (!s.schedule_digest || sheet.documentElement.dataset.schedule === s.schedule_digest)
           setReady(prev => ({...prev, [s.id]:ok}))
         }}/>)}
@@ -23,7 +37,7 @@ function Preview({ sections }) {
   </>
 }
 
-export default function SectionActions({ action, rows, terms, programs, teachers, shifts }) {
+export default function SectionActions({ action, rows, terms, programs, teachers, shifts, signedCopy, setSignedCopy }) {
   const row = rows[0]
   const teacherOptions = current => teachers.filter(t => t.is_active || t.id === current)
     .map(t => <option key={t.id} value={t.id}>{teacherName(t)}</option>)
@@ -43,7 +57,7 @@ export default function SectionActions({ action, rows, terms, programs, teachers
     </select></label>
   </div>
   if (action === 'signatories') return <>
-    <p>These names appear on this section’s printed schedule and update the signatory defaults.</p>
+    <p>These names appear on this section’s printed schedule only. School Settings will stay unchanged.</p>
     {[['maker','Prepared by'],['checker','Certified True & Correct'],['approver','Approved']].map(([key,title]) =>
       <fieldset className="action-grid" key={key}><legend>{title}</legend>
         <label>Full name<input required name={key+'_full_name'} defaultValue={row[key+'_full_name']}/></label>
@@ -76,6 +90,10 @@ export default function SectionActions({ action, rows, terms, programs, teachers
     {rows.map(section => <div className="action-card" key={section.id}>
       <h3>{section.name} · {readyToPublish(section) ? 'Ready' : 'Needs review'}</h3>
       {section.validation && <ScheduleChecks section={section}/>}
+      {action === 'publish' && <>
+        <SignatureStatus section={section}/>
+        {signedCopy && <p>Prepared by {section.maker_full_name} · Certified by {section.checker_full_name} · Approved by {section.approver_full_name}</p>}
+      </>}
       {!section.validation && !signed(section) && <p>Complete the schedule signatories in Details.</p>}
       {!section.curriculum_subjects.length && <p>No subjects selected.</p>}
       {action === 'validate' && <h4>By subject</h4>}
@@ -87,7 +105,10 @@ export default function SectionActions({ action, rows, terms, programs, teachers
         })}
       </div>)}
     </div>)}
-    {action === 'publish' && <p>Publishing makes every selected section visible on the public schedules page.</p>}
+    {action === 'publish' && <>
+      <SignatureOptions sections={rows} value={signedCopy} change={setSignedCopy} confirm/>
+      <p>Every selected section will be public. Public copies always omit handwritten signatures.</p>
+    </>}
   </>
   if (action === 'unpublish') return <p>Remove this section from public schedules and keep all meetings in a draft.</p>
   if (action === 'reset') return <p>Clear all {row.curriculum_subjects.reduce((n,i) => n + i.meetings.length,0)} meetings. Subjects and instructor assignments stay. This cannot be undone.</p>

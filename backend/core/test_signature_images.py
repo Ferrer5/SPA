@@ -1,0 +1,178 @@
+import base64
+from datetime import time
+from io import BytesIO
+import json
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from PIL import Image
+from rest_framework.test import APIClient
+
+from .models import (ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Official,
+                     Room, SchoolYear, Semester, SignatureAsset, SignatoryAssignment, SignatorySnapshot,
+                     Subject, Teacher)
+
+
+def sample(fmt='PNG', color='blue', blank=False):
+    image = Image.new('RGB' if fmt == 'JPEG' else 'RGBA', (70, 20), 'white' if fmt == 'JPEG' else (0, 0, 0, 0))
+    if not blank:
+        image.paste(color, (2, 3, 36, 12))
+    stream = BytesIO()
+    image.save(stream, fmt)
+    return base64.b64encode(stream.getvalue()).decode()
+
+
+def print_data(response):
+    html = response.content.decode()
+    return json.loads(html.split('id="spa-print-data" type="application/json">')[1].split('</script>')[0])
+
+
+class SignatureTests(TestCase):
+    path = '/api/management/schedule-signatories/'
+    actions = '/api/management/actions/curricula/'
+
+    def setUp(self):
+        self.director = get_user_model().objects.create_user('director', is_staff=True, is_superuser=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.director)
+        self.year = SchoolYear.objects.create(name='2026-2027')
+        self.term = Semester.objects.create(school_year=self.year, term='1')
+        self.day = ClassType.objects.create(name='Day', starts_at=time(7), ends_at=time(19))
+        self.teacher = Teacher.objects.create(first_name='Demo', last_name='Teacher')
+        self.room = Room.objects.create(name='Room')
+        self.subject = Subject.objects.create(code='TEST', title='Example', lec_units=1)
+
+    def configure(self, role, status=200, **changes):
+        body = dict(role=role, mode='upload', full_name='Sample Official', position='Director', authorized=True,
+                    image=sample(), revision=self.client.get(self.path).data['revision'])
+        result = self.client.put(self.path, {**body, **changes}, format='json')
+        self.assertEqual(result.status_code, status, result.data)
+        return result.data
+
+    def prepare(self):
+        self.configure('maker', offset_x=-12, scale=70)
+        self.configure('checker', position='Dean', full_name='Another Person', image=sample('JPEG'))
+        self.configure('approver', mode='reuse', source_role='maker')
+
+    def section(self, name='Section A', **extras):
+        create = self.client.post(f'/api/management/semesters/{self.term.pk}/curricula/', {
+            'class_type': self.day.pk, 'adviser': self.teacher.pk, 'student_count': 12, 'name': name,
+            **extras,
+        }, format='json')
+        self.assertEqual(create.status_code, 201, create.data)
+        section = Curriculum.objects.get(pk=create.data['id'])
+        item = CurriculumSubject.objects.create(curriculum=section, subject=self.subject, lec_instructor=self.teacher,
+                                                copied_subject_code='TEST', copied_subject_title='Example',
+                                                copied_lec_units=1, copied_lec_hours=1)
+        Meeting.objects.create(curriculum_subject=item, instructor=self.teacher, room=self.room,
+                               component='LEC', day='Tuesday', start_time=time(8), end_time=time(9))
+        return f'/api/management/curricula/{section.pk}/'
+
+    def publish(self, path, status=200, authorize=True, **headers):
+        result = self.client.post(path+'publish/', {'authorize_signatures': authorize}, format='json', **headers)
+        self.assertEqual(result.status_code, status, result.data)
+
+    def version(self, path):
+        return '"'+self.client.get(path).data['schedule_digest']+'"'
+
+    def test_private_endpoints_and_upload_validation(self):
+        for change in [dict(authorized=False), dict(image='abc'), dict(offset_x=-51), dict(scale=110),
+                       dict(image=base64.b64encode(b'not a PNG').decode()), dict(image=sample(blank=True))]:
+            self.configure('maker', 400, **change)
+        self.assertFalse(Official.objects.exists())
+        self.assertFalse(SignatureAsset.objects.exists())
+        self.configure('maker')
+        asset = SignatureAsset.objects.get()
+        url = self.path+f'maker/{asset.pk}/'
+        self.assertEqual(self.client.get(url).content, bytes(asset.png))
+        self.assertIn('no-store', self.client.get(url)['Cache-Control'])
+        self.assertIn('no-store', self.client.get(self.path)['Cache-Control'])
+        self.assertNotIn(sample(), str(self.client.get(self.path).data))
+        self.assertEqual(self.client.get(self.path+f'checker/{asset.pk}/').status_code, 404)
+        outsider = APIClient()
+        for user in (None, get_user_model().objects.create_user('staff', is_staff=True)):
+            if user:
+                outsider.force_authenticate(user)
+            self.assertEqual(outsider.get(self.path).status_code, 403)
+            self.assertEqual(outsider.put(self.path, {}, format='json').status_code, 403)
+            self.assertEqual(outsider.get(url).status_code, 403)
+
+    def test_exact_identity_role_permission_and_stale_edit(self):
+        old = self.configure('maker')
+        self.configure('approver', 400, mode='reuse', source_role='maker', authorized=False)
+        self.configure('approver', 409, mode='reuse', source_role='maker', full_name='Different Official')
+        self.configure('maker', 409, mode='keep', position='Different Position')
+        self.configure('maker', 400, mode='none')
+        self.configure('approver', mode='reuse', source_role='maker')
+        self.configure('checker', 409, revision=old['revision'])
+        self.assertEqual(Official.objects.count(), 1)
+        self.assertEqual(SignatureAsset.objects.count(), 1)
+        self.assertEqual(SignatoryAssignment.objects.count(), 2)
+
+    def test_signed_copy_is_private_and_snapshots_are_frozen(self):
+        self.prepare()
+        path = self.section()
+        self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 409)
+        self.publish(path, 409)
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        self.assertEqual(SignatorySnapshot.objects.filter(authorized_by=self.director).count(), 3)
+        url = path+'print/?signed=1&preview=1'
+        signed = self.client.get(url)
+        self.assertEqual(signed.status_code, 200)
+        self.assertIn('no-store', signed['Cache-Control'])
+        people = print_data(signed)['signatories']
+        ink = people['Prepared by']['signature']
+        self.assertEqual((ink['scale'], ink['offset_x']), (70, -12))
+        self.assertEqual(ink['src'], people['Approved']['signature']['src'])
+        self.assertTrue(people['Certified True & Correct']['signature']['src'].startswith('data:image/png;base64,'))
+        self.assertTrue(DirectorActivity.objects.filter(action='Authorized signed copy').exists())
+        self.assertTrue(DirectorActivity.objects.filter(action='Opened signed copy').exists())
+        self.assertEqual(APIClient().get(url).status_code, 403)
+        public = url.replace('/management/', '/public/')
+        for response in (APIClient().get(public), self.client.get(public), self.client.get(path+'print/')):
+            self.assertNotIn(ink['src'].encode(), response.content)
+            self.assertTrue(all('signature' not in person for person in print_data(response)['signatories'].values()))
+        self.configure('maker', full_name='Next Director', image=sample(color='black'))
+        self.configure('approver', mode='none', confirm_remove=True)
+        self.assertEqual(print_data(self.client.get(url))['signatories'], people)
+        self.publish(path, 409, authorize=False)
+        Curriculum.objects.update(student_count=16)
+        self.assertEqual(self.client.get(url).status_code, 409)
+
+    def test_section_override_requires_physical_signing_and_does_not_change_defaults(self):
+        self.prepare()
+        before = self.client.get(self.path).data
+        path = self.section(approver_full_name='Section Only')
+        data = self.client.get(path).data
+        self.assertEqual(data['signature_images']['available'], ['checker', 'maker'])
+        self.assertEqual(self.client.get(self.path).data, before)
+        self.publish(path, 409, HTTP_IF_MATCH=self.version(path))
+        self.publish(path, authorize=False)
+        self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 409)
+        self.assertEqual(SignatorySnapshot.objects.filter(asset=None).count(), 3)
+        self.assertEqual(print_data(self.client.get(path+'print/'))['signatories']['Approved']['name'], 'Section Only')
+
+    def test_stale_upload_cannot_be_signed_and_bulk_publish_is_atomic(self):
+        self.prepare()
+        path = self.section()
+        old = self.version(path)
+        self.configure('checker', full_name='Another Person', position='Dean', image=sample(color='black'))
+        self.publish(path, 412, HTTP_IF_MATCH=old)
+        second = self.section('Section B', checker_full_name='Different Person')
+        Meeting.objects.filter(curriculum_subject__curriculum__name='Section B').update(day='Thursday')
+        digests = {str(self.client.get(p).data['id']): self.version(p).strip('"') for p in (path, second)}
+        body = {'action':'publish', 'ids':list(map(int, digests)), 'digests':digests, 'authorize_signatures':True}
+        self.assertEqual(self.client.post(self.actions, body, format='json').status_code, 409)
+        self.assertFalse(SignatorySnapshot.objects.exists())
+        self.assertFalse(Curriculum.objects.filter(status='Published').exists())
+        self.assertFalse(DirectorActivity.objects.filter(action='Authorized signed copy').exists())
+
+    def test_unpublish_and_republish_require_fresh_authorization(self):
+        self.prepare()
+        path = self.section()
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        pk = Curriculum.objects.get().pk
+        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[pk]), format='json').status_code, 200)
+        self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 409)
+        self.publish(path, authorize=False)
+        self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 409)

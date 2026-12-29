@@ -199,7 +199,7 @@ def save_instructors(section, data):
         item.save(update_fields=['lec_instructor', 'lab_instructor'])
 
 
-def section_action(action, data):
+def section_action(action, data, request):
     if action == 'export':
         query = Curriculum.objects.select_related('semester__school_year', 'program', 'class_type').prefetch_related(
             'curriculum_subjects__meetings')
@@ -228,8 +228,7 @@ def section_action(action, data):
             digests = data.get('digests')
             if not isinstance(digests, dict) or digests.get(str(section.pk)) != state['schedule_digest']:
                 raise Conflict('A schedule changed. Validate the selection again before publishing.')
-            section.status = 'Published'
-            section.save(update_fields=['status'])
+            views.publish_section(request, section, state)
         elif action == 'reset':
             if data.get('digest') != views._director_curriculum_data(section)['schedule_digest']:
                 raise Conflict('The schedule changed. Review the meetings before resetting.')
@@ -494,14 +493,14 @@ def report(kind, params):
     raise ValidationError({'detail': 'Invalid report.'})
 
 
-def perform(kind, action, data):
+def perform(kind, action, data, request):
     if kind == 'years':
         return year_action(get_object_or_404(SchoolYear.objects.select_for_update(), pk=identifier(data.get('id'))),
                            action, data)
     if kind == 'history' and action == 'recover':
         return recover(identifier(data.get('id')))
     if kind == 'curricula':
-        return section_action(action, data)
+        return section_action(action, data, request)
     if kind in RESOURCES and action in ('activate', 'deactivate', 'export'):
         model = RESOURCES[kind]
         rows = selected(model.objects.select_for_update(), data.get('ids'))
@@ -530,7 +529,7 @@ def actions(request, kind):
     try:
         with transaction.atomic():
             get_user_model().objects.select_for_update().get(pk=request.user.pk)
-            result = perform(kind, action, request.data)
+            result = perform(kind, action, request.data, request)
             if isinstance(result, HttpResponse):
                 return result
             ids = request.data.get('ids') if action in ('activate', 'deactivate') else None

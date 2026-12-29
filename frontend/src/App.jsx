@@ -79,7 +79,7 @@ function App() {
   const dirty = useRef(false)
   const termYear = schoolYears.find(y => y.id === semesters.find(t => String(t.id) === String(semesterId))?.school_year)
   const locked = readOnly(termYear)
-  const showAction = (kind, action, rows) => {setStatusMessage('');setTask({kind,action,rows})}
+  const showAction = (kind, action, rows, signedCopy=false) => {setStatusMessage('');setTask({kind,action,rows,signedCopy})}
   const check = row => <input type="checkbox" aria-label={'Select ' + nameOf(row)}
     checked={selected.includes(row.id)} onChange={e => setSelected(e.target.checked ?
       [...selected,row.id] : selected.filter(id => id !== row.id))}/>
@@ -487,7 +487,7 @@ function App() {
             feedback, notify:setStatusMessage, showAction, exit:() => navigate('curriculums')}}/>}
 
           {view === 'settings' && <CampusConfiguration {...{schoolYears,termYear,semesters,programs,classTypes,settings,
-            showAction,openTerm,navigate,feedback,edit,refreshTerms:loadManagementData,notify:setStatusMessage}}
+            setSignatoryDefaults,showAction,openTerm,navigate,feedback,edit,refreshTerms:loadManagementData,notify:setStatusMessage}}
             refreshPrograms={() => directorData('programs').then(setPrograms)}
             refreshSubjects={() => directorData('subjects').then(setSubjects)}/>}
         </div>
