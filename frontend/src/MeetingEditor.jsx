@@ -39,6 +39,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
   const [original, setOriginal] = useState(null)
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
+  const sending = useRef(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [manageGroup, setManageGroup] = useState(false)
@@ -140,13 +141,14 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
   }
 
   async function submit(method) {
-    if (busy || shared) return
+    if (sending.current || shared) return
     const removing = method === 'DELETE'
     if (!removing && !canSave) return
     if (removing && !window.confirm(
       `Delete the saved ${subject.subject_code} ${original.component} meeting on ${original.day}, ${interval(original)}? This cannot be undone.`
     )) return
 
+    sending.current=true
     onBusy?.(true)
     setBusy(true)
     clearMessages()
@@ -178,6 +180,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
       setError(saved ? 'Change saved. Reopen the curriculum to refresh its status.'
         : 'Unable to confirm the change. Reopen the curriculum before retrying.')
     } finally {
+      sending.current=false
       onBusy?.(false)
       setBusy(false)
     }
@@ -243,6 +246,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
           {outside && <p role="alert">Choose a time within the class hours.</p>}
           {exceeds && <p role="alert">Only {hours(available(form.component))} remains for this component.</p>}
           {blocked && <p role="alert">The selected time overlaps {blocked.name}. Choose a different time or duration.</p>}
+          {!shared && !busy && !form.room && <p className="button-note">Choose an available room before saving.</p>}
           {!shared && <button type="submit" disabled={!canSave}>{editing ? 'Save Changes' : 'Save Meeting'}</button>}
           {offer && dismissed && <button type="button" onClick={() => setDismissed(false)}>Review shared schedule</button>}
           <button type="button" disabled={busy} onClick={() => setManageGroup(true)}>

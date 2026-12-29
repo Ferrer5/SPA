@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import calendar from './assets/schedule-calendar.svg'
 import './DirectorWorkspace.css'
 
@@ -109,31 +109,6 @@ export function DirectorLoading({ children, grid = false, fields = false }) {
   )
 }
 
-export function RecordForm({ onSubmit, children, ...props }) {
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
-  async function submit(event) {
-    event.preventDefault()
-    if (busy) return
-    setBusy(true)
-    setFailed(false)
-    try {
-      await onSubmit(event)
-    } catch {
-      setFailed(true)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <>
-      <form {...props} aria-busy={busy} onSubmit={submit}>{children}</form>
-      {busy && <span className="visually-hidden" role="status">Processing…</span>}
-      {failed && <p role="alert">Could not confirm the result. Check the records before trying again.</p>}
-    </>
-  )
-}
-
 export function RecordList({ rows, name, children, empty }) {
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
@@ -151,13 +126,4 @@ export function RecordList({ rows, name, children, empty }) {
       </div>
     </>
   )
-}
-
-export function EditorRegion({ children }) {
-  const region = useRef(null)
-  useEffect(() => {
-    region.current.focus({ preventScroll: true })
-    region.current.scrollIntoView({ block: 'start' })
-  }, [])
-  return <div className="editor-region" tabIndex={-1} ref={region}>{children}</div>
 }

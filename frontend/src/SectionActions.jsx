@@ -1,3 +1,4 @@
+import { ScheduleChecks } from './ScheduleReview'
 import { readyToPublish, signed } from './curriculumFlow'
 import { useState } from 'react'
 import { teacherName } from './actionClient'
@@ -11,11 +12,13 @@ function Preview({ sections }) {
         src={'/api/management/curricula/' + s.id + '/print/?preview=1&semester=' + s.semester}
         onLoad={event => {
           const sheet = event.target.contentDocument
-          const ok = Boolean(sheet?.getElementById('print-sheet'))
+          const ok = Boolean(sheet?.getElementById('print-sheet')) &&
+            (!s.schedule_digest || sheet.documentElement.dataset.schedule === s.schedule_digest)
           setReady(prev => ({...prev, [s.id]:ok}))
         }}/>)}
     </div>
-    {Object.values(ready).includes(false) && <p role="alert">Review the print warnings above before printing.</p>}
+    {Object.values(ready).includes(false) && <p role="alert">The preview is unavailable or the schedule changed. Close it and recheck the schedule.</p>}
+    {!loaded && !Object.values(ready).includes(false) && <p role="status">Loading the official schedule before printing…</p>}
     <button type="button" disabled={!loaded} onClick={() => window.print()}>Print / Save PDF</button>
   </>
 }
@@ -72,9 +75,11 @@ export default function SectionActions({ action, rows, terms, programs, teachers
   if (action === 'validate' || action === 'publish') return <>
     {rows.map(section => <div className="action-card" key={section.id}>
       <h3>{section.name} · {readyToPublish(section) ? 'Ready' : 'Needs review'}</h3>
-      {!signed(section) && <p>Complete the schedule signatories in Details.</p>}
+      {section.validation && <ScheduleChecks section={section}/>}
+      {!section.validation && !signed(section) && <p>Complete the schedule signatories in Details.</p>}
       {!section.curriculum_subjects.length && <p>No subjects selected.</p>}
-      {section.curriculum_subjects.map(item => <div key={item.id}>
+      {action === 'validate' && <h4>By subject</h4>}
+      {action === 'validate' && section.curriculum_subjects.map(item => <div key={item.id}>
         <strong>{item.subject_code}</strong> · {item.schedule_error || item.schedule_state}
         {['lec','lab'].filter(c => item['copied_'+c+'_hours'] > 0).map(c => {
           const assigned = item[c+'_instructor']
@@ -86,5 +91,5 @@ export default function SectionActions({ action, rows, terms, programs, teachers
   </>
   if (action === 'unpublish') return <p>Remove this section from public schedules and keep all meetings in a draft.</p>
   if (action === 'reset') return <p>Clear all {row.curriculum_subjects.reduce((n,i) => n + i.meetings.length,0)} meetings. Subjects and instructor assignments stay. This cannot be undone.</p>
-  if (action === 'delete') return <p>Only drafts with no meetings can move to the recycle bin. You can restore the draft and its subjects later.</p>
+  if (action === 'delete') return <p>Move {row.name} and its {row.curriculum_subjects.length} subject assignments to the recycle bin? You can restore the draft later. Catalog subjects are kept.</p>
 }

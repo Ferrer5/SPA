@@ -1,7 +1,7 @@
 import { request } from './actionClient'
 import { minutes } from './availability'
 
-export const steps = ['Details','Subjects','Instructors','Plot schedule','Review & publish']
+export const steps = ['Details','Subjects','Instructors','Schedule','Review']
 export const roles = [['maker','Prepared by'],['checker','Certified True & Correct'],['approver','Approved']]
 export const signed = section => roles.every(([role]) => section?.[role+'_full_name']?.trim() && section[role+'_position']?.trim())
 
@@ -29,9 +29,21 @@ export function progress(rows) {
   return {assigned:rows.filter(c => c.instructor).length, required:total('required'), booked:total('booked')}
 }
 
+export const reviewChecks = [
+  ['details','Curriculum details',0],
+  ['subjects','Subject assignments',1],
+  ['instructors','Instructor assignments',2],
+  ['hours','Required weekly hours',3],
+  ['instructor_conflicts','Instructor conflicts',3],
+  ['room_conflicts','Room conflicts',3],
+  ['section_conflicts','Section conflicts',3],
+  ['break_conflicts','Break period conflicts',3],
+  ['signatories','Signatories',0],
+]
+
 export function readyToPublish(section) {
-  const rows = components(section)
-  return !!(section.schedule_ready && signed(section) && rows.length && rows.every(r => r.instructor))
+  return section.publish_ready === true && section.schedule_ready && signed(section) &&
+    reviewChecks.every(([key]) => section.validation?.checks?.[key]?.state === 'pass')
 }
 
 export function firstIncomplete(section) {

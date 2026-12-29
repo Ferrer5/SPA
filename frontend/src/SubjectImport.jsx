@@ -42,7 +42,7 @@ function FilePicker({ file, choose, busy }) {
             if (source) choose(source)
           }}/>
       </label>
-      {file && <button type="button" className="quiet" onClick={() => choose(null)}>Remove</button>}
+      {file && <button type="button" className="quiet" onClick={() => choose(null)}>Remove file</button>}
     </div>
   </div>
 }
@@ -192,7 +192,7 @@ export default function SubjectImport({ dirtyRef, getCsrfToken, onImported, onCa
       </div>
       <footer className="subject-controls">
         <button type="button" onClick={cancel}>Cancel</button>
-        <button type="button" className="primary" disabled={Boolean(busy) || !canPreview}
+        <button type="button" className="primary" title={!canPreview ? 'Choose a file and match the required columns first.' : undefined} disabled={Boolean(busy) || !canPreview}
           onClick={() => send('preview')}>{busy === 'preview' ? 'Checking rows…' : 'Preview subjects'}</button>
       </footer>
     </>}

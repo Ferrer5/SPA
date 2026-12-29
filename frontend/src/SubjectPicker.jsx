@@ -4,7 +4,7 @@ import { duration, subjectOptions } from './curriculumFlow'
 
 const pageSize = 12
 
-export default function SubjectPicker({ section, subjects, setSubjects, rates, picked, change, readonly, notify, dirtyRef }) {
+export default function SubjectPicker({ section, subjects, setSubjects, rates, picked, change, readonly, notify, dirtyRef, pending }) {
   const [query,setQuery] = useState('')
   const [filter,setFilter] = useState('')
   const [page,setPage] = useState(0)
@@ -41,7 +41,7 @@ export default function SubjectPicker({ section, subjects, setSubjects, rates, p
         <option value="">All subjects</option><option value="lec">With lecture</option>
         <option value="lab">With laboratory</option>{!readonly && <option value="selected">Selected only</option>}
       </select>
-      {!readonly && <button className="flow-link" disabled={!picked.length} onClick={() => change([])}>Clear selection</button>}
+      {!readonly && <button className="flow-link" title={!picked.length ? "Choose a subject first." : undefined} disabled={!picked.length} onClick={() => change([])}>Clear selection</button>}
     </div>
     <div className="flow-stats" aria-live="polite"><strong>{picked.length} selected</strong>
       <span>{total('lec_units')+total('lab_units')} units</span>
@@ -63,13 +63,12 @@ export default function SubjectPicker({ section, subjects, setSubjects, rates, p
     </table></div>
     {!visible.length && <p>No subjects match this view.</p>}
     <div className="flow-tools pager"><span>{matches.length} subjects · Page {current+1} of {last+1}</span>
-      <button className="secondary" disabled={!current} onClick={() => setPage(current-1)}>Previous</button>
-      <button className="secondary" disabled={current===last} onClick={() => setPage(current+1)}>Next page</button>
+      <button className="secondary" title={!current ? "First page" : undefined} disabled={!current} onClick={() => setPage(current-1)}>Previous</button>
+      <button className="secondary" title={current===last ? "Last page" : undefined} disabled={current===last} onClick={() => setPage(current+1)}>Next page</button>
     </div>
     {adding && <div className="catalog" onChangeCapture={() => {dirtyRef.current=true}}>
       <SubjectForm rates={rates} dirtyRef={formDirty} notify={notify}
-        onCancel={() => {setAdding(false); dirtyRef.current=section.curriculum_subjects.length !== picked.length ||
-          section.curriculum_subjects.some(s => !selection.has(s.subject))}}
+        onCancel={() => {setAdding(false); dirtyRef.current=pending}}
         onSaved={s => {
           setSubjects(old => [...old,s])
           toggle([s],true)

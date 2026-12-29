@@ -32,17 +32,18 @@
   color: #395574; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; padding: 12px 4px;
   border: none; border-bottom: 3px solid transparent;
 }
-.flow-steps span {
+.flow-steps span:first-child {
   display: inline-grid; place-items: center; background: #e8eff6; border-radius: 50%;
   width: 26px; height: 26px; flex-shrink: 0;
 }
 .flow-steps button[aria-current], .flow-steps button:enabled:hover { color: #124974; background: #f2f8ff; }
-.flow-steps button[aria-current] { border-color: #22629a; }
-.flow-steps button[aria-current] span { background: #174b76; color: white; }
+.flow .flow-steps button[aria-current] { border-color: #22629a; opacity: 1; }
+.flow-steps button[aria-current] span:first-child { background: #174b76; color: white; }
 .flow-footer {
   position: sticky; bottom: 0; z-index: 5; background: #fff; padding: 14px 0;
   border-top: 1px solid #d5e1ed; margin-top: 22px;
 }
+.flow-footer.review-footer { position: static; }
 .flow-footer span { flex: 1; font-size: 14px; color: #425c74; }
 .flow .flow-tools :is(input,select) { width: auto; max-width: 100%; }
 .flow .flow-tools label, .flow .flow-stats label { display: flex; gap: 8px; align-items: center; max-width: 100%; }
@@ -63,12 +64,9 @@
 .flow .flow-table label { cursor: pointer; display: inline; }
 .flow .pager { justify-content: flex-end; color: #52677b; font-size: 14px; }
 .flow .pager > span { margin-right: auto; }
-.flow .component, .review-list li > span:first-child { background: #e5f1fc; color: #174b76; border-radius: 8px; padding: 4px 8px; font-weight: 600; font-size: 13px; }
-.flow .component.LAB, .review-list li .check-pass:first-child { background: #dff5ef; color: #10634b; }
-.review-list li .check-review:first-child, .load-warning { background: #fff3d1; color: #85510b; }
-.review-list { padding: 0; list-style: none; }
-.review-list li { display: flex; align-items: center; gap: 12px; padding: 10px; border-bottom: 1px solid var(--line); font-size: 15px; }
-.review-list li > button { margin-left: auto; }
+.flow .component { background: #e5f1fc; color: #174b76; border-radius: 8px; padding: 4px 8px; font-weight: 600; font-size: 13px; }
+.flow .component.LAB { background: #dff5ef; color: #10634b; }
+.load-warning { background: #fff3d1; color: #85510b; }
 .flow .plot-dialog { width: min(1180px,calc(100vw - 26px)); }
 .flow .plot-dialog :is(.scheduling-panel,.share-editor) { border: none; margin: 0; padding: 0; }
 .flow .plot-dialog .scheduling-panel > h2 { margin: 0; font-size: 20px; }

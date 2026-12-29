@@ -47,6 +47,7 @@ export function SharedReview({ payload, getCsrfToken, onCancel, onSaved }) {
   const [preview, setPreview] = useState(null)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const sending = useRef(false)
   const serialized = JSON.stringify(payload)
   const token = getCsrfToken()
   useEffect(() => {
@@ -60,7 +61,8 @@ export function SharedReview({ payload, getCsrfToken, onCancel, onSaved }) {
   }, [serialized, token])
 
   async function confirm() {
-    if (!preview || saving || error) return
+    if (!preview || sending.current || error) return
+    sending.current=true
     setSaving(true)
     try {
       const url = payload.session_id ? root + payload.session_id + '/' : root
@@ -69,6 +71,7 @@ export function SharedReview({ payload, getCsrfToken, onCancel, onSaved }) {
       await onSaved()
     } catch (e) {
       setError(e.message)
+      sending.current=false
       setSaving(false)
     }
   }
@@ -105,7 +108,7 @@ export function SharedReview({ payload, getCsrfToken, onCancel, onSaved }) {
       </>}
       <div className="meeting-actions">
         <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
-        {review && <button type="button" className={payload.delete ? 'delete-meeting' : 'authorize'}
+        {review && <button type="button" className={payload.delete || dissolve ? 'delete-meeting' : 'authorize'}
           onClick={confirm} disabled={saving || Boolean(error)}>{action}</button>}
       </div>
     </dialog>
@@ -130,7 +133,7 @@ function Participant({ entry, form, type, initial, choices, rooms, update, remov
         </select>
       </label>
       {type === 'rotating' && <RoomField rooms={rooms} value={entry.room} change={room => update({ ...entry, room })} />}
-      <button type="button" disabled={!canRemove} onClick={remove}>Remove section</button>
+      <button type="button" className="danger" disabled={!canRemove} title={!canRemove ? 'Keep the minimum number of participants.' : undefined} onClick={remove}>Remove section</button>
       {item && <div className="projected">{['LEC', 'LAB'].map(component => {
         const left = remaining(component)
         const after = left + (credit?.component === component ? credit.duration : 0)

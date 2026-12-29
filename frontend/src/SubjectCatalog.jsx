@@ -25,6 +25,7 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }
   const [form,setForm] = useState(initial)
   const changed = values => Object.keys(initial).some(key => String(initial[key]) !== String(values[key]))
   const [busy,setBusy] = useState(false)
+  const writing = useRef(false)
   const [problem,setProblem] = useState('')
   const change = event => {
     const next = {...form, [event.target.name]:event.target.value}
@@ -46,11 +47,12 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }
   }
   const save = async event => {
     event.preventDefault()
-    if (busy) return
+    if (writing.current) return
     if (!form.code.trim() || !form.title.trim()) {
       setProblem('Enter a subject code and descriptive title.')
       return
     }
+    writing.current=true
     setBusy(true)
     setProblem('')
     try {
@@ -59,7 +61,7 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }
       dirtyRef.current = false
       onSaved(saved)
     } catch (err) { setProblem(err.message) }
-    finally { setBusy(false) }
+    finally { writing.current=false; setBusy(false) }
   }
   return <SubjectDialog title={edit ? 'Edit ' + edit.code : 'Add a subject'} onCancel={cancel} locked={busy}>
     <form className="subject-dialog-body" id="subject-record" onSubmit={save}>
@@ -74,11 +76,12 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }
         <Summary subject={form} rates={rates}/>
         {form.code && Number(form.lab_units) === 0 && Number(form.lec_units) === 0 &&
           <p role="status">Both units are zero. This subject has no schedulable hours.</p>}
+        {edit && !changed(form) && <p className="button-note">Change a field to enable Save.</p>}
         {problem && <p role="alert" className="status-message">{problem}</p>}
       </fieldset>
     </form>
     <footer className="subject-controls">
-      {!edit && <button className="quiet" type="button" disabled={busy || !changed(form)} onClick={reset}>Clear</button>}
+      {!edit && <button className="quiet" type="button" title="Enter subject details to clear them." disabled={busy || !changed(form)} onClick={reset}>Clear</button>}
       <button type="button" onClick={cancel} disabled={busy}>Cancel</button>
       <button className="primary" type="submit" form="subject-record" disabled={busy || Boolean(edit && !changed(form))}>
         {busy ? 'Saving…' : edit ? 'Save changes' : 'Save subject'}
@@ -196,7 +199,7 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
         <button type="button" aria-haspopup="dialog" onClick={() => open('import')}>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M10 13V2m-5 5 5-5 5 5M3 13v4h14v-4"/></svg>Import subjects
         </button>
-        <button className="catalog-export" type="button" disabled={exporting || !subjects.length} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export all to Excel'}</button>
+        <button className="catalog-export" type="button" title={!subjects.length ? 'Add or import a subject first.' : undefined} disabled={exporting || !subjects.length} onClick={exportAll}>{exporting ? 'Exporting…' : 'Export all to Excel'}</button>
       </div>
     </div>
     <div className="catalog-info">

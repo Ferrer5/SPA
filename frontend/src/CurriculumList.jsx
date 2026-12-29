@@ -38,8 +38,8 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
     <nav className="breadcrumbs" aria-label="Breadcrumb"><button onClick={() => navigate('director')}>Director</button> / Curriculums</nav>
     <div className="flow-heading"><h1 tabIndex={-1}>Curriculums</h1>
       <div className="flow-tools">
-        <button className="secondary" disabled={!rows.length || exporting} onClick={download}>{exporting ? 'Exporting…' : selected.length ? 'Export selected' : 'Export Excel'}</button>
-        {!locked && <button className="primary" disabled={!semesterId || !!openingId} onClick={() => onOpen(null,0)}>+ New curriculum</button>}
+        <button className="secondary" title={!rows.length ? 'Choose a term with matching curriculums.' : undefined} disabled={!rows.length || exporting} onClick={download}>{exporting ? 'Exporting…' : selected.length ? 'Export selected' : 'Export Excel'}</button>
+        {!locked && <button className="primary" title={!semesterId ? 'Choose an academic term first.' : undefined} disabled={!semesterId || !!openingId} onClick={() => onOpen(null,0)}>+ New curriculum</button>}
       </div>
     </div>
     <div className="flow-fields filters">
@@ -57,6 +57,7 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
         <option value="">All statuses</option><option>Draft</option><option>Published</option></select></label>
     </div>
     {feedback}
+    {!!semesters.length && !semesterId && <p className="button-note">Select an academic term to create or export curriculums.</p>}
     {!semesters.length && <EmptyRecords>Add a school year before creating a curriculum.</EmptyRecords>}
     {locked && <p>This year is read-only. Use School Year actions to restore or unlock it.</p>}
     {semesterId && !curriculums && <DirectorLoading>Loading curriculums…</DirectorLoading>}

@@ -1,0 +1,75 @@
+/* Shared controls for record forms, curriculum steps and modal actions. */
+.director-layout .record-editor {
+  width: min(510px,calc(100vw - 28px)); max-width: 100%; margin: auto; max-height: 90dvh;
+  background: white; padding: 22px 24px; overflow: auto; overscroll-behavior: contain;
+  box-shadow: 0 18px 75px #061c334d; border: 0; border-radius: 16px; color: #14283d;
+}
+.record-editor::backdrop { background: #09223a99; }
+html:has(.record-editor[open]) { overflow: hidden; }
+.record-editor h2, .director-main .record-editor h2 { font-size: 22px; margin: 0 0 18px; }
+.director-layout .record-editor fieldset {
+  display: grid; gap: 14px; margin: 0; min-width: 0; border: 0; padding: 0;
+}
+.record-editor label { display: grid; min-width: 0; gap: 6px; font-size: 14px; color: #294661; font-weight: 600; }
+.record-editor label small { font-weight: 400; color: #415c73; }
+.record-editor :is(input,select) {
+  box-sizing: border-box; color: #14283d; background: white; border: 1px solid #95aabe;
+  border-radius: 8px; min-height: 44px; font: inherit; font-weight: 400; font-size: 16px;
+  width: 100%; min-width: 0; padding: 8px 10px;
+}
+.record-editor p { line-height: 1.5; overflow-wrap: anywhere; }
+.record-editor footer { display: flex; justify-content: end; gap: 10px; margin-top: 22px; }
+.record-editor [role=alert], .record-group [role=alert] { color: #962f23; }
+.director-layout .record-editor button, .director-layout .flow-footer .danger {
+  min-height: 42px; border: 1px solid #96afc3; font: inherit; font-size: 15px; font-weight: 600;
+  border-radius: 9px; color: #184e7b; background: white; padding: 8px 16px; cursor: pointer;
+}
+.director-layout .list-heading:first-of-type { margin-top: 10px; }
+.director-layout .list-heading h1 { margin: 0; }
+.director-layout :is(.director-main,.record-editor) button.primary,
+.director-layout .director-main .master-list .year-open {
+  background: #184e7b; border-color: #184e7b; color: white;
+}
+.director-layout :is(.director-main,.record-editor) button.primary:enabled:hover { background: #103b60; color: white; }
+.director-layout .director-main .master-list button:not(.danger) { background: white; border-color: #a8bfd6; color: #184e7b; }
+.director-layout .director-main .master-list button:not(.danger):enabled:hover { background: #edf5fc; }
+.director-layout :is(.director-main,.record-editor) button:is(.danger,.delete-meeting),
+.director-layout .record-editor button.danger, .director-layout .director-main .master-list button.danger,
+.director-layout .director-main .share-member button.danger {
+  background: #fff; border: 1px solid #c36a64; color: #a02421;
+}
+.director-layout .record-editor button.danger, .director-layout .director-dialog footer button.danger,
+.director-layout .director-main button.danger:enabled:hover { background: #a02b2b; border-color: #a02b2b; color: #fff; }
+.director-layout :is(.director-main,.record-editor) :is(button,select,input):disabled:not([aria-current]),
+.director-layout .record-editor :is(button,select,input):disabled:not([aria-current]) {
+  opacity: 1 !important; background-color: #edf0f3 !important; border-color: #d4dce3 !important;
+  color: #536474 !important; cursor: not-allowed; box-shadow: none;
+}
+.director-layout .button-note { font-size: 14px; color: #52677b; margin: 8px 0; line-height: 1.45; }
+.flow .flow-footer .button-note { flex-basis: 100%; text-align: right; margin: 0; }
+.director-layout .director-main .status-message.success { color: #0c614b; background: #e2f5ed; }
+.director-layout .director-main .attention-note { background: #fff4d7; color: #704808; padding: 10px 14px; border-radius: 8px; }
+.director-layout .flow-steps button[data-complete=true]:not([aria-current]) span:first-child {
+  background: #d8f4e9; color: #0c694e;
+}
+.schedule-checks { margin: 12px 0 18px; border: 1px solid #d7e3ec; border-radius: 12px; overflow: hidden; }
+.schedule-checks table { width: 100%; table-layout: fixed; border-spacing: 0; border-collapse: collapse; font-size: 15px; line-height: 1.4; }
+.schedule-checks :is(th,td) { padding: 10px 16px; text-align: left; vertical-align: top; }
+.schedule-checks tr > th:first-child { width: 40%; }
+.schedule-checks thead { background: #eef4fa; color: #234c70; font-size: 14px; }
+.schedule-checks tbody tr { border-top: 1px solid #e1e9ef; }
+.schedule-checks tbody th { color: #273f56; font-weight: 500; }
+.check-result {
+  display: inline-flex; gap: 6px; align-items: center; font-weight: 600; font-size: 14px;
+  padding: 3px 10px; border-radius: 12px; background: #fff3cc; color: #795007;
+}
+.check-result.pass { background: #dff5ec; color: #126147; }
+.check-result.pending { background: #edf0f4; color: #495d73; }
+.schedule-checks ul { padding: 0 0 0 18px; margin: 6px 0; font-size: 14px; color: #704808; }
+.flow .schedule-checks button.flow-link { min-height: 32px; margin-left: 10px; }
+@media (max-width:600px) {
+  .director-layout .record-editor { padding: 18px; }
+  .schedule-checks :is(th,td) { padding: 9px 8px; font-size: 13px; }
+  .schedule-checks .check-result { font-size: 12px; padding: 3px 6px; }
+  .director-layout .flow-footer button { min-width: 0; padding-inline: 6px; }
+}

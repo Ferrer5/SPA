@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { components, firstIncomplete, progress, roles, subjectOptions } from './curriculumFlow'
+import { components, firstIncomplete, progress, readyToPublish, roles, subjectOptions } from './curriculumFlow'
 import { days } from './availability'
+import RecordEditor from './RecordEditor'
+import { recordFields } from './recordFields'
 import WeekGrid from './WeekGrid'
 import ScheduleWeek from './ScheduleWeek'
 import ResourceSchedule from './ResourceSchedule'
@@ -45,7 +47,69 @@ describe('Curriculum workflow', () => {
   it('blocks plotting while a required component has no instructor', () => {
     const html = renderToStaticMarkup(<CurriculumWorkspace section={draft} teachers={[]} classTypes={[shift]}/>)
     expect(html).toContain('1 of 2 assigned')
-    expect(html).toMatch(/<button class="primary" disabled="">Next · Plot schedule/)
+    expect(html).toMatch(/<button class="primary"[^>]*disabled=""[^>]*>Next · Schedule/)
+    expect(html).toContain('Assign every required LEC and LAB instructor first.')
+  })
+})
+
+describe('Review and publication', () => {
+  const checks = Object.fromEntries(['details','subjects','instructors','hours','instructor_conflicts',
+    'room_conflicts','section_conflicts','break_conflicts','signatories'].map(key => [key,{state:'pass',issues:[]}]))
+  const validation = {checks, scheduled_minutes:300, required_minutes:300, components:2, assigned:2}
+  const ready = {...draft, name:'BSIT 1', validation, publish_ready:true, schedule_ready:true,
+    curriculum_subjects:[{...item,lab_instructor:2}]}
+  const review = section => renderToStaticMarkup(<CurriculumWorkspace section={section} entryStep={4}
+    teachers={[]} classTypes={[shift]}/>)
+
+  it('shows nine checks and all final actions for a complete draft', () => {
+    const html = review(ready)
+    expect(html.match(/scope="row"/g)).toHaveLength(9)
+    for (const text of ['5 / 5 hours','2 / 2 assigned','Back','Preview official schedule','Save draft','Publish schedule']) {
+      expect(html).toContain(text)
+    }
+    expect(readyToPublish(ready)).toBe(true)
+  })
+  it('requires a full server report, all checks and the saved signatories', () => {
+    expect(readyToPublish({...ready, maker_position:''})).toBe(false)
+    expect(readyToPublish({...ready, publish_ready:false})).toBe(false)
+    expect(readyToPublish({...ready, validation:undefined})).toBe(false)
+    for (const key of Object.keys(checks)) {
+      const partial = {...checks, [key]:{state:'pending',issues:[]}}
+      expect(readyToPublish({...ready, validation:{...validation,checks:partial}})).toBe(false)
+      delete partial[key]
+      expect(readyToPublish({...ready, validation:{...validation,checks:partial}})).toBe(false)
+    }
+  })
+  it('points to the failing checks and disables publication until they pass', () => {
+    const problem = {state:'attention',issues:['CC 111 LAB · 15 minutes remaining.']}
+    const html = review({...ready, validation:{...validation, scheduled_minutes:285, checks:{...checks,hours:problem}}})
+    expect(html).toContain('4h 45m / 5h')
+    expect(html).toContain(problem.issues[0])
+    expect(html).toContain('Review required weekly hours')
+    expect(html).toMatch(/disabled=""[^>]*>Publish schedule/)
+  })
+  it('keeps published schedules read only and allows closing', () => {
+    const html = review({...ready,status:'Published'})
+    expect(html).toContain('>Close</button>')
+    expect(html).not.toContain('>Publish schedule</button>')
+    expect(html).not.toContain('>Save draft</button>')
+  })
+})
+
+describe('Director record actions', () => {
+  const dialog = (row,blocked) => renderToStaticMarkup(<RecordEditor {...recordFields('rooms',row)}
+    remove={blocked} blocked={blocked} impact={blocked ? 'Linked record' : undefined}/>)
+  it('uses a blank add form and prefilled edit form with a cancel button', () => {
+    expect(dialog()).toContain('value=""')
+    const edit = dialog({name:'Room 1'})
+    expect(edit).toContain('value="Room 1"')
+    expect(edit).toContain('type="button" class="secondary">Cancel')
+    expect(edit).toContain('Change a field to enable Save.')
+  })
+  it('explains protected records and blocks removal', () => {
+    const html = dialog({name:'Room 1'},true)
+    expect(html).toContain('Linked record')
+    expect(html).toMatch(/class="danger" disabled=""[^>]*>Remove/)
   })
 })
 

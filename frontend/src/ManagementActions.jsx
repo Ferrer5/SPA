@@ -34,8 +34,8 @@ export function BulkBar({ rows, kind, selected, setSelected, show, locked }) {
   return <div className="bulk-bar">
     <label><input type="checkbox" checked={all} onChange={() => setSelected(all ? [] : rows.map(row=>row.id))}/>
       Select all {rows.length}</label>
-    <span>{chosen.length} selected</span>
-    <select className="action-menu" value="" aria-label="Bulk actions" disabled={!chosen.length}
+    <span>{chosen.length ? chosen.length+' selected' : 'Select records for bulk actions'}</span>
+    <select className="action-menu" value="" aria-label="Bulk actions" title={!chosen.length ? 'Select at least one record first.' : undefined} disabled={!chosen.length}
       onChange={e => show(kind,e.target.value,chosen)}>
       <option value="" disabled>Bulk actions</option>
       {options.map(a => <option key={a} value={a}>{labels[a]}</option>)}
@@ -44,10 +44,10 @@ export function BulkBar({ rows, kind, selected, setSelected, show, locked }) {
   </div>
 }
 
-function YearAction({ row, action, terms, refresh, openTerm, data, markDirty }) {
+function YearAction({ row, action, terms, refresh, openTerm, data }) {
   const readonly = readOnly(row)
   if (action === 'terms') return <Catalog title="Academic terms" path="semesters/"
-    rows={terms.filter(t => t.school_year === row.id)} refresh={refresh} markDirty={markDirty}
+    rows={terms.filter(t => t.school_year === row.id)} refresh={refresh}
     describe={r => r.sequence+' — '+r.label} fixed={{school_year:row.id}} readOnly={() => readonly}
     extra={t => <button type="button" onClick={() => openTerm(t.id)}>Open curriculums</button>}
     fields={readonly ? [] : [{key:'term',label:'Sequence',type:'number',min:1},{key:'name',label:'Term name'}]}/>
@@ -117,6 +117,9 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   const dialog = useRef(null)
   const dirty = useRef(false)
   const [busy,setBusy] = useState(false)
+  const sending = useRef(false)
+  const [success,setSuccess] = useState('')
+  const [savedWithoutRefresh,setSavedWithoutRefresh] = useState(false)
   const [error,setError] = useState('')
   const [report,setReport] = useState(null)
   const [revision,setRevision] = useState(0)
@@ -159,7 +162,9 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   },[needsData, resource, detail, rows, row, url, term, revision, action])
 
   async function apply(values) {
-    if (busy) return
+    if (sending.current || savedWithoutRefresh) return
+    sending.current=true
+    setSuccess('')
     setBusy(true)
     setError('')
     let committed = false
@@ -174,16 +179,21 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
       committed = true
       dirty.current = false
       if (action === 'availability' || action === 'history') {
+        setSuccess(result?.detail || 'Saved.')
         setReport(null)
         setRevision(n => n+1)
         if (action === 'history') await refresh()
       } else await onSaved(result?.detail || 'Saved.')
-    } catch (e) { setError(committed ? 'Saved. Refresh the page to see the latest records.' : e.message) }
-    finally { setBusy(false) }
+    } catch (e) {
+      if (committed) setSavedWithoutRefresh(true)
+      setError(committed ? 'Saved. Refresh the page to see the latest records.' : e.message)
+    }
+    finally { sending.current=false;setBusy(false) }
   }
 
   function submit(event) {
     event.preventDefault()
+    if (blocked || sending.current) return
     const fields = new FormData(event.currentTarget)
     const values = Object.fromEntries(fields)
     if (kind === 'years' && action === 'copy') values.sections = fields.has('sections')
@@ -213,13 +223,19 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     }
     apply(values)
   }
-  const blocked = (kind === 'years' && action === 'delete' && Boolean(report?.sections || report?.restrictions)) ||
+  const stale = action === 'publish' && sections?.some(s => {
+    const source = rows.find(r => r.id === s.id)
+    return source?.schedule_digest && source.schedule_digest !== s.schedule_digest
+  })
+  const booked = kind === 'curricula' && action === 'delete' && row.curriculum_subjects.some(s =>
+    ['lec','lab'].some(k => Number(s[k+'_remaining']) < Number(s['copied_'+k+'_hours'])))
+  const blocked = stale || booked || (kind === 'years' && action === 'delete' && Boolean(report?.sections || report?.restrictions)) ||
     (action === 'rename' && Boolean(report?.published)) ||
     (action === 'publish' && !sections?.every(c => readyToPublish(c) && c.status === 'Draft')) ||
     (action === 'instructors' && !row.curriculum_subjects.length) ||
     (action === 'hours' && !report?.some(r => r.editable))
   const content = <>
-    {kind === 'years' && <YearAction {...{row,action,terms,refresh,openTerm:id => {if (!dirty.current || window.confirm('Discard unsaved changes?')) openTerm(id)},data:report,markDirty:value => {dirty.current=value}}}/>}
+    {kind === 'years' && <YearAction {...{row,action,terms,refresh,openTerm:id => {if (!dirty.current || window.confirm('Discard unsaved changes?')) openTerm(id)},data:report}}/>}
     {kind === 'history' && <History data={report} apply={apply} busy={busy}/>}
     {kind === 'curricula' && <SectionActions {...{rows:sections,action,terms,programs,teachers,shifts}}/>}
     {resource && <ResourceSchedule {...{report,action,kind,row,resources:kind === 'teachers' ? teachers : rooms,
@@ -235,25 +251,29 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   return <dialog ref={dialog} className={'director-dialog director-main '+(action === 'print' ? 'printing' : '')}
     aria-labelledby="action-title" onCancel={e => {e.preventDefault();dismiss()}}>
     <header><h2 id="action-title">{labels[action]}</h2>
-      <button type="button" disabled={busy} onClick={dismiss}>{save ? 'Cancel' : 'Close'}</button></header>
+      <button type="button" disabled={busy} onClick={dismiss}>{save && !savedWithoutRefresh ? 'Cancel' : 'Close'}</button></header>
     {!!rows.length && <p className="action-caption">{rows.map(nameOf).join(' · ')}</p>}
     {resource && <label>School year and term<select disabled={busy} value={term} onChange={e => {
       if (dirty.current && !window.confirm('Discard unsaved changes?')) return
       dirty.current = false
-      setTerm(e.target.value);setReport(null);setError('')
+      setTerm(e.target.value);setReport(null);setError('');setSuccess('')
     }}>{terms.map(t => <option key={t.id} value={t.id}>{t.display}</option>)}</select></label>}
-    {resource && !term ? <p>Create an academic term first.</p> : !ready ?
+    {savedWithoutRefresh ? null : resource && !term ? <p>Create an academic term first.</p> : !ready ?
       !error && <p role="status">{restoring ? 'Restoring record…' : 'Loading records…'}</p> : save ?
         <form onSubmit={submit} onChange={() => {dirty.current=true}}>
           <fieldset disabled={busy} className="action-body">{content}</fieldset>
-          {action === 'publish' && blocked && <p>Select complete drafts with signatories and assigned instructors.</p>}
+          {stale && <p role="alert">The schedule changed. Close this window and recheck before publishing.</p>}
+          {!stale && action === 'publish' && blocked && <p className="attention-note">Only drafts with all nine checks complete can be published.</p>}
+          {booked && <p className="attention-note">Remove or reset this draft’s meetings before deleting it.</p>}
+          {action === 'hours' && blocked && <p className="attention-note">There are no editable draft assignments.</p>}
           <footer><button type="submit" disabled={busy || blocked}
-            className={['delete','reset','unpublish','deactivate'].includes(action) ? 'danger' : 'primary'}>
+            className={['delete','reset','unpublish','deactivate','archive'].includes(action) ? 'danger' : 'primary'}>
             {busy ? 'Working…' : action === 'availability' ? 'Mark unavailable' : ['rename','edit','instructors','signatories'].includes(action) ? 'Save changes' : labels[action]}
           </button></footer>
         </form> : content}
     {resource && ready && ['schedule','print'].includes(action) &&
       <button type="button" onClick={() => window.print()}>Print / Save PDF</button>}
+    {success && <p className="status-message success" role="status">{success}</p>}
     {error && <p role="alert">{error}</p>}
   </dialog>
 }

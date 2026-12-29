@@ -68,8 +68,8 @@ export default function ResourceSchedule({ report, action, kind, row, resources,
       <h3>Unavailable periods</h3>
       {!blocks.length && <p>No weekly restrictions.</p>}
       {blocks.map(m => <div className="action-line" key={m.id}>{m.day} · {timeRange(m.start, m.end)}
-        {!readonly && <button type="button" disabled={busy} onClick={() => {
-          if (window.confirm('Remove this weekly restriction?')) apply({action:'unblock',block:m.id})
+        {!readonly && <button type="button" className="danger" disabled={busy} onClick={() => {
+          if (window.confirm('Remove the '+m.day+' restriction from '+nameOf(row)+' for '+termName+' at '+timeRange(m.start,m.end)+'? This time will be available again. Existing meetings stay unchanged.')) apply({action:'unblock',block:m.id})
         }}>Remove</button>}
       </div>)}
       {!readonly && <div className="action-grid">

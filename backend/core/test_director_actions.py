@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
 from .models import (
-    ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, RecycledRecord,
+    BreakPeriod, ClassType, Curriculum, CurriculumSubject, Department, DirectorActivity, Meeting, Program, RecycledRecord,
     Room, SchoolYear, Semester, Subject, Teacher, UnavailablePeriod,
 )
 
@@ -134,7 +134,14 @@ class DirectorActionTests(TestCase):
         self.assertEqual(CurriculumSubject.objects.exclude(pk=self.item.pk).get().copied_lec_hours, 1)
         self.assertEqual(Meeting.objects.count(), 1)
 
+    def sign(self):
+        self.action('curricula', 'signatories', ids=[self.section.pk],
+                    maker_full_name='Maker', maker_position='Director',
+                    checker_full_name='Checker', checker_position='Dean',
+                    approver_full_name='Approver', approver_position='Director')
+
     def test_copy_and_publish_are_atomic_on_late_failure(self):
+        self.sign()
         self.book()
         self.action('curricula', 'copy', ids=[self.section.pk], term=self.term.pk, name='B')
         second = Curriculum.objects.get(name='B')
@@ -277,3 +284,88 @@ class DirectorActionTests(TestCase):
         payload['confirmation'] = review.data['confirmation']
         self.assertEqual(self.client.put(path, payload, format='json').status_code, 200)
         self.assertFalse(self.section.curriculum_subjects.exists())
+
+    def test_review_blocks_missing_signatures_and_assignments_on_both_publish_routes(self):
+        url = f'/api/management/curricula/{self.section.pk}/'
+        self.book()
+
+        def blocked(key):
+            state = self.client.get(url).data
+            self.assertFalse(state['publish_ready'])
+            self.assertEqual(state['validation']['checks'][key]['state'], 'attention')
+            self.assertEqual(self.client.post(url + 'publish/').status_code, 400)
+            self.action('curricula', 'publish', 409, ids=[self.section.pk],
+                        digests={self.section.pk: state['schedule_digest']})
+            self.section.refresh_from_db()
+            self.assertEqual(self.section.status, 'Draft')
+
+        blocked('signatories')
+        self.sign()
+        ready = self.client.get(url).data
+        self.assertTrue(ready['publish_ready'])
+        self.assertEqual(len(ready['validation']['checks']), 9)
+        self.assertEqual(ready['validation']['scheduled_minutes'], 60)
+        self.assertEqual(ready['validation']['required_minutes'], 60)
+        CurriculumSubject.objects.filter(pk=self.item.pk).update(lec_instructor=None)
+        blocked('instructors')
+
+    def test_review_keeps_overlapping_conflict_reasons_and_separate_restrictions(self):
+        url = f'/api/management/curricula/{self.section.pk}/'
+        self.sign()
+
+        def checks():
+            return self.client.get(url).data['validation']['checks']
+
+        self.assertEqual(checks()['room_conflicts']['state'], 'pending')
+        self.book()
+        UnavailablePeriod.objects.create(semester=self.term, teacher=self.teacher, day='Monday',
+                                         start_time=time(8), end_time=time(9))
+        self.assertEqual(checks()['instructor_conflicts']['state'], 'attention')
+        self.assertEqual(checks()['room_conflicts']['state'], 'pass')
+        UnavailablePeriod.objects.all().delete()
+        subject = Subject.objects.create(code='SECOND', title='Another class', lec_units=1)
+        item = CurriculumSubject.objects.create(curriculum=self.section, subject=subject, copied_lec_hours=1,
+                                                copied_lec_units=1, lec_instructor=self.teacher)
+        Meeting.objects.create(curriculum_subject=item, instructor=self.teacher, room=self.room,
+                               component='LEC', day='Monday', start_time=time(8), end_time=time(9))
+        # Simulate conflicting legacy data, bypassing the normal booking validation.
+        Meeting.objects.update(start_time=time(12), end_time=time(13))
+        result = checks()
+        for key in ('instructor_conflicts', 'room_conflicts', 'section_conflicts', 'break_conflicts'):
+            self.assertEqual(result[key]['state'], 'attention', result)
+            self.assertEqual(len(result[key]['issues']), 2)
+        self.assertEqual(result['hours']['state'], 'pass')
+        self.assertFalse(self.client.get(url).data['publish_ready'])
+
+    def test_review_checks_each_component_even_when_total_hours_match(self):
+        self.sign()
+        self.book()
+        CurriculumSubject.objects.filter(pk=self.item.pk).update(
+            copied_lec_hours='0.5', copied_lab_hours='0.5', lab_instructor=self.other)
+        state = self.client.get(f'/api/management/curricula/{self.section.pk}/').data
+        self.assertEqual(len(state['validation']['checks']['hours']['issues']), 2)
+        self.assertFalse(state['publish_ready'])
+
+    def test_removal_preview_is_private_and_counts_linked_records(self):
+        url = '/api/management/actions/removal/'
+
+        def impact(resource, obj):
+            response = self.client.get(url, {'resource': resource, 'id': obj.pk})
+            self.assertEqual(response.status_code, 200, response.data)
+            return response.data
+
+        department = Department.objects.create(department_code='IT', department_name='Computing')
+        program = Program.objects.create(department=department, program_code='IT', program_title='Information Tech')
+        self.assertIn('1 program', impact('departments', department)['message'])
+        self.assertFalse(impact('programs', program)['blocked'])
+        self.section.program = program
+        self.section.save()
+        self.assertTrue(impact('programs', program)['blocked'])
+        self.assertIn('1 curriculum', impact('semesters', self.term)['message'])
+        self.action('curricula', 'delete', ids=[self.section.pk])
+        self.assertIn('1 recycled draft', impact('programs', program)['message'])
+        self.assertTrue(impact('semesters', self.term)['blocked'])
+        lunch = BreakPeriod.objects.get(class_type=self.day)
+        self.assertIn('Day', impact('break-periods', lunch)['message'])
+        self.assertTrue(BreakPeriod.objects.filter(pk=lunch.pk).exists())
+        self.assertEqual(APIClient().get(url, {'resource': 'programs', 'id': program.pk}).status_code, 403)

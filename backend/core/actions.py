@@ -16,7 +16,7 @@ from . import views
 from .director import Conflict, draft, editable, protect_bookings, record
 from .models import (
     BreakPeriod, Curriculum, CurriculumSubject, Department, DirectorActivity,
-    Meeting, RecycledRecord, Room, SchedulingSettings, SchoolYear,
+    Meeting, Program, RecycledRecord, Room, SchedulingSettings, SchoolYear,
     Semester, SharedTeachingSessionParticipant, Subject, Teacher, UnavailablePeriod,
 )
 from .serializers import CurriculumCreateSerializer, CurriculumSerializer, SchoolYearSerializer, effective_code
@@ -223,7 +223,7 @@ def section_action(action, data):
             views.check_draft_version(section, data.get('digest'))
         if action == 'publish':
             state = views._director_curriculum_data(section)
-            if not state['schedule_ready'] or not views._curriculum_is_complete(section):
+            if not state['publish_ready'] or not views._curriculum_is_complete(section):
                 raise Conflict(f'{section.name} is incomplete or has conflicts. No sections were published.')
             digests = data.get('digests')
             if not isinstance(digests, dict) or digests.get(str(section.pk)) != state['schedule_digest']:
@@ -442,6 +442,30 @@ def export_records(kind, rows):
     return response
 
 
+def removal_impact(resource, pk):
+    links = {}
+    if resource == 'departments':
+        links['programs'] = get_object_or_404(Department, pk=pk).programs.count()
+    elif resource in ('semesters', 'programs'):
+        field = 'semester_id' if resource == 'semesters' else 'program_id'
+        links['curriculums'] = Curriculum.objects.filter(**{field: pk}).count()
+        links['recycled drafts'] = RecycledRecord.objects.filter(
+            kind='draft', **{'snapshot__section__' + field: pk}).count()
+        if resource == 'semesters':
+            links['availability restrictions'] = get_object_or_404(Semester, pk=pk).restrictions.count()
+        else:
+            get_object_or_404(Program, pk=pk)
+    elif resource == 'break-periods':
+        period = get_object_or_404(BreakPeriod, pk=pk)
+        return {'blocked': False, 'message': f'This time will become available for {period.class_type.name} '
+                'classes. Existing meetings will stay unchanged.'}
+    else:
+        raise ValidationError({'detail': 'Select a supported record.'})
+    used = ', '.join(f'{count} {name[:-1] if count == 1 else name}' for name, count in links.items() if count)
+    return {'blocked': bool(used), 'message': f'Removal is blocked by {used}. Review the linked records first.'
+            if used else 'No linked records. This removal cannot be undone.'}
+
+
 def report(kind, params):
     if kind == 'history':
         return {
@@ -452,6 +476,8 @@ def report(kind, params):
     if kind == 'subjects' and 'ids' in params:
         return usage(selected(Subject.objects.all(), params['ids'].split(',')))
     pk = identifier(params.get('id'))
+    if kind == 'removal':
+        return removal_impact(params.get('resource'), pk)
     if kind == 'years':
         return summary(get_object_or_404(SchoolYear, pk=pk))
     if kind == 'subjects':
@@ -510,6 +536,10 @@ def actions(request, kind):
             ids = request.data.get('ids') if action in ('activate', 'deactivate') else None
             description = result + (' IDs ' + ', '.join(map(str, ids)) if ids else '')
             record(request, kind + ' · ' + action, description)
-            return Response({'detail': result})
+            payload = {'detail': result}
+            if kind == 'curricula' and action in ('details', 'instructors'):
+                section = Curriculum.objects.get(pk=request.data['ids'][0])
+                payload['section'] = views._director_curriculum_data(section)
+            return Response(payload)
     except IntegrityError:
         raise Conflict('A duplicate exists or a linked record changed. No changes were saved.')

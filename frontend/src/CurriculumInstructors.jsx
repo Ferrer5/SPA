@@ -50,7 +50,7 @@ export default function CurriculumInstructors({ section, teachers, rows, assign,
       <select aria-label="Bulk instructor" value={target} onChange={e => setTarget(e.target.value)}>
         <option value="">Choose instructor</option>{options(null)}
       </select>
-      <button className="secondary" disabled={!target || !checked.length}
+      <button className="secondary" title={!target || !checked.length ? 'Choose an instructor and select components first.' : undefined} disabled={!target || !checked.length}
         onClick={() => {assign(checked,Number(target));setChecked([])}}>Assign selected ({checked.length})</button>
       <label><input type="checkbox" checked={missing} onChange={e => {setMissing(e.target.checked); setChecked([])}}/> Unassigned only</label>
     </div>}

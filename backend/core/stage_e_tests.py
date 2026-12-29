@@ -60,9 +60,12 @@ class SharedAPI(TestCase):
         self.items = []
         for letter in 'ABCD':
             section = Curriculum.objects.create(name='Section ' + letter, class_type=day, semester=self.term,
-                                                student_count=20, adviser=self.teacher)
+                                                student_count=20, adviser=self.teacher,
+                                                maker_full_name='Maker', maker_position='Director',
+                                                checker_full_name='Checker', checker_position='Dean',
+                                                approver_full_name='Approver', approver_position='Director')
             self.items.append(CurriculumSubject.objects.create(
-                curriculum=section, subject=subject, copied_subject_code=subject.code,
+                curriculum=section, subject=subject, lec_instructor=self.teacher, copied_subject_code=subject.code,
                 copied_subject_title=subject.title, copied_lec_hours=5, copied_lec_units=5))
         self.data = dict(session_type='rotating', instructor=self.teacher.pk, day='Monday', start_time='07:00',
                          duration_minutes=270, component='LEC',

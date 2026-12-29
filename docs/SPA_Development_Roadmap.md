@@ -411,7 +411,13 @@ Open **Curriculums**, choose the year and term, then open a saved section or sel
 1. **Details** saves the section, class type, adviser and print signatories together.
 2. **Subjects** allows selection across searches and pages. New selections use the campus conversion rates. Existing selections retain their saved hours. Review affected assignments and meetings before confirming a removal.
 3. **Instructors** supports separate LEC and LAB assignments and partial draft saves. The optional workload comparison applies to this view only. The projected load sums assigned hours per section. The Teachers report counts a shared booking once in booked time.
-4. **Plot schedule** becomes editable after all required components have instructors. Choose a component and an empty slot, or open a saved meeting to edit it. Meetings save individually. Timetables keep Monday through Sunday visible, including empty days.
-5. **Review & publish** checks saved hours, instructor assignments, signatories and conflicts. Preview the official print layout, then confirm publication. Unpublish before editing a published section.
+4. **Schedule** becomes editable after all required components have instructors. Choose a component and an empty slot, or open a saved meeting to edit it. Meetings save individually. Timetables keep Monday through Sunday visible, including empty days.
+5. **Review** shows nine checks before publication. Review the curriculum details, subjects, assigned instructors, required weekly hours, instructor conflicts, room conflicts, section conflicts, break period conflicts and signatories. Weekly hours must match separately for each subject’s LEC and LAB components. A matching total can still have an outstanding component.
+
+Use **Review** beside an issue to return to the relevant step. **Recheck** loads the latest saved data. **Preview official schedule** uses the existing print layout. **Publish schedule** opens the final confirmation. Single and bulk publishing recheck the saved data and reject changes made since confirmation was opened. Unpublish before editing a published section.
+
+**Back** retains selections and instructor edits while you work. **Next** validates and saves the current step. After the required details and signatories are complete, use **Save draft** to keep unfinished work. From Schedule or Review it verifies that the draft is current and returns to the curriculum list. Reopening a draft starts at the first incomplete step.
+
+In School Year, Teachers, Rooms and School Settings, **Add** opens a new entry. **Edit** opens the selected record. **Cancel** discards the form without saving. Review linked records before removing an item. Protected records remain unavailable for removal.
 
 When another tab changes a draft, reopen it before retrying the change. This workflow uses the existing database schema.

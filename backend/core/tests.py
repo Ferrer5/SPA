@@ -1192,6 +1192,9 @@ class P5PublishingAndPublicTests(TestCase):
             class_type=self.class_type,
             adviser=self.adviser,
             name='P5-Curriculum',
+            maker_full_name='Test Maker', maker_position='Director',
+            checker_full_name='Test Checker', checker_position='Dean',
+            approver_full_name='Test Approver', approver_position='Director',
             student_count=30,
         )
         self.curriculum_subject = CurriculumSubject.objects.create(

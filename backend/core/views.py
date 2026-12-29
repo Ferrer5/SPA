@@ -25,6 +25,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from rest_framework.exceptions import NotFound, ValidationError
 
+from .review import validation
 from .director import Conflict, draft, editable, managed_write, protect_bookings
 from .subject_files import parse_subjectcodes as _parse_subjectcodes, subject_workbook
 from .signatories import defaults_for, select_signatories, snapshots
@@ -678,8 +679,8 @@ def curriculum_publish(request, curriculum_id):
                     'detail': 'Schedule all required LEC and LAB hours on valid days within class hours before publishing.',
                 }, status=400)
             current = _director_curriculum_data(curriculum)
-            if not current['schedule_ready']:
-                return Response({'detail': 'Review schedule conflicts and assignments before publishing.'}, status=400)
+            if not current['publish_ready']:
+                return Response({'detail': 'Complete all schedule checks, including assignments and signatories, before publishing.'}, status=400)
             expected = request.headers.get('If-Match')
             if expected is not None and expected != '"' + current['schedule_digest'] + '"':
                 return Response({'detail': 'The schedule changed. Review it again before publishing.'}, status=412)
@@ -1332,32 +1333,34 @@ def _authorized_shared_overlap(left, right):
                for m in (left, right))
 
 
-def _booking_error(meeting, periods=None):
+def _booking_errors(meeting, periods):
     bounds = meeting.curriculum_subject.curriculum.class_type
     start, end = meeting.start_time, meeting.end_time
     if meeting.day not in dict(Meeting.DAY_CHOICES) or meeting.component not in dict(Meeting.COMPONENT_CHOICES):
-        return 'Invalid meeting day or component.'
-    if getattr(meeting, 'blocked', False):
-        return 'The room or instructor is unavailable.'
-    if not meeting.instructor.is_active:
-        return f'{meeting.instructor} is inactive.'
-    if not meeting.room.is_active:
-        return f'{meeting.room} is inactive.'
+        yield 'hours', 'Invalid meeting day or component.'
+    if meeting.teacher_blocked or not meeting.instructor.is_active:
+        yield 'instructor_conflicts', f'{meeting.instructor} is unavailable or inactive.'
+    if meeting.room_blocked or not meeting.room.is_active:
+        yield 'room_conflicts', f'{meeting.room} is unavailable or inactive.'
     if start.second or end.second or start.microsecond or end.microsecond:
-        return 'Use whole minutes for meeting times.'
+        yield 'hours', 'Use whole minutes for meeting times.'
     if not bounds.starts_at <= start < end <= bounds.ends_at:
-        return f'Meeting must be within {bounds.name} hours.'
+        yield 'hours', f'Meeting must be within {bounds.name} hours.'
     error = break_overlap_error(start, end, bounds.pk, periods)
     if error:
-        return error
+        yield 'break_conflicts', error
     if _meeting_minutes(meeting) < MIN_MEETING_MINUTES:
-        return MIN_DURATION_ERROR
-    return ''
+        yield 'hours', MIN_DURATION_ERROR
 
 
 def _invalid_assignments(meetings):
     """Check whole semesters in memory so external bookings also affect a folder."""
-    invalid = {}
+    invalid = defaultdict(lambda: defaultdict(set))
+
+    def flag(meeting, check, reason):
+        when = f'{meeting.day} {meeting.start_time:%H:%M}–{meeting.end_time:%H:%M}'
+        invalid[meeting.curriculum_subject_id][check].add(f'{meeting.component} · {when} · {reason}')
+
     groups = defaultdict(list)
     resources = defaultdict(list)
     breaks = defaultdict(list)
@@ -1365,12 +1368,11 @@ def _invalid_assignments(meetings):
         breaks[period.class_type_id].append(period)
     for meeting in meetings:
         section = meeting.curriculum_subject.curriculum
-        error = _booking_error(meeting, breaks[section.class_type_id])
-        if error:
-            invalid[meeting.curriculum_subject_id] = error
+        for check, error in _booking_errors(meeting, breaks[section.class_type_id]):
+            flag(meeting, check, error)
         if meeting.shared_session_id:
             groups[meeting.shared_session_id].append(meeting)
-        for kind, key in [('teacher', meeting.instructor_id), ('room', meeting.room_id), ('section', section.pk)]:
+        for kind, key in [('instructor', meeting.instructor_id), ('room', meeting.room_id), ('section', section.pk)]:
             resources[section.semester_id, meeting.day, kind, key].append(meeting)
 
     # A group only exempts its own matching participant meetings from overlaps.
@@ -1387,7 +1389,7 @@ def _invalid_assignments(meetings):
             authorized.add(session_id)
         else:
             for key in set(members) | {m.curriculum_subject_id for m in rows}:
-                invalid[key] = 'Shared session authorization or participant records are invalid.'
+                invalid[key]['section_conflicts'].add('Shared session authorization or participant records are invalid.')
 
     for (_, _, kind, _), bookings in resources.items():
         active = []
@@ -1397,8 +1399,10 @@ def _invalid_assignments(meetings):
                 if row.shared_session_id in authorized and row.shared_session_id == other.shared_session_id:
                     continue
                 if _overlap(row.start_time, row.end_time, other.start_time, other.end_time):
-                    for booking in (row, other):
-                        invalid.setdefault(booking.curriculum_subject_id, f'{kind.capitalize()} conflict on {row.day}.')
+                    for booking, clash in ((row, other), (other, row)):
+                        opposite = clash.curriculum_subject
+                        flag(booking, kind + '_conflicts',
+                             f'{kind.capitalize()} conflict with {opposite.curriculum.name} · {effective_code(opposite)}.')
             active.append(row)
     return invalid
 
@@ -1406,15 +1410,18 @@ def _invalid_assignments(meetings):
 def _readiness_curricula(**scope):
     """Load complete semester populations, then attach read-only scheduling metrics."""
     restrictions = UnavailablePeriod.objects.filter(
-        Q(teacher_id=models.OuterRef('instructor_id')) | Q(room_id=models.OuterRef('room_id')),
         semester_id=models.OuterRef('curriculum_subject__curriculum__semester_id'),
         day=models.OuterRef('day'), start_time__lt=models.OuterRef('end_time'), end_time__gt=models.OuterRef('start_time'),
     )
-    bookings = Meeting.objects.annotate(blocked=models.Exists(restrictions)).select_related(
+    bookings = Meeting.objects.annotate(
+        teacher_blocked=models.Exists(restrictions.filter(teacher_id=models.OuterRef('instructor_id'))),
+        room_blocked=models.Exists(restrictions.filter(room_id=models.OuterRef('room_id'))),
+    ).select_related(
         'room', 'instructor', 'shared_session').prefetch_related(
         'shared_session__participants')
     curricula = list(Curriculum.objects.filter(**scope).select_related('class_type', 'semester__school_year', 'adviser').prefetch_related(
-        models.Prefetch('curriculum_subjects', queryset=CurriculumSubject.objects.select_related('subject')),
+        models.Prefetch('curriculum_subjects', queryset=CurriculumSubject.objects.select_related(
+            'subject', 'lec_instructor', 'lab_instructor')),
         models.Prefetch('curriculum_subjects__meetings', queryset=bookings)))
     invalid = _invalid_assignments(
         meeting for section in curricula for item in section.curriculum_subjects.all()
@@ -1430,9 +1437,11 @@ def _readiness_curricula(**scope):
             rows = item.meetings.all()
             has_meetings |= bool(rows)
             balances = _component_balances(item, rows)
+            item.balances = balances
             item.schedule_error = ''
-            if item.pk in invalid:
-                item.schedule_error = invalid[item.pk]
+            item.review_errors = invalid.get(item.pk, {})
+            if item.review_errors:
+                item.schedule_error = sorted(next(iter(item.review_errors.values())))[0]
             elif any(value < 0 for value in balances.values()):
                 item.schedule_error = 'Scheduled time exceeds the required hours for a component.'
             if item.schedule_error or any(balances.values()):
@@ -1488,6 +1497,9 @@ def _director_curriculum_data(curriculum):
             if booking['shared_session']:
                 booking['shared_participants'] = sorted(
                     participants[booking['shared_session']], key=lambda participant: participant['id'])
+    data['validation'] = validation(section)
+    data['publish_ready'] = data['schedule_ready'] and all(
+        check['state'] == 'pass' for check in data['validation']['checks'].values())
     # Bind the preview and conditional publication to the same saved checklist.
     data['schedule_digest'] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     return data
