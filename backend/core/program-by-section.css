@@ -108,9 +108,9 @@ body { background: #e8e8e8; color: #000; font-family: Calibri, Carlito, Arial, s
   line-height: 1.05;
 }
 .signatory-role { font-size: 7pt; text-align: left; padding-left: 2pt; }
-.signature-line { border-bottom: .6pt solid #000; margin: 0 1pt; }
-.signatory-name { align-self: start; font-size: 9pt; white-space: nowrap; }
-.signatory-position { font-size: 8.1pt; white-space: nowrap; }
+.signature-line { margin: 0 1pt; }
+.signatory-name { border-bottom: .6pt solid #000; font-size: 9pt; white-space: nowrap; }
+.signatory-position { padding-top: 1pt; font-size: 8.1pt; white-space: nowrap; }
 .summary {
   position: absolute; left: 20pt; top: 686pt;
   width: 570pt; height: 213pt; border: .75pt solid #000;

@@ -23,35 +23,69 @@ export function SignatureSample({ role, full_name, position, src, layout }) {
   </div>
 }
 
-function Editor({ row, intent, data, close, saved }) {
+const headings = {
+  edit:'Edit signatory', view:'Signature preview', upload:'Upload signature',
+  replace:'Replace signature', adjust:'Adjust size and position', reuse:'Reuse signature', remove:'Remove signature?',
+}
+
+export function SignatoryActions({ row, rows, open }) {
+  const ready = row.full_name.trim() && row.position.trim()
+  const choices = [['view',row.asset_id ? 'Preview signature' : 'Preview layout']]
+  if (ready) {
+    choices.push(row.asset_id ? ['replace','Replace signature'] : ['upload','Upload signature'])
+    if (row.asset_id) choices.push(['adjust','Adjust size and position'])
+    for (const linked of rows) {
+      if (linked.role !== row.role && linked.asset_id && linked.asset_id !== row.asset_id && samePerson(linked,row)) {
+        choices.push(['reuse-'+linked.role,'Reuse from '+titles[linked.role]])
+      }
+    }
+    if (row.asset_id) choices.push(['remove','Remove signature'])
+  }
+  return <>
+    <button type="button" onClick={() => open(row,'edit')}>Edit</button>
+    <MoreActions name={titles[row.role]} choices={choices} onPick={value => {
+      const [intent,role] = value.split('-')
+      open(row,intent,role ? rows.find(r => r.role === role) : null)
+    }}/>
+  </>
+}
+
+export function SignatoryEditor({ row, intent, data, close, saved, reuse }) {
   const dialog = useRef(null)
   const file = useRef(null)
   const sending = useRef(false)
   const [person,setPerson] = useState({full_name:row.full_name,position:row.position})
-  const [layout,setLayout] = useState(place(row))
-  const [original,setOriginal] = useState(!!row.asset_id)
+  const [layout,setLayout] = useState(() => place(reuse || row))
   const [upload,setUpload] = useState('')
-  const [reuse,setReuse] = useState(null)
+  const [fileName,setFileName] = useState('')
   const [allowed,setAllowed] = useState(false)
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
-  const [dirty,setDirty] = useState(false)
+  const editing = intent === 'edit'
   const viewing = intent === 'view'
   const removing = intent === 'remove'
+  const choosing = intent === 'upload' || intent === 'replace'
+  const adjusting = intent === 'adjust'
   const match = data.officials.find(o => samePerson(o,person))
-  const candidates = data.roles.filter(r => r.role !== row.role && r.asset_id && samePerson(r, person))
-  const keep = original && samePerson(row,person)
-  const mode = upload ? 'upload' : reuse ? 'reuse' : keep ? 'keep' : 'none'
+  const keep = row.asset_id && samePerson(row,person)
+  const mode = removing ? 'none' : reuse ? 'reuse' : choosing ? 'upload' : keep ? 'keep' : 'none'
   const src = upload || (reuse ? source(reuse) : keep ? source(row) : '')
   const attaching = !!(reuse || upload)
   const roleName = titles[row.role]
+  const validPerson = person.full_name.trim() && person.position.trim()
+  const dirty = editing ? !samePerson(row,person) || (!row.official_id && !!validPerson) :
+    adjusting ? Object.keys(standard).some(key => layout[key] !== row[key]) : !!upload || allowed
+  const canSave = !busy && !viewing && !!validPerson && (removing || dirty) &&
+    (!choosing || !!upload) && (!attaching || allowed)
+  const submitLabel = removing ? 'Remove signature' : attaching || choosing ? 'Save signature' :
+    adjusting ? 'Save placement' : 'Save changes'
 
   useEffect(() => {
     const el = dialog.current
     el.showModal()
-    if (intent === 'upload') el.querySelector('.ink-buttons button')?.focus()
+    if (editing) el.querySelector('.ink-person input')?.focus()
     return () => el.close()
-  },[intent])
+  },[editing])
   useEffect(() => {
     if (!dirty && !busy) return
     function warn(e) { e.preventDefault(); e.returnValue = '' }
@@ -59,28 +93,17 @@ function Editor({ row, intent, data, close, saved }) {
     return () => window.removeEventListener('beforeunload',warn)
   },[dirty,busy])
 
-  function changeAsset(image='', linked=null) {
-    setAllowed(false)
-    setReuse(linked)
-    setUpload(image)
-    setOriginal(false)
-    setLayout(linked ? place(linked) : standard)
-    setDirty(true)
-    setError('')
-  }
   function identify(next) {
-    if (reuse) changeAsset()
     setPerson(next)
-    setAllowed(false)
-    setOriginal(!!row.asset_id && samePerson(row,next))
-    if (!upload) setLayout(samePerson(row,next) ? place(row) : standard)
-    setDirty(true)
     setError('')
   }
   async function pick(event) {
     const image = event.target.files[0]
     event.target.value = ''
     if (!image || sending.current) return
+    setUpload('')
+    setFileName('')
+    setAllowed(false)
     if (!['image/png','image/jpeg'].includes(image.type) || image.size > 1572864) {
       setError('Choose a PNG or JPG up to 1.5 MB.')
       return
@@ -98,24 +121,27 @@ function Editor({ row, intent, data, close, saved }) {
       sample.src = url
       await sample.decode()
       if (sample.naturalWidth*sample.naturalHeight > 8000000) throw Error()
-      changeAsset(url)
+      setUpload(url)
+      setFileName(image.name)
+      setError('')
     } catch {setError('Choose a readable PNG or JPG up to 8 megapixels.')}
     finally {sending.current=false; setBusy(false)}
   }
   async function submit(e) {
     e.preventDefault()
-    if (sending.current || viewing || (!dirty && !removing) || (attaching && !allowed)) return
-    const remove = removing || (!!row.asset_id && !src)
+    if (sending.current || !canSave) return
+    const remove = removing || (editing && !!row.asset_id && !keep)
     if (remove && !removing && !window.confirm('Remove the saved signature from this role? Published copies keep their original signatures.')) return
     sending.current=true
     setBusy(true)
     setError('')
     try {
       const next = await request('schedule-signatories/','PUT',{
-        role:row.role, revision:data.revision, ...person, ...layout, mode:removing ? 'none' : mode,
+        role:row.role, revision:data.revision, ...person, ...layout, mode,
         authorized:allowed, confirm_remove:remove, source_role:reuse?.role, image:upload.split(',')[1],
       })
-      saved(next,remove ? 'Signature removed.' : roleName+' saved.')
+      saved(next,removing ? 'Signature removed.' : remove ? 'Signatory updated. Previous signature detached.' :
+        editing ? roleName+' saved.' : adjusting ? 'Signature placement saved.' : 'Signature saved.')
     } catch (err) {setError(err.message)}
     finally {sending.current=false; setBusy(false)}
   }
@@ -123,46 +149,51 @@ function Editor({ row, intent, data, close, saved }) {
   const sample = <SignatureSample role={row.role} {...person} {...{src,layout}}/>
   return <dialog ref={dialog} className="record-editor ink-editor" aria-labelledby="ink-heading"
     onCancel={e => {e.preventDefault(); e.stopPropagation(); dismiss()}}>
-    <h2 id="ink-heading">{viewing ? 'Signature preview' : removing ? 'Remove signature?' : 'Edit signatory'}</h2>
+    <h2 id="ink-heading">{headings[intent]}</h2>
     <div className="ink-role">{roleName}</div>
     <form onSubmit={submit} aria-busy={busy}>
       {viewing || removing ? <>
         {sample}
         {removing && <p>This removes the image for this role only. Other roles and previously published copies keep their signatures.</p>}
       </> : <fieldset disabled={busy}>
-        {!!data.officials.length && <label>Official
-          <select value={match?.id || ''} onChange={e => {
-            const selected = data.officials.find(o => String(o.id) === e.target.value)
-            identify({full_name:selected?.full_name || '', position:selected?.position || ''})
-          }}>
-            <option value="">New official</option>
-            {data.officials.map(o => <option key={o.id} value={o.id}>{o.full_name} · {o.position}</option>)}
-          </select>
-        </label>}
-        <div className="ink-person">{['full_name','position'].map(field =>
-          <label key={field}>{field === 'full_name' ? 'Full name' : 'Position'}
-            <input required maxLength={200} value={person[field]} onChange={e => identify({...person,[field]:e.target.value})}/>
-          </label>)}</div>
+        {editing && <>
+          {!!data.officials.length && <label>Official
+            <select value={match?.id || ''} onChange={e => {
+              const selected = data.officials.find(o => String(o.id) === e.target.value)
+              identify({full_name:selected?.full_name || '', position:selected?.position || ''})
+            }}>
+              <option value="">New official</option>
+              {data.officials.map(o => <option key={o.id} value={o.id}>{o.full_name} · {o.position}</option>)}
+            </select>
+          </label>}
+          <div className="ink-person">{['full_name','position'].map(field =>
+            <label key={field}>{field === 'full_name' ? 'Full name' : 'Position'}
+              <input required maxLength={200} value={person[field]} onChange={e => identify({...person,[field]:e.target.value})}/>
+            </label>)}</div>
+        </>}
         {sample}
-        <div className="ink-buttons">
-          <input hidden ref={file} type="file" accept="image/png,image/jpeg" aria-label="Signature image" onChange={pick}/>
-          <button type="button" onClick={() => file.current.click()}>{src ? 'Replace signature' : 'Upload signature'}</button>
-          {src && <button className="danger" type="button" onClick={() => changeAsset()}>Remove</button>}
-          {candidates.filter(r => r.asset_id !== (reuse || (keep && row))?.asset_id).map(r =>
-            <button type="button" key={r.role} onClick={() => changeAsset('',r)}>Reuse from {titles[r.role]}</button>)}
-        </div>
-        <small>PNG or JPG · up to 1.5 MB and 8 megapixels. A transparent PNG works best.</small>
-        {row.asset_id && !src && <small>Saving will remove the previous signature from this role. Published copies stay unchanged.</small>}
-        {src && <details className="ink-controls">
-          <summary>Adjust size and position</summary>
+        {editing && (row.asset_id && !keep ?
+          <small>Changing the name or position detaches the previous signature. Published copies stay unchanged.</small> :
+          <small>Save the official’s details, then use ⋯ in this row to manage the signature.</small>)}
+        {choosing && <>
+          <div className="ink-buttons">
+            <input hidden ref={file} type="file" accept="image/png,image/jpeg" aria-label="Signature image" onChange={pick}/>
+            <button type="button" onClick={() => file.current.click()}>{upload ? 'Choose another image' : 'Choose image'}</button>
+            {fileName && <span>{fileName}</span>}
+          </div>
+          <small>PNG or JPG · up to 1.5 MB and 8 megapixels. A transparent PNG works best.</small>
+        </>}
+        {reuse && <small>Using the signature from {titles[reuse.role]}. Replacing one role’s image later will leave the other unchanged.</small>}
+        {(adjusting || attaching) && <details className="ink-controls" open={adjusting}>
+          <summary>{adjusting ? 'Signature placement' : 'Adjust size and position'}</summary>
           {[['scale','Size'],['offset_x','Horizontal'],['offset_y','Vertical']].map(([key,label]) =>
             <label key={key}>{label}
               <input type="range" aria-label={label} min={key==='scale'?30:-50} max={key==='scale'?100:50}
                 disabled={key!=='scale' && layout.scale===100}
-                value={layout[key]} onChange={e => {setLayout({...layout,[key]:Number(e.target.value)});setDirty(true)}}/>
+                value={layout[key]} onChange={e => setLayout({...layout,[key]:Number(e.target.value)})}/>
               <output>{layout[key]}%</output>
             </label>)}
-          <button type="button" onClick={() => {setLayout(standard);setDirty(true)}}>Reset position and size</button>
+          <button type="button" onClick={() => setLayout(standard)}>Reset position and size</button>
         </details>}
         {attaching && <label className="ink-confirm">
           <input type="checkbox" checked={allowed} onChange={e => setAllowed(e.target.checked)} required/>
@@ -173,8 +204,8 @@ function Editor({ row, intent, data, close, saved }) {
       <footer>
         <button type="button" disabled={busy} onClick={dismiss}>{viewing ? 'Close' : 'Cancel'}</button>
         {!viewing && <button type="submit" className={removing ? 'danger' : 'primary'}
-          disabled={busy || (!removing && (!dirty || (attaching && !allowed)))}>
-          {busy ? 'Working…' : removing ? 'Remove signature' : 'Save changes'}
+          disabled={!canSave}>
+          {busy ? 'Working…' : submitLabel}
         </button>}
       </footer>
     </form>
@@ -198,7 +229,7 @@ export default function SignatorySettings({ notify, setSignatoryDefaults }) {
       .catch(err => {if (active) setError(err.message)})
     return () => {active=false}
   },[retry,setSignatoryDefaults])
-  function open(row,intent) {notify(''); setEditor({row,intent})}
+  function open(row,intent,reuse) {notify(''); setEditor({row,intent,reuse})}
   function saved(next,message) {
     setData(next)
     setSignatoryDefaults(defaultsFrom(next))
@@ -209,18 +240,13 @@ export default function SignatorySettings({ notify, setSignatoryDefaults }) {
     <div className="group-heading"><h2>Schedule signatories</h2>
       <button type="button" disabled={!data && !error} onClick={() => {setData(null);setError('');setRetry(n=>n+1)}}>Refresh</button>
     </div>
-    <p>Set the names and positions for new curriculums. Existing sections keep their own details.</p>
+    <p>Use Edit to assign an official. Use ⋯ to preview the layout or manage a signature.</p>
     {error ? <p role="alert">{error}</p> : !data ? <p role="status">Loading signatories…</p> :
       <RecordsTable label="Schedule signatories" columns={['Role','Full name','Position','Signature']}
         rows={data.roles.map(r => ({...r,id:r.role}))} cells={r => [titles[r.role],r.full_name || 'Not set',r.position,
           <span key="status" className={'ink-status'+(r.asset_id?' attached':'')}>{r.asset_id?'Uploaded':'Missing'}</span>]}
-        actions={row => <>
-          <button type="button" onClick={() => open(row,'edit')}>Edit</button>
-          <MoreActions name={titles[row.role]} onPick={intent => open(row,intent)}
-            choices={row.asset_id ? [['view','Preview signature'],['upload','Replace signature'],['remove','Remove signature']] :
-              [['upload','Upload signature']]}/>
-        </>}/>}
+        actions={row => <SignatoryActions row={row} rows={data.roles} open={open}/>}/>}
     <p className="button-note">Signatures are optional. Only the director can authorize signed copies during publication. Public schedules always omit the images.</p>
-    {editor && <Editor {...editor} data={data} close={() => setEditor(null)} saved={saved}/>}
+    {editor && <SignatoryEditor {...editor} data={data} close={() => setEditor(null)} saved={saved}/>}
   </section>
 }

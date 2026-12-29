@@ -11,10 +11,13 @@
 .ink-paper { container-type: inline-size; width: min(100%,340px); padding: 12px; background: white; box-shadow: 0 2px 6px #274e7614; text-align: center; color: black; font-family: Arial,sans-serif; }
 .ink-paper > * { display: block; font-size: 5.25cqw; line-height: 1.2; overflow-wrap: anywhere; }
 .ink-paper > :first-child { text-align: left; font-size: 4.55cqw; }
-.ink-paper strong { font-weight: 400; font-size: 5.85cqw; }
-.ink-paper > div { position: relative; border-bottom: 1px solid; aspect-ratio: 152/20; }
+.ink-paper strong { font-weight: 400; font-size: 5.85cqw; border-bottom: 1px solid; }
+.ink-paper strong + span { padding-top: .6cqw; }
+.ink-paper > div { position: relative; aspect-ratio: 152/20; }
 .ink-paper img { position: absolute; object-fit: contain; }
-.ink-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.ink-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ink-buttons span { min-width: 0; font-size: 14px; color: #335574; overflow-wrap: anywhere; }
+.ink-editor .ink-buttons input[hidden] { display: none; }
 .ink-editor small { color: #4b657b; line-height: 1.45; }
 .ink-controls summary { cursor: pointer; color: #174c7a; font-weight: 600; padding: 6px 0; }
 .ink-editor .ink-controls label { grid-template-columns: 78px minmax(0,1fr) 45px; align-items: center; }
