@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
 from .models import (
-    BreakPeriod, ClassType, Curriculum, CurriculumSubject, Department, DirectorActivity, Meeting, Program, RecycledRecord,
+    BreakPeriod, ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Program, RecycledRecord,
     Room, SchoolYear, Semester, Subject, Teacher, UnavailablePeriod,
 )
 
@@ -354,9 +354,7 @@ class DirectorActionTests(TestCase):
             self.assertEqual(response.status_code, 200, response.data)
             return response.data
 
-        department = Department.objects.create(department_code='IT', department_name='Computing')
-        program = Program.objects.create(department=department, program_code='IT', program_title='Information Tech')
-        self.assertIn('1 program', impact('departments', department)['message'])
+        program = Program.objects.create(program_code='IT', program_title='Information Tech')
         self.assertFalse(impact('programs', program)['blocked'])
         self.section.program = program
         self.section.save()

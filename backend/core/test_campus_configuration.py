@@ -9,7 +9,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from .models import (
-    BreakPeriod, ClassType, Curriculum, CurriculumSubject, Department, Meeting,
+    BreakPeriod, ClassType, Curriculum, CurriculumSubject, Meeting,
     Program, Room, SchedulingSettings, SchoolSettings, SchoolYear, Semester,
     Subject, Teacher,
 )
@@ -158,7 +158,7 @@ class CampusConfigurationTests(TestCase):
         self.assertAlmostEqual(detail['hours_per_week'], 391/60, places=5)
         self.assertEqual(self.print_data()['hoursPerWeek'], '6h 31m')
 
-    def test_terms_programs_and_protection(self):
+    def test_terms_and_protection(self):
         for n, label in [(10, 'Final block'), (3, 'Summer')]:
             response = self.post('semesters', {'school_year':self.year.pk, 'term':str(n), 'name':label})
             self.assertEqual(response.status_code, 201, response.data)
@@ -169,17 +169,29 @@ class CampusConfigurationTests(TestCase):
         self.assertEqual(self.post('semesters', {'school_year':self.year.pk, 'term':'03'}).status_code, 400)
         self.assertEqual(self.client.delete(self.path(f'semesters/{self.term.pk}')).status_code, 409)
         self.assertEqual(self.client.delete(self.path(f'semesters/{terms[2]["id"]}')).status_code, 204)
-        dept = self.post('departments', {'department_code':'QA', 'department_name':'Test Department'})
-        self.assertEqual(dept.status_code,201,dept.data)
-        program = self.post('programs', {'department':dept.data['id'], 'program_code':'QAP', 'program_title':'Test Program'})
-        self.assertEqual(program.status_code,201,program.data)
+
+    def test_programs_need_only_code_and_title(self):
+        fields = {'program_code':'QAP', 'program_title':'Test Program'}
+        self.assertEqual(APIClient().post(self.path('programs'), fields, format='json').status_code, 403)
+        for key in fields:
+            self.assertEqual(self.post('programs', {**fields, key:' '}).status_code, 400)
+        program = self.post('programs', fields)
+        self.assertEqual(program.status_code, 201, program.data)
+        self.assertEqual(program.data, {'id':program.data['id'], **fields})
+        self.assertEqual(self.client.get(self.path('programs')).data, [program.data])
+        self.assertEqual(self.post('programs', fields).status_code, 400)
         self.assertEqual(self.patch(f'programs/{program.data["id"]}', {'program_title':'Updated Program'}).status_code, 200)
         self.assertEqual(self.patch(f'curricula/{self.section.pk}', {'program':program.data['id']}).status_code, 200)
-        self.assertEqual(self.client.delete(self.path(f'departments/{dept.data["id"]}')).status_code, 409)
         self.assertEqual(self.client.delete(self.path(f'programs/{program.data["id"]}')).status_code, 409)
         self.assertEqual(self.patch(f'curricula/{self.section.pk}', {'program':None}).status_code, 200)
         self.assertEqual(self.client.delete(self.path(f'programs/{program.data["id"]}')).status_code, 204)
-        self.assertEqual(self.client.delete(self.path(f'departments/{dept.data["id"]}')).status_code, 204)
+
+    def test_retired_department_routes_are_unavailable(self):
+        for path in ['departments', 'departments/1']:
+            self.assertEqual(self.client.get(self.path(path)).status_code, 404)
+        for report in ['actions/departments', 'actions/removal']:
+            response = self.client.get(self.path(report), {'resource':'departments', 'id':1})
+            self.assertEqual(response.status_code, 400)
 
     def test_configured_breaks_class_bounds_and_availability(self):
         self.assertEqual(self.post('class-types', {'name':'Afternoon', 'starts_at':'12:00','ends_at':'17:00'}).status_code,400)

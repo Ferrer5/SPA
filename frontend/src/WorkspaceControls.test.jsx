@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup as render } from 'react-dom/server'
-import CampusConfiguration, { SchedulingRules, TermCatalog } from './CampusConfiguration'
+import CampusConfiguration, { ProgramCatalog, SchedulingRules, TermCatalog } from './CampusConfiguration'
 import { ResourceDirectory, YearsDirectory } from './Directory'
 import { MoreActions } from './WorkspaceControls'
 
@@ -21,9 +21,19 @@ describe('Director settings and lists', () => {
     const html = render(<CampusConfiguration settings={settings} classTypes={[day,night]}/>)
     expect(html.match(/role="tab"/g)).toHaveLength(5)
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
-    for (const title of ['General','Academic Structure','Scheduling Rules','Academic Terms','Signatories',
+    for (const title of ['General','Programs','Scheduling Rules','Academic Terms','Signatories',
       settings.campus_name,settings.school_address,'Edit information']) expect(html).toContain(title)
-    expect(html).not.toMatch(/Legacy signatories|Add department|Add class type/i)
+    expect(html).not.toMatch(/Legacy signatories|department|academic structure|Add class type/i)
+  })
+
+  it('lets the director add a program immediately and manage it by code and title', () => {
+    const empty = render(<ProgramCatalog programs={[]}/>)
+    expect(empty).toContain('>Add program</button>')
+    expect(empty).not.toMatch(/department|disabled=/i)
+    const html = render(<ProgramCatalog programs={[{id:1,program_code:'BSIT',program_title:'Information Technology'}]}/>)
+    for (const text of ['Program code','Program title','BSIT','Information Technology','Search programs',
+      'Edit','View curriculums','Remove']) expect(html).toContain(text)
+    expect(html).not.toMatch(/department|role="tablist"/i)
   })
 
   it('keeps both configured shifts, shows human-readable hours, and offers only relevant actions', () => {

@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from .models import (ClassType, Curriculum, CurriculumSubject, Department, Meeting, Program, Room,
+from .models import (ClassType, Curriculum, CurriculumSubject, Meeting, Program, Room,
                      SchoolYear, Semester, Subject, Teacher)
 
 
@@ -80,8 +80,7 @@ class SemesterAcceptanceTests(TestCase):
 
     def test_program_title_replaces_retired_details_on_public_schedules_and_copies(self):
         from .actions import copy_section
-        department = Department.objects.create(department_code='IT', department_name='Technology')
-        program = Program.objects.create(department=department, program_code='BIT-CT',
+        program = Program.objects.create(program_code='BIT-CT',
                                          program_title='Industrial Technology – Computing')
         self.public.program = program
         self.public.major = 'Old specialization'

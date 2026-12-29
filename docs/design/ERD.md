@@ -79,7 +79,7 @@ Maker, Checker and Approver are separate tables. Each stores id, full_name, posi
 
 Each person may be referenced by many curricula. Print reads the copied columns only. The migration leaves all earlier references NULL and display fields empty. Legacy Signatory rows have no inferred relationship to curricula.
 
-## CTU campus configuration extension (core 0009)
+## CTU campus configuration (through core 0013)
 
 Each installation uses its own database. There is no tenant/campus foreign key
 and no shared database.
@@ -89,13 +89,12 @@ and no shared database.
 | SchoolSettings | id=1, campus_name, school_address | Campus identity; CTU name/acronym fixed; legacy storage retained |
 | SchedulingSettings | id=1, lec_minutes_per_unit, lab_minutes_per_unit | Default contact time per unit (60/180 minutes) |
 | Semester | name, numeric sequence encoded in existing unique term code | Named academic term within a school year |
-| Department | department_code (unique), department_name | Campus department catalog |
-| Program | program_code (unique), program_title, department_id | Program belongs to a department |
+| Program | program_code (unique), program_title | Campus program catalog, including any specialization in the title |
 | Curriculum | optional program_id | Link existing/new sections to programs without inferring an assignment |
 | BreakPeriod | class_type_id, break_name, start_time, end_time | Shift-specific prohibited intervals |
 | CurriculumSubject | existing copied hour fields become decimal | Preserve old integer hours; support exact whole-minute requirements |
 
-Relationships: SchoolYear 1:N Semester; Semester 1:N Curriculum;
-Department 1:N Program; Program 1:N Curriculum (optional for historical rows);
-ClassType 1:N BreakPeriod. Institution and conversion records are independent
-singletons. Subject code/title and schedule relationships remain unchanged.
+A school year contains terms. Each term can have multiple curricula. Each
+curriculum can link to one program, and a program can have multiple curricula.
+A class type can have multiple break periods. Institution and conversion
+records are independent singletons. Subject and schedule relationships stay the same.

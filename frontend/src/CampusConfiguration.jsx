@@ -8,7 +8,7 @@ import { directorData } from './managementResponses'
 import { minutes, timeLabel } from './availability'
 import { duration } from './curriculumFlow'
 
-const sections = ['General','Academic Structure','Scheduling Rules','Academic Terms','Signatories']
+const sections = ['General','Programs','Scheduling Rules','Academic Terms','Signatories']
 const time = value => timeLabel(minutes(value))
 const hours = value => value % 60 ? duration(value) : (value / 60)+(value === 60 ? ' hour' : ' hours')
 
@@ -110,25 +110,13 @@ function AcademicTerms({ schoolYears, termYear, semesters, openTerm, navigate, r
   </>
 }
 
-function Structure({ departments, programs, refresh, showAction }) {
-  const [page,setPage] = useState(0)
-  const counts = new Map()
-  for (const p of programs) counts.set(p.department,(counts.get(p.department) || 0)+1)
-  return <Tabs labels={['Departments','Programs']} current={page} select={setPage} name="Academic structure" compact>
-    {page === 0 ? <Catalog title="Departments" path="departments" name="department" rows={departments} refresh={refresh} searchable
-      columns={['Code','Department name','Programs']} cells={row => [row.department_code,row.department_name,counts.get(row.id) || 0]}
-      usage={{title:'View programs',run:row => showAction('departments','usage',[row])}}
-      empty="No departments yet. Add a department to organize your programs."
-      fields={[{key:'department_code',label:'Department code',maxLength:50},{key:'department_name',label:'Department name',maxLength:200}]}/> :
-      <Catalog title="Programs" path="programs" name="program" rows={programs} refresh={refresh} searchable
-        columns={['Code','Program title','Department']} cells={row => [row.program_code,row.program_title,row.department_name]}
-        usage={{title:'View curriculums',run:row => showAction('programs','usage',[row])}}
-        empty="No programs yet. Add a program and choose its department."
-        addAlternative={!departments.length && <>Create a department first to link your programs.
-          <button type="button" onClick={() => setPage(0)}>Go to departments</button></>}
-        fields={[{key:'department',label:'Department',options:departments.map(r=>({id:r.id,label:r.department_name}))},
-          {key:'program_code',label:'Program code',maxLength:50},{key:'program_title',label:'Program title',maxLength:200}]}/>}
-  </Tabs>
+export function ProgramCatalog({ programs, refresh, showAction }) {
+  return <Catalog title="Programs" path="programs" name="program" rows={programs} refresh={refresh} searchable
+    columns={['Program code','Program title']} cells={row => [row.program_code,row.program_title]}
+    usage={{title:'View curriculums',run:row => showAction('programs','usage',[row])}}
+    empty="Add a program to make it available when creating a curriculum."
+    fields={[{key:'program_code',label:'Program code',maxLength:50},
+      {key:'program_title',label:'Program title',maxLength:200}]}/>
 }
 
 export function SchedulingRules({ rate, classTypes, breaks, edit, showAction, refresh, saveRate, notify }) {
@@ -185,14 +173,14 @@ export default function CampusConfiguration({ schoolYears, termYear, semesters, 
   useEffect(() => {
     const controller = new AbortController()
     const {signal} = controller
-    Promise.all(['departments','break-periods','scheduling-settings'].map(path => directorData(path,signal)))
-      .then(([departments,breaks,rate]) => {if (!signal.aborted) setData({departments,breaks,rate})})
+    Promise.all(['break-periods','scheduling-settings'].map(path => directorData(path,signal)))
+      .then(([breaks,rate]) => {if (!signal.aborted) setData({breaks,rate})})
       .catch(err => {if (!signal.aborted) setError(err.message)})
     return () => controller.abort()
   },[retry,classTypes.length])
-  async function updateList(key,path) {
-    const rows = await request(path+'/')
-    setData(old => ({...old,[key]:rows}))
+  async function refreshBreaks() {
+    const breaks = await request('break-periods/')
+    setData(old => ({...old,breaks}))
   }
   const saveRate = rate => {
     setData(old => ({...old,rate}))
@@ -200,7 +188,7 @@ export default function CampusConfiguration({ schoolYears, termYear, semesters, 
   }
   return <section className="director-main settings-page">
     <PageHeading title="School Settings" navigate={navigate}/>
-    <p>Manage campus information, academic structure, scheduling rules, terms and signatories.</p>
+    <p>Manage campus information, programs, scheduling rules, terms and signatories.</p>
     <Tabs labels={sections} name="School settings" current={page} select={index => {
       if (page !== index) {setPage(index);notify('')}
     }}>
@@ -214,16 +202,14 @@ export default function CampusConfiguration({ schoolYears, termYear, semesters, 
           <div><dt>School address</dt><dd>{settings.school_address || 'Not set'}</dd></div>
         </dl>
       </section>}
+      {page === 1 && <ProgramCatalog programs={programs} refresh={refreshPrograms} showAction={showAction}/>}
       {page === 4 && <SignatorySettings {...{notify,setSignatoryDefaults}}/>}
       {page === 3 && <AcademicTerms {...{schoolYears,termYear,semesters,openTerm,navigate,refresh:refreshTerms}}/>}
-      {(page === 1 || page === 2) && (error ? <>
+      {page === 2 && (error ? <>
         <p role="alert">{error}</p>
         <button className="secondary" type="button" onClick={() => {setError('');setRetry(retry+1)}}>Retry configuration</button>
       </> : !data ? <p role="status">Loading campus configuration…</p> :
-        page === 1 ? <Structure {...{departments:data.departments,programs,showAction}}
-          refresh={() => Promise.all([updateList('departments','departments'),refreshPrograms()])}/> :
-          <SchedulingRules {...{...data,classTypes,showAction,edit,saveRate,notify}}
-            refresh={() => updateList('breaks','break-periods')}/>)}
+        <SchedulingRules {...{...data,classTypes,showAction,edit,saveRate,notify}} refresh={refreshBreaks}/>)}
     </Tabs>
   </section>
 }

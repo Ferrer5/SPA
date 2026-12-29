@@ -90,14 +90,13 @@ function History({ data, apply, busy }) {
 
 function Usage({ kind, action, data }) {
   if (!data.length) return <p>No linked records.</p>
-  return data.map(r => <label key={r.id || r.program_code} className="action-line">
+  return data.map(r => <label key={r.id} className="action-line">
     {action === 'hours' && <input type="checkbox" disabled={!r.editable} name="ids" value={r.id}/>}
-    {kind === 'departments' ? <span>{r.program_code} · {r.program_title}</span> :
-      <span>{r.code && <strong>{r.code} · </strong>}{r.section || r.name} · {r.term} · {r.status}
-        {kind === 'subjects' && <small>{r.instructors || 'No instructor'}</small>}
-        {action === 'hours' && <small>LEC / LAB minutes · {r.current.join(' / ')} → {r.proposed.join(' / ')}</small>}
-      </span>}
-    {kind !== 'subjects' && kind !== 'departments' &&
+    <span>{r.code && <strong>{r.code} · </strong>}{r.section || r.name} · {r.term} · {r.status}
+      {kind === 'subjects' && <small>{r.instructors || 'No instructor'}</small>}
+      {action === 'hours' && <small>LEC / LAB minutes · {r.current.join(' / ')} → {r.proposed.join(' / ')}</small>}
+    </span>
+    {kind !== 'subjects' &&
       <a target="_blank" rel="noreferrer" href={'/api/management/curricula/'+r.id+'/print/'}>Preview</a>}
   </label>)
 }

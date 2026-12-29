@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.db.models import Case, Prefetch, When
 
 from .models import (
-    CTU_SCHOOL_NAME, Approver, BreakPeriod, Checker, ClassType, Curriculum, CurriculumSubject, Department, Maker, Meeting, Program, SchedulingSettings,
+    CTU_SCHOOL_NAME, Approver, BreakPeriod, Checker, ClassType, Curriculum, CurriculumSubject, Maker, Meeting, Program, SchedulingSettings,
     Room, SchoolSettings, SchoolYear, Semester, SharedSessionAuthorization,
     SharedTeachingSession, SharedTeachingSessionParticipant, Signatory, Subject, Teacher,
 )
@@ -90,7 +90,7 @@ class SchoolSettingsAdmin(admin.ModelAdmin):
         return obj.campus_name
 
 
-@admin.register(Department, Program, BreakPeriod, SchedulingSettings)
+@admin.register(Program, BreakPeriod, SchedulingSettings)
 class CampusConfigurationAdmin(SchedulingReadOnlyAdmin):
     pass
 

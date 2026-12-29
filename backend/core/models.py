@@ -80,16 +80,7 @@ class BreakPeriod(models.Model):
         return f'{self.class_type} · {self.break_name}'
 
 
-class Department(models.Model):
-    department_code = models.CharField(max_length=50, unique=True)
-    department_name = models.CharField(max_length=200)
-
-    def __str__(self):
-        return self.department_name
-
-
 class Program(models.Model):
-    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name='programs')
     program_code = models.CharField(max_length=50, unique=True)
     program_title = models.CharField(max_length=200)
 

@@ -18,6 +18,12 @@ Refreshing with an active Director session reopens **School Years**. Save your w
 3. Use the sidebar or **Menu** on a narrow screen. The three counts on **School Years** also open Teachers, All Subjects and Rooms. Use **Search records** to find existing entries. Add or verify active teachers and rooms.
 4. In **Subject Import**, choose the authorized file. For the reference workbook, select the Subjectcodes worksheet. If the header is missing, select a worksheet or file with column names. Check the mappings for code, title, lecture units and laboratory units. Select **Preview** and review each subject’s units, weekly hours and status. Scroll across the table on narrow screens. Use the row numbers to correct errors and duplicates. Changing the file, worksheet or mapping requires a new preview. Select **Confirm Import** when all rows are valid. The reference workbook has 98 rows. Check **All Subjects** before importing a list again.
 
+## Manage programs
+
+1. Open **School Settings → Programs** and choose **Add program**.
+2. Enter a unique **Program code** such as **BSIT** and a **Program title** such as **Bachelor of Science in Information Technology**. Include any specialization in the title. Choose **Save**.
+3. Search by code or title. Choose **Edit** to change the entry or **⋯ → View curriculums** to see where it is used. You can remove an unused program. A linked curriculum or a draft in the recycle bin prevents removal.
+
 ## Manage handwritten signatures
 
 1. Open **School Settings → Signatories**. Use **Edit** to select an official or enter a name and position. Save the details first. Use **⋯ → Upload signature** to choose an authorized PNG or JPG up to 1.5 MB and 8 megapixels. The same menu provides separate preview, replacement, adjustment and removal actions. The preview shows the writing space upright. Adjust size and position and save. When one official serves twice, select the same official and use **Reuse from** to confirm permission for the second role separately.
@@ -28,7 +34,7 @@ Refreshing with an active Director session reopens **School Years**. Save your w
 
 ## Create and publish
 
-1. In **Curriculums**, select the school year and semester. Wait for the section list to load. Select a section name to open it, or choose **+ New curriculum**. Enter the curriculum name (for example, **BSIT - 1A**), select the program, enter the student count, and choose a class type and adviser. Include any specialization in the program title under **School Settings → Academic Structure → Programs**.
+1. In **Curriculums**, select the school year and semester. Wait for the section list to load. Select a section name to open it, or choose **+ New curriculum**. Enter the curriculum name (for example, **BSIT - 1A**), select the program, enter the student count, and choose a class type and adviser. Include any specialization in the program title under **School Settings → Programs**.
 2. Review Prepared by, Certified True & Correct and Approved. All three full names and all three positions are required. Enter printable text with at least one letter in each field, up to 200 characters. Correct missing or invalid defaults before clicking **New Curriculum**. Use only confirmed assignments. Positions are editable defaults. Creation saves the printed values for that schedule.
 3. Search for each subject and click **Select**. Under Selected Subjects, choose **Select the Teacher and Schedule**. Select instructor, room, component and day. Enter a start and at least 30 whole minutes. For example, 07:40 plus 31 minutes ends at 08:11. The same minimum applies to edits, shared sessions and conversions. If less than 30 minutes remain, redistribute the existing component minutes while respecting conflicts and operating hours. Click **Save Meeting**. The end time is calculated. Assign LEC and LAB independently. One LEC unit corresponds to one weekly hour and one LAB unit to three.
 4. Review the weekly grid. Gray indicates instructor bookings and amber indicates room or section bookings. Select a free cell or enter the exact start and duration. Check the calculated end time and LEC/LAB balances. Review any bookings outside the displayed hours. A red outline indicates a conflict. Choose **View** to inspect the conflicting schedule, close it and adjust the draft before saving.

@@ -24,7 +24,7 @@ export async function request(path, method = 'GET', data) {
 }
 
 export const teacherName = row => [row.first_name, row.middle_initial, row.last_name].filter(Boolean).join(' ')
-export const nameOf = row => row.name || row.code || row.department_code || row.program_code || teacherName(row)
+export const nameOf = row => row.name || row.code || row.program_code || teacherName(row)
 export const readOnly = year => Boolean(year?.locked || year?.archived)
 
 export function optionsFor(kind, row, year) {

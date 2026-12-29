@@ -43,7 +43,7 @@ export function RecordsTable({ label, rows, columns, cells, actions, check }) {
   </div>
 }
 
-export function Tabs({ labels, current, select, name, compact, children }) {
+export function Tabs({ labels, current, select, name, children }) {
   const id = useId()
   function move(event, index) {
     const count = labels.length
@@ -54,7 +54,7 @@ export function Tabs({ labels, current, select, name, compact, children }) {
     select(target)
   }
   return <>
-    <div role="tablist" aria-label={name} className={compact ? 'settings-switch' : 'settings-tabs'}>
+    <div role="tablist" aria-label={name} className="settings-tabs">
       {labels.map((label,index) => <button key={label} type="button" id={id+'-tab-'+index} role="tab"
         aria-selected={current === index} tabIndex={current === index ? 0 : -1} aria-controls={id+'-panel-'+index}
         onClick={() => select(index)} onKeyDown={e => move(e,index)}>{label}</button>)}

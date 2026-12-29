@@ -336,3 +336,12 @@ the course catalog, not a second duplicate catalog.
 
 Migration 0009 preserves previous rows and copied hours. Owner review and
 production MySQL migration are separate from isolated development tests.
+
+## Standalone programs (core 0013)
+
+The director manages programs directly in School Settings. Only a unique
+program code and a title are required. This supersedes the department
+requirement introduced in 0009. Migration 0013 drops the program's department
+reference and the department table. It preserves program records and links
+from curricula, including drafts in the recycle bin. Verify a backup before
+upgrading because the deleted department data cannot be reconstructed.

@@ -411,7 +411,7 @@ Open **School Settings** and choose a tab. The arrow keys switch between tabs wh
 | Tab | What to do |
 | --- | --- |
 | General | Edit the campus name and school address. Review signatories in each curriculum’s Details step. The legacy signatory records remain in the database. |
-| Academic Structure | Add a department first, then link each program to a department. Search by code or name. Use **⋯** to inspect linked records or review a removal. |
+| Programs | Enter a unique program code and a title. Include any specialization in the title. Search by code or title. Use **⋯** to view linked curriculums or review a removal. |
 | Scheduling Rules | Set teaching minutes per LEC or LAB unit. Adjust Day and Night times and manage breaks. **Add class type** appears only when a class type is missing. |
 | Academic Terms | Choose a school year, then edit its terms or use **⋯** to open a term’s curriculums. Locked and archived years stay read-only. |
 | Signatories | Choose each official and title. Upload, position or remove optional signature images for the three fixed roles. |

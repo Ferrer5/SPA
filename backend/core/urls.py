@@ -14,8 +14,6 @@ urlpatterns = [
     path('management/semesters/<int:item_id>/', views.semester_detail),
     path('public/school-info/', views.public_school_info),
     path('management/scheduling-settings/', views.scheduling_settings),
-    path('management/departments/', views.department_list_create),
-    path('management/departments/<int:item_id>/', views.department_detail),
     path('management/programs/', views.program_list_create),
     path('management/programs/<int:item_id>/', views.program_detail),
     path('management/break-periods/', views.break_period_list_create),

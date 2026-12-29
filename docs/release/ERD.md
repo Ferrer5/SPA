@@ -6,7 +6,6 @@ The diagram shows the scheduling domain and the Director account referenced by a
 erDiagram
     SchoolYear ||--o{ Semester : contains
     Semester ||--o{ Curriculum : groups
-    Department ||--o{ Program : offers
     Program o|--o{ Curriculum : groups
     ClassType ||--o{ Curriculum : bounds
     Teacher ||--o{ Curriculum : advises
@@ -41,6 +40,7 @@ Each participant has one meeting for its section and subject. Combined classes s
 
 | Entity | Important fields and constraints |
 | --- | --- |
+| Program | Each program has a unique code and a title. A linked curriculum or recycled draft prevents removal. |
 | SchoolYear, Semester | Unique year name and unique term within a year. |
 | ClassType, Teacher, Room | Time bounds, named instructor and room. Teacher and room records support deactivation. |
 | Curriculum | Semester, optional program, class type, adviser, name, student count and publication state. Unique semester and name. The legacy major and assignment columns preserve earlier records and authorized reprints. |

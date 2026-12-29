@@ -15,7 +15,7 @@ from rest_framework.response import Response
 from . import views
 from .director import Conflict, draft, editable, protect_bookings, record
 from .models import (
-    BreakPeriod, Curriculum, CurriculumSubject, Department, DirectorActivity,
+    BreakPeriod, Curriculum, CurriculumSubject, DirectorActivity,
     Meeting, Program, RecycledRecord, Room, SchedulingSettings, SchoolYear,
     Semester, SharedTeachingSessionParticipant, Subject, Teacher, UnavailablePeriod,
 )
@@ -443,9 +443,7 @@ def export_records(kind, rows):
 
 def removal_impact(resource, pk):
     links = {}
-    if resource == 'departments':
-        links['programs'] = get_object_or_404(Department, pk=pk).programs.count()
-    elif resource in ('semesters', 'programs'):
+    if resource in ('semesters', 'programs'):
         field = 'semester_id' if resource == 'semesters' else 'program_id'
         links['curriculums'] = Curriculum.objects.filter(**{field: pk}).count()
         links['recycled drafts'] = RecycledRecord.objects.filter(
@@ -484,8 +482,6 @@ def report(kind, params):
     if kind in ('teachers', 'rooms'):
         get_object_or_404(RESOURCES[kind], pk=pk)
         return resource_report(kind, pk, get_object_or_404(Semester, pk=identifier(params.get('term'))))
-    if kind == 'departments':
-        return list(get_object_or_404(Department, pk=pk).programs.values('program_code', 'program_title'))
     if kind in ('programs', 'class-types'):
         scope = {'program_id' if kind == 'programs' else 'class_type_id': pk}
         return [{'name': c.name, 'term': str(c.semester), 'status': c.status, 'id': c.pk}

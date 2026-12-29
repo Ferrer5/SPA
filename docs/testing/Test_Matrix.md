@@ -403,3 +403,13 @@ A read-only spa_dev transaction checked all four meetings across two curricula a
 
 No school database, credentials, private reference files, deployment environment,
 or main branch was changed by this QA process.
+
+## Standalone programs (core 0013)
+
+| Check | Isolated result |
+| --- | --- |
+| Upgrade from 0012 on synthetic SQLite data | Compared all 27 remaining core tables, including program IDs and curriculum links. Published schedule print data matched. Restoring a recycled draft preserved its program. |
+| Programs API | Code and title required, duplicate codes rejected, linked programs protected, retired department routes unavailable. |
+| Chromium against Django with SQLite | Added and edited a program, cancelled an edit, linked a curriculum, viewed usage, checked blocked removal and reloaded. At 390 px, added, searched and removed an unused program. No department requests, page errors or server errors. |
+| Automated checks | 122 Django tests passed. Two skipped for the private workbook and database locking. All 91 frontend tests, lint and production build passed. |
+| Campus MySQL upgrade | Pending local verification with a protected backup. |

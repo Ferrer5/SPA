@@ -32,7 +32,7 @@ from .subject_files import parse_subjectcodes as _parse_subjectcodes, subject_wo
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
     CTU_SCHOOL_NAME, MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
-    BreakPeriod, Department, Program, RecycledRecord, SchedulingSettings, UnavailablePeriod,
+    BreakPeriod, Program, RecycledRecord, SchedulingSettings, UnavailablePeriod,
     break_overlap_error, hours_from_minutes, format_hours,
     ClassType,
     Curriculum,
@@ -52,7 +52,7 @@ from .models import (
 )
 from .serializers import (
     ChecklistMeetingSerializer, effective_code, preparation_count,
-    BreakPeriodSerializer, DepartmentSerializer, ProgramSerializer,
+    BreakPeriodSerializer, ProgramSerializer,
     SchedulingSettingsSerializer, PublicSchoolInfoSerializer,
     PublicCurriculumSerializer,
     ClassTypeSerializer,
@@ -457,20 +457,6 @@ def signatory_list_create(request):
 @managed_write
 def signatory_detail(request, item_id):
     return _crud_item(request, Signatory, SignatorySerializer, item_id)
-
-
-@api_view(['GET', 'POST'])
-@permission_classes([IsCampusDirector])
-@managed_write
-def department_list_create(request):
-    return _crud_item(request, Department, DepartmentSerializer)
-
-
-@api_view(['GET', 'PATCH', 'DELETE'])
-@permission_classes([IsCampusDirector])
-@managed_write
-def department_detail(request, item_id):
-    return _crud_item(request, Department, DepartmentSerializer, item_id)
 
 
 @api_view(['GET', 'POST'])

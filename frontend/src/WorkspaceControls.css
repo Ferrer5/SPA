@@ -111,21 +111,15 @@
 /* School Settings */
 .director-layout .settings-page .page-heading { margin-bottom: 8px; }
 .director-layout .settings-page > p { margin: 0 0 18px; }
-.settings-tabs, .settings-switch { display: flex; align-items: stretch; gap: 4px; }
-.settings-tabs { border-bottom: 1px solid #cddde9; margin: 0 0 24px; }
-.settings-tabs button, .settings-switch button {
+.settings-tabs { display: flex; align-items: stretch; gap: 4px; border-bottom: 1px solid #cddde9; margin: 0 0 24px; }
+.settings-tabs button {
   cursor: pointer; border: 0; background: transparent; color: #455f77;
   font-weight: 600; font-size: 15px; line-height: 1.3;
-}
-.settings-tabs button {
   padding: 13px 16px; margin-bottom: -1px;
   border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0;
 }
-.settings-tabs button:hover, .settings-switch button:hover { background: #f4f8fc; color: #194976; }
+.settings-tabs button:hover { background: #f4f8fc; color: #194976; }
 .settings-tabs button[aria-selected=true] { color: #124a79; background: #ecf5ff; border-color: #1b598b; }
-.settings-switch { width: fit-content; max-width: 100%; border-radius: 10px; background: #eef3f8; padding: 4px; margin-bottom: 20px; }
-.settings-switch button { flex: 1 1 auto; padding: 8px 16px; font-size: 14px; border-radius: 7px; }
-.settings-switch button[aria-selected=true] { background: white; color: #164f82; box-shadow: 0 1px 4px #142c4926; }
 .campus-info { border: 1px solid var(--line); border-radius: 12px; }
 .campus-info .group-heading { padding: 14px 20px; margin: 0; border-bottom: 1px solid var(--line); background: #f5f9fc; border-radius: 12px 12px 0 0; }
 .campus-info dl { padding-inline: 20px; margin: 0; }
@@ -163,7 +157,6 @@
   }
   .settings-tabs button { padding: 8px 3px; margin: 0; min-height: 44px; border: none; border-radius: 7px; }
   .settings-tabs button[aria-selected=true] { color: #fff; background: var(--navy); }
-  .settings-switch button { padding: 10px 12px; }
   .director-layout .group-heading { margin-bottom: 10px; }
   .director-layout .group-heading h2 { font-size: 17px; }
   .campus-info .group-heading { padding: 14px; margin: 0; }

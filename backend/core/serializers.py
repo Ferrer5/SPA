@@ -4,7 +4,7 @@ from django.utils.functional import cached_property
 from .models import (
     break_overlap_error,
     MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
-    ClassType, BreakPeriod, Department, Program, SchedulingSettings, hours_from_minutes,
+    ClassType, BreakPeriod, Program, SchedulingSettings, hours_from_minutes,
     Curriculum,
     CurriculumSubject,
     Meeting,
@@ -52,18 +52,10 @@ class SemesterSerializer(serializers.ModelSerializer):
         return value
 
 
-class DepartmentSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Department
-        fields = ['id', 'department_code', 'department_name']
-
-
 class ProgramSerializer(serializers.ModelSerializer):
-    department_name = serializers.CharField(source='department.department_name', read_only=True)
-
     class Meta:
         model = Program
-        fields = ['id', 'department', 'department_name', 'program_code', 'program_title']
+        fields = ['id', 'program_code', 'program_title']
 
 
 class BreakPeriodSerializer(serializers.ModelSerializer):

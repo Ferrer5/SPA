@@ -8,7 +8,7 @@ from django.test import TestCase
 from PIL import Image
 from rest_framework.test import APIClient
 
-from .models import (ClassType, Curriculum, CurriculumSubject, Department, DirectorActivity, Meeting, Official, Program,
+from .models import (ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Official, Program,
                      Room, SchoolYear, Semester, SignatureAsset, SignatoryAssignment, SignatorySnapshot,
                      Subject, Teacher)
 
@@ -141,8 +141,7 @@ class SignatureTests(TestCase):
 
     def test_signed_program_title_must_match_the_reviewed_title(self):
         self.prepare()
-        department = Department.objects.create(department_code='IT', department_name='Technology')
-        program = Program.objects.create(department=department, program_code='BIT-CT', program_title='Computer Technology')
+        program = Program.objects.create(program_code='BIT-CT', program_title='Computer Technology')
         path = self.section(program=program.pk, major='Ignored', assignment='Ignored')
         section = Curriculum.objects.get()
         self.assertEqual((section.major, section.assignment), ('', ''))
