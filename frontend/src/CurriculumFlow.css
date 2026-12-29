@@ -75,6 +75,25 @@
 .flow-table td { border-top: 1px solid #e0e9f1; }
 .flow-table tr[data-chosen=true] { background: #f2f8ff; }
 .flow-table td small { display: block; font-size: 13px; color: #546c82; max-width: 260px; white-space: normal; }
+/* In Select subjects, the title takes the remaining space on every results page. */
+.subject-picker table { table-layout: fixed; min-width: 600px; }
+.subject-picker .pick-column { width: 52px; }
+.subject-picker .code-column { width: 144px; }
+.subject-picker .units-column { width: 72px; }
+.subject-picker .time-column { width: 128px; }
+.subject-picker td { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .subject-picker .pick-column { width: 44px; }
+  .subject-picker .code-column { width: 116px; }
+  .subject-picker .units-column { width: 58px; }
+  .subject-picker .time-column { width: 108px; }
+}
+.director-main:has(.subject-picker) { scrollbar-gutter: stable; }
+.flow-stage:has(.subject-picker) + .flow-footer { position: static; }
+@media (max-width: 900px), (max-height: 539px) {
+  html:has(.subject-picker) { scrollbar-gutter: stable; }
+  body:has(.subject-picker) { min-width: min(320px, 100%); }
+}
 .flow .flow-table select { min-width: 135px; font-size: 14px; }
 .flow .curriculum-records select.more-actions { min-width: 40px; }
 .curriculum-records tr > :last-child { text-align: right; }

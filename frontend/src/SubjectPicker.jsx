@@ -48,7 +48,14 @@ export default function SubjectPicker({ section, subjects, setSubjects, rates, p
       <span>LEC {duration(total('lec'))}</span><span>LAB {duration(total('lab'))}</span>
       <strong>{duration(total('lec')+total('lab'))} / week</strong>
     </div>
-    <div className="flow-table"><table>
+    <div className="flow-table subject-picker"><table>
+      <colgroup>
+        {!readonly && <col className="pick-column"/>}
+        <col className="code-column"/>
+        <col/>
+        <col className="units-column" span={3}/>
+        <col className="time-column"/>
+      </colgroup>
       <thead><tr>
         {!readonly && <th><input type="checkbox" aria-label="Select page" disabled={!visible.length} checked={all} onChange={() => toggle(visible,!all)}/></th>}
         <th>Subject code</th><th>Descriptive title</th><th>Units</th><th>LAB</th><th>LEC</th><th>Weekly time</th>
