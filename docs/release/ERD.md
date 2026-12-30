@@ -43,7 +43,7 @@ Each participant has one meeting for its section and subject. Combined classes s
 | Program | Each program has a unique code and a title. A linked curriculum or recycled draft prevents removal. |
 | SchoolYear, Semester | Unique year name and unique term within a year. |
 | ClassType, Teacher, Room | Time bounds, named instructor and room. Teacher and room records support deactivation. |
-| Curriculum | Semester, optional program, class type, adviser, name, student count and publication state. Unique semester and name. The legacy major and assignment columns preserve earlier records and authorized reprints. |
+| Curriculum | Semester, optional program, class type, adviser, name, student count and publication state. Unique semester and name. Optional major and assignment values belong to the individual section and appear on its official printout. |
 | CurriculumSubject | One subject per curriculum. Copy code, title, LEC and LAB units and hours. Instructor links may differ by component. |
 | Meeting | Curriculum subject, actual teacher, room, component, day, start and end. End follows start. |
 | SharedTeachingSession, SharedTeachingSessionParticipant | One authorized physical session links distinct curriculum subjects. Each participant retains its own component accounting. |

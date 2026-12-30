@@ -37,7 +37,7 @@ Build a web application for preparing and sharing the school's class schedules o
 
 1. Log in as the Campus Director.
 2. Open School Year, then Semester, then Curriculums.
-3. Add or open a curriculum. Details include the curriculum name, program, student count, class type and adviser. Any specialization belongs in the program title.
+3. Add or open a curriculum. Details include the curriculum name, program, student count, class type and adviser. Major and assignment are optional section details.
 4. Pick subjects from All Subjects. The system shows total units, hours per week and the number of preparations (counted from the selected subject codes).
 5. For each subject, open **Select the Teacher and Schedule**. Choose a teacher, component (LEC or LAB), room, day and start time. The end time is calculated from the hours. The teacher's existing classes appear shaded.
 6. Split the required hours across several meetings if needed. The server checks teacher, curriculum and room conflicts in the same semester, day and night.
@@ -104,7 +104,7 @@ The [implemented schema](design/ERD.md) at 0007 on spa_dev and spa_test has 17 c
 | teachers | first name, middle initial, last name, is_active |
 | rooms | name (unique), is_active |
 | subjects | code (unique), title, LEC units, LAB units, is_active. Total units and hours are computed |
-| curricula | semester, optional program, class type, adviser (teacher), name, student count, status (Draft or Published). Unique name per semester. Major and assignment remain for historical records only |
+| curricula | semester, optional program, class type, adviser (teacher), name, student count, status (Draft or Published). Unique name per semester. Optional major and assignment are printed on the section schedule |
 | curriculum_subjects | curriculum, subject, lec_instructor, lab_instructor, copied LEC and LAB units and hours. Unique per curriculum and subject |
 | meetings | curriculum subject, instructor, room, component (LEC or LAB), day of week, start time, end time. Independent meetings require conflict validation |
 | shared_teaching_sessions | type, instructor, common room for combined classes, component, day, interval, authorization status |
@@ -210,7 +210,7 @@ DB corrective status: the original SPA data directory is preserved and backed up
 ### P5: Publishing and PDF (4 tasks, large)
 - [x] P5-01 Publish rules from DEC-11: complete hours required; Draft and Published; return to Draft if hours go missing.
 - [x] P5-02 Public homepage, curriculum and teacher schedule views, term selector, search, phone layout. Visitors cannot edit or see drafts.
-- [x] P5-03 Program by Section PDF from the approved reference: CTU and Bagong Pilipinas header marks, academic details, merged schedule meetings with LEC/LAB labels, right signatory rail, subject summary and footer. Legal 8.5 x 14 inch portrait output with Day and Night ranges.
+- [x] P5-03 Program by Section PDF from the approved reference: CTU and Bagong Pilipinas header marks, academic details, merged schedule meetings with code, instructor and room, right signatory rail, subject summary and footer. Legal 8.5 x 14 inch portrait output with Day and Night ranges.
 - [x] P5-04 Print/download verification using synthetic Day and Night data: both samples rendered on one Legal portrait page and visually checked. The owner approved the local designs at P7 closure.
 
 **Gate:** TC-28 to TC-33, TC-35, TC-42, TC-43; SCH-05; PDF-01, PDF-02; draft links are blocked; the director accepts printed Day and Night samples.
@@ -411,7 +411,7 @@ Open **School Settings** and choose a tab. The arrow keys switch between tabs wh
 | Tab | What to do |
 | --- | --- |
 | General | Edit the campus name and school address. Review signatories in each curriculum’s Details step. The legacy signatory records remain in the database. |
-| Programs | Enter a unique program code and a title. Include any specialization in the title. Search by code or title. Use **⋯** to view linked curriculums or review a removal. |
+| Programs | Enter a unique program code and a title. Enter the section major on Curriculum details. Search by code or title. Use **⋯** to view linked curriculums or review a removal. |
 | Scheduling Rules | Set teaching minutes per LEC or LAB unit. Adjust Day and Night times and manage breaks. **Add class type** appears only when a class type is missing. |
 | Academic Terms | Choose a school year, then edit its terms or use **⋯** to open a term’s curriculums. Locked and archived years stay read-only. |
 | Signatories | Choose each official and title. Upload, position or remove optional signature images for the three fixed roles. |

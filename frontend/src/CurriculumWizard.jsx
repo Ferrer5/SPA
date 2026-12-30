@@ -63,6 +63,8 @@ export default function CurriculumWizard({ year, semester, navigate, current, cu
         <h1 className="schedule-heading">{[curriculum.name, curriculum.program_title].filter(Boolean).join(' · ')}</h1>
         <div className="schedule-metadata">
           {curriculum.student_count != null && <span>{curriculum.student_count} students</span>}
+          {curriculum.major && <span>Major: {curriculum.major}</span>}
+          {curriculum.assignment && <span>Assignment: {curriculum.assignment}</span>}
           {curriculum.adviser_name && <span>Adviser: {curriculum.adviser_name}</span>}
         </div>
       </> : <h1 className="curriculum-heading">{(current ? curriculum.name : name.trim()) || 'New curriculum'} · {term}</h1>}

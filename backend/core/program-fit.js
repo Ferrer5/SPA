@@ -38,7 +38,8 @@ function renderSectionPrint(data) {
     if (!fits(block)) block.style.paddingBlock = '0';
     if (!fits(block)) {
       failed.push(day + ' ' + meeting.start + '–' + meeting.end + ' · ' +
-        meeting.code + ' (' + meeting.component + ') · ' + meeting.instructor + ' · ' + meeting.room);
+        meeting.code + (data.layoutVersion === 2 ? '' : ' (' + meeting.component + ')') +
+        ' · ' + meeting.instructor + ' · ' + meeting.room);
     }
   }
   if (!failed.length && !issues.length) return;

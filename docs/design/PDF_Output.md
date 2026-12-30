@@ -10,6 +10,8 @@ Stage E preserves both layouts. The section renderer continues to read each meet
 
 The P5 design uses Legal portrait at 612 by 1008 pt, campus branding, a Day or Night timetable with actual time intervals, saved role snapshots, section totals and footer. The browser renderer uses the reusable program-by-section files packaged in backend/core plus backend/core/program-print.css and backend/core/program-fit.js. It loads the assets in backend/pdf_assets and the configured campus identity, academic term and shift times. The original private reference files remain unchanged. [Rehearsal sample](../testing/pdf-samples/section-p7.pdf).
 
+The current section layout follows the BIT-CompTech workbook. Major shares the top line with Curriculum and Year, and Assignment sits immediately above the seven-day grid. Both are optional. Program remains searchable in the app. The renderer draws the rules in points from the same time fractions as the text blocks. Reference artwork is embedded locally, including the transparent Bagong Pilipinas WebP. Only an exact match to a previously authorized document may use the original layout and artwork for a signed reprint.
+
 ## Teacher schedule
 
 [Review the separate teacher PDF](../testing/pdf-samples/teacher-p7.pdf). The Django template backend/core/templates/core/teacher_schedule.html prints active teachers' published meetings in one semester, ordered Monday through Sunday and then by start time. Each row shows day, exact start and end, copied subject code and title, LEC/LAB, section and room. No signature images or role assignments are attached.
@@ -20,4 +22,4 @@ Check semester, teacher, sections, time order, rooms, legibility and page breaks
 
 ## Final section print rule
 
-Program by Section must fit one Legal portrait page. Keep the full instructor name, subject code, LEC/LAB label and assigned classroom. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.
+Program by Section must fit one Legal portrait page. Show the subject code, full instructor name and assigned classroom. Keep LEC and LAB in the scheduling interface and omit the extra component tags from section prints. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.

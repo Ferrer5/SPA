@@ -1,17 +1,73 @@
-
-/* The local PNG has transparent margins. Match the visible mark on the Legal page. */
-.bagong-logo {
-  left: 384.75pt;
-  top: 18.75pt;
-  width: 101.25pt;
-  height: 96pt;
-  object-fit: fill;
+/* Preserve the exact appearance of earlier authorized copies. */
+body:not(.reference) .bagong-logo {
+  left: 384.75pt; top: 18.75pt; width: 101.25pt; height: 96pt; object-fit: fill;
 }
+body:not(.reference) .schedule { border-width: 1.5pt; }
+body:not(.reference) .schedule-column:not(:first-child) { border-left-width: 1.5pt; }
+body:not(.reference) .column-title { border-bottom-width: 1.5pt; }
+body:not(.reference) .column-body > :not(:first-child) { border-top-width: 1.5pt; }
 
-.schedule { border-width: 1.5pt; }
-.schedule-column:not(:first-child) { border-left-width: 1.5pt; }
-.column-title { border-bottom-width: 1.5pt; }
-.column-body > :not(:first-child) { border-top-width: 1.5pt; }
+/* BIT-CompTech Legal portrait. Image boxes, baselines and column boundaries
+   are measured in PDF points at 100% scale. All values remain live text. */
+.reference .ctu-logo { left: 61pt; top: 27.3pt; width: 77.4pt; height: 72.4pt; object-fit: fill; }
+.reference .bagong-logo { left: 395.2pt; top: 30.2pt; width: 79.7pt; height: 69.5pt; object-fit: fill; }
+.reference .institution-copy { top: 24.75pt; }
+.reference .program-heading { top: 71.5pt; }
+.reference #semester-label { font-family: Calibri, Carlito, Arial, sans-serif; transform: translateY(-1.5pt); }
+
+.reference .detail:not([hidden]) {
+  display: grid; grid-template-columns: var(--caption) minmax(0,1fr);
+  column-gap: 0; line-height: 1.05;
+}
+.reference .curriculum { --caption: 86.4pt; left: 9.2pt; top: -1pt; }
+.reference .curriculum .detail-value { font-size: 12pt; }
+.reference .curriculum span:first-child, .reference .adviser span:first-child { transform: translateY(-.75pt); }
+.reference .original-specialization { --caption: 43.2pt; left: 225.4pt; top: 1pt; }
+.reference .count { --caption: 114.1pt; left: 2.6pt; top: 20pt; }
+.reference .adviser { --caption: 47.1pt; left: 221.5pt; top: 19pt; }
+.reference .adviser .detail-value { font-size: 14pt; }
+.reference .preparation { --caption: 92.8pt; left: 2.4pt; top: 38pt; }
+.reference .units { --caption: 57.5pt; top: 38pt; }
+.reference .units .detail-value { font-size: 8pt; }
+.reference .hours { --caption: 57.6pt; top: 38pt; }
+.reference .original-duty { --caption: 51pt; left: 2.4pt; top: 48.6pt; }
+
+#section-rules { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.reference .schedule, .reference .schedule *, .reference .summary { border-color: transparent; }
+.reference .schedule {
+  left: 20.2pt; top: 166.33pt; width: 439.48pt; height: 519.45pt;
+  border-bottom: 0;
+}
+.reference .schedule-columns { grid-template-columns: 34.45pt repeat(7,minmax(0,1fr)); }
+.reference .column-title { padding-left: .7pt; }
+.reference .time-slot { white-space: pre-line; font-size: 8pt; line-height: 10.6pt; }
+.reference .meeting-block:not(.fit,.compact) { padding: 4.8pt .8pt 5.4pt; line-height: 10.6pt; }
+.reference .meeting-block.short:not(.fit) { padding-block: 0; }
+.reference .meeting-block.compact:not(.fit) { font-size: 8pt; padding: 1.3pt .8pt; }
+.reference .meeting-block:not(.fit) .subject-code { max-width: 100%; }
+.reference .signatory-block { left: 28.5pt; }
+.reference .signatory-role { transform: translateY(.75pt); }
+.reference .signatory-block:first-child .signatory-role { margin-left: -11pt; }
+.reference .signatory-block:nth-child(2) .signatory-role { margin-left: -6pt; }
+.reference .signatory-block:last-child .signatory-role { margin-left: 15pt; transform: translateY(7.5pt); }
+.reference .signatory-name { justify-self: center; max-width: 100%; }
+.reference .signatory-block:nth-child(-n+2) .signatory-name {
+  font: 11pt/10.25pt Calibri, Carlito, Arial, sans-serif;
+}
+.reference .signatory-name:empty { width: 100%; }
+.reference .signatory-position { font-size: 9pt; }
+
+.reference .summary { left: 20.2pt; width: 570.7pt; top: 685.78pt; height: 212.92pt; }
+.reference .summary h1 { width: 540pt; transform: translateY(-.5pt); }
+.reference .subject-table { line-height: 10.6pt; margin-left: 3.7pt; margin-top: -.64pt; }
+.reference .subject-table .unit-col { width: 31.85pt; }
+.reference .subject-table .code-col { width: 57.6pt; }
+.reference .subject-table :is(th, td):first-child { padding-right: 4.6pt; }
+.reference .subject-table th:first-child { font-weight: bold; }
+.reference .subject-table th:last-child { padding-left: 117pt; }
+.reference .subject-table.tight { line-height: 8.2pt; }
+.reference .summary-total { grid-template-columns: 75.75pt 1fr; top: 159.27pt; }
+.reference .footer-logo { left: 31.25pt; top: 172.97pt; width: 488.3pt; height: 31.8pt; object-fit: fill; }
 
 /* Only tighten cells whose original layout did not fit. Keep the reference
    component size (6.5pt) as the lower bound for all meeting text. */

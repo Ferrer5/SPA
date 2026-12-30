@@ -21,7 +21,7 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
   const rows = (curriculums || []).filter(row =>
     (!filters.status || row.status === filters.status) &&
     (!filters.program || String(row.program ?? 'none') === filters.program) &&
-    [row.name, row.program_title, programOf(row)].join(' ').toLowerCase().includes(filters.query.trim().toLowerCase()))
+    [row.name, row.program_title, programOf(row), row.major].join(' ').toLowerCase().includes(filters.query.trim().toLowerCase()))
   const action = (kind,key,chosen) => {
     if (Object.hasOwn(links,key)) onOpen(chosen[0].id,links[key])
     else showAction(kind,key,chosen)
@@ -82,7 +82,7 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
             <td>{check(row)}</td>
             <td><button className="flow-link" onClick={() => onOpen(row.id)}>{row.name}</button>
               <small>{classTypes.find(c => c.id === row.class_type)?.name}</small></td>
-            <td data-label="Program">{programOf(row)}</td><td data-label="Students">{row.student_count}</td>
+            <td data-label="Program">{programOf(row)}{row.major && <small>{row.major}</small>}</td><td data-label="Students">{row.student_count}</td>
             <td data-label="Subjects">{row.subject_count}</td>
             <td data-label="Assigned">{totals.assigned} / {parts.length}</td>
             <td data-label="Scheduled / required">{duration(totals.booked)} / {duration(totals.required)}</td>

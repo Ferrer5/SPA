@@ -11,6 +11,7 @@ from rest_framework.exceptions import ValidationError
 
 from .director import Conflict, record
 from .models import Official, SignatoryAssignment, SignatorySnapshot, SignatureAsset
+from .print_assets import print_assets
 from .serializers import SignatoryTextField
 from .signatories import ROLES, defaults_for
 
@@ -152,12 +153,19 @@ def verified_document(section, dto, *, include_images=False):
     if set(signed) != set(ROLE_LABELS):
         raise Conflict('This schedule was published for physical signing.')
     fingerprint = digest(dto)
-    # Old authorizations cover only the original details. Verify that exact
-    # document and render it unchanged, never attach its ink to a new title.
+    # Only the exact previously authorized layout may carry its original ink.
+    # The first layout used major/assignment. Its successor used programTitle.
     if any(entry.print_digest != fingerprint for entry in signed.values()):
-        dto = dict(dto, major=section.major, assignment=section.assignment)
-        del dto['programTitle']
-        fingerprint = digest(dto)
+        original = dict(dto, assets=print_assets(original=True))
+        del original['layoutVersion']
+        previous = original.copy()
+        del previous['major'], previous['assignment']
+        del original['programTitle']
+        for candidate in (previous, original):
+            candidate_digest = digest(candidate)
+            if all(entry.print_digest == candidate_digest for entry in signed.values()):
+                dto, fingerprint = candidate, candidate_digest
+                break
     for entry in signed.values():
         official = entry.asset.official
         if (entry.print_digest != fingerprint or entry.full_name != official.full_name

@@ -213,18 +213,29 @@ class SignatureTests(TestCase):
     def test_signed_program_title_must_match_the_reviewed_title(self):
         self.prepare()
         program = Program.objects.create(program_code='BIT-CT', program_title='Computer Technology')
-        path = self.section(program=program.pk, major='Ignored', assignment='Ignored')
+        path = self.section(program=program.pk, major='Computing', assignment='Hall & Studio')
         section = Curriculum.objects.get()
-        self.assertEqual((section.major, section.assignment), ('', ''))
+        self.assertEqual((section.major, section.assignment), ('Computing', 'Hall & Studio'))
         self.publish(path, HTTP_IF_MATCH=self.version(path))
         url = path+'print/?signed=1'
         data = print_data(self.client.get(url))
         self.assertEqual(data['programTitle'], program.program_title)
-        self.assertFalse({'major', 'assignment'}.intersection(data))
+        self.assertEqual((data['major'], data['assignment']), (section.major, section.assignment))
+        self.assertEqual(data['layoutVersion'], 2)
+        prefix, image = data['assets']['bagong'].split(',')
+        self.assertEqual(prefix, 'data:image/webp;base64')
+        with Image.open(BytesIO(base64.b64decode(image))) as logo:
+            self.assertEqual(logo.size, (1280, 1194))
+            self.assertEqual(logo.convert('RGBA').getpixel((0, 0))[3], 0)
+        for key in ('major', 'assignment'):
+            Curriculum.objects.update(**{key: 'Edited'})
+            self.assertEqual(self.client.get(url).status_code, 409)
+            Curriculum.objects.update(**{key: getattr(section, key)})
         Program.objects.update(program_title='A different title')
         self.assertEqual(self.client.get(url).status_code, 409)
 
     def test_original_signed_reprint_keeps_only_the_previously_approved_details(self):
+        from .print_assets import print_assets
         from .signature_images import digest
         from .views import _curriculum_print_data
         self.prepare()
@@ -233,16 +244,28 @@ class SignatureTests(TestCase):
         Curriculum.objects.update(major='Original <title>', assignment='Original duty')
         section = Curriculum.objects.get()
         old = _curriculum_print_data(section)
-        del old['programTitle']
-        old.update(major=section.major, assignment=section.assignment)
-        SignatorySnapshot.objects.update(print_digest=digest(old))
+        del old['layoutVersion']
+        old['assets'] = print_assets(original=True)
+        previous = old.copy()
+        del previous['major'], previous['assignment']
+        SignatorySnapshot.objects.update(print_digest=digest(previous))
         url = path+'print/?signed=1'
+        reprint = self.client.get(url)
+        self.assertNotContains(reprint, 'Original duty')
+        self.assertEqual(print_data(reprint)['assets'], old['assets'])
+        self.assertNotIn('layoutVersion', print_data(reprint))
+        del old['programTitle']
+        SignatorySnapshot.objects.update(print_digest=digest(old))
         response = self.client.get(url)
         self.assertContains(response, 'Original &lt;title&gt;')
         self.assertContains(response, 'Original duty')
         self.assertNotIn('programTitle', print_data(response))
-        self.assertNotContains(self.client.get(path+'print/'), 'Original duty')
-        self.assertNotContains(APIClient().get(url.replace('/management/', '/public/')), 'Original duty')
+        for unsigned in (self.client.get(path+'print/'), APIClient().get(path.replace('/management/', '/public/')+'print/')):
+            self.assertContains(unsigned, 'Original duty')
+            self.assertContains(unsigned, 'Original &lt;title&gt;')
+            self.assertNotContains(unsigned, 'Original <title>')
+            self.assertEqual(print_data(unsigned)['layoutVersion'], 2)
+            self.assertFalse(any('signature' in row for row in print_data(unsigned)['signatories'].values()))
         Curriculum.objects.update(student_count=50)
         self.assertEqual(self.client.get(url).status_code, 409)
 

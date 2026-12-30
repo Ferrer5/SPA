@@ -115,6 +115,12 @@ describe('Curriculum schedule checklist', () => {
     expect(html).toContain('aria-valuenow="0"')
   })
 
+  it('shows saved major and assignment in the schedule overview', () => {
+    const html = render({ major: 'Computing', assignment: 'Classroom & grounds' })
+    expect(html).toContain('Major: Computing')
+    expect(html).toContain('Assignment: Classroom &amp; grounds')
+  })
+
   it('requires authoritative readiness even when progress reaches 100 percent', () => {
     const complete = { schedule_state: 'complete', scheduled_subject_count: 1,
       curriculum_subjects: [{ ...item, schedule_state: 'complete' }] }

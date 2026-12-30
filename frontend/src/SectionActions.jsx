@@ -48,6 +48,8 @@ export default function SectionActions({ action, rows, terms, programs, teachers
       <option value="">Unassigned</option>
       {programs.map(p => <option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}
     </select></label>
+    <label>Major<input name="major" maxLength={200} placeholder="Optional" defaultValue={row.major ?? ''}/></label>
+    <label>Assignment<input name="assignment" maxLength={200} placeholder="Optional" defaultValue={row.assignment ?? ''}/></label>
     <label>Students<input name="student_count" type="number" min="0" required defaultValue={row.student_count}/></label>
     <label>Adviser<select name="adviser" defaultValue={row.adviser}>{teacherOptions(row.adviser)}</select></label>
     <label>Class type<select name="class_type" defaultValue={row.class_type}>

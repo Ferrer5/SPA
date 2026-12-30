@@ -45,6 +45,8 @@ export default function ScheduleReview({ section, go, action, refresh, busy, pub
       <button className="secondary" disabled={busy} onClick={() => refresh('Schedule checks updated.')}>Recheck</button>
     </div>
     <p>{section.class_type_name} · {section.student_count} students · Adviser {section.adviser_name}</p>
+    {section.major && <p>Major: {section.major}</p>}
+    {section.assignment && <p>Assignment: {section.assignment}</p>}
     <h3>Schedule validation</h3>
     <ScheduleChecks {...{section,go,readonly}}/>
     <SignatureStatus section={section}/>

@@ -89,8 +89,8 @@ and no shared database.
 | SchoolSettings | id=1, campus_name, school_address | Campus identity; CTU name/acronym fixed; legacy storage retained |
 | SchedulingSettings | id=1, lec_minutes_per_unit, lab_minutes_per_unit | Default contact time per unit (60/180 minutes) |
 | Semester | name, numeric sequence encoded in existing unique term code | Named academic term within a school year |
-| Program | program_code (unique), program_title | Campus program catalog, including any specialization in the title |
-| Curriculum | optional program_id | Link existing/new sections to programs without inferring an assignment |
+| Program | program_code (unique), program_title | Campus program catalog |
+| Curriculum | optional program_id, major, assignment | Each section can specify its own major and assignment independently of its program |
 | BreakPeriod | class_type_id, break_name, start_time, end_time | Shift-specific prohibited intervals |
 | CurriculumSubject | existing copied hour fields become decimal | Preserve old integer hours; support exact whole-minute requirements |
 

@@ -52,6 +52,7 @@ class SemesterAcceptanceTests(TestCase):
         self.other.save()
         for field, value in [('semester', self.first.pk), ('name', self.draft.name),
                              ('class_type', night.pk), ('student_count', -1), ('student_count', 3.5),
+                             ('major', 'M' * 201), ('assignment', 'A' * 201),
                              ('adviser', self.other.pk)]:
             response = client.patch(path, {field: value}, format='json')
             self.assertEqual(response.status_code, 400, response.data)
@@ -69,19 +70,21 @@ class SemesterAcceptanceTests(TestCase):
         self.assertEqual(response.data['maker_full_name'], 'Original')
         self.assertEqual(response.data['status'], 'Draft')
         self.assertEqual(response.data['semester'], self.second.pk)
-        for key in ['name', 'student_count', 'adviser']:
+        for key in ['name', 'student_count', 'adviser', 'major', 'assignment']:
             self.assertEqual(response.data[key], data[key])
-        self.assertNotIn('major', response.data)
-        self.assertNotIn('assignment', response.data)
         self.public.refresh_from_db()
-        self.assertEqual((self.public.major, self.public.assignment), ('Saved specialization', 'Saved duty'))
+        self.assertEqual((self.public.major, self.public.assignment), ('Design', 'Hall'))
+        cleared = client.patch(path, {'major': '', 'assignment': ''}, format='json')
+        self.assertEqual(cleared.status_code, 200)
+        self.public.refresh_from_db()
+        self.assertEqual((self.public.major, self.public.assignment), ('', ''))
         self.assertEqual(list(Meeting.objects.values()), original)
         self.other.is_active = True
         self.other.save()
         self.assertEqual(client.patch(path, {'adviser': self.other.pk}, format='json').data['adviser'],
                          self.other.pk)
 
-    def test_program_title_replaces_retired_details_on_public_schedules_and_copies(self):
+    def test_major_and_assignment_on_public_schedules_and_copies(self):
         from .actions import copy_section
         program = Program.objects.create(program_code='BIT-CT',
                                          program_title='Industrial Technology – Computing')
@@ -90,21 +93,23 @@ class SemesterAcceptanceTests(TestCase):
         self.public.assignment = 'Old duty'
         self.public.save()
         url = '/api/public/curricula/'
-        for search in ['computing', 'bit-ct', 'Second Section']:
+        for search in ['computing', 'bit-ct', 'Second Section', self.public.major]:
             rows = self.client.get(url, {'semester': self.second.pk, 'search': search}).json()
             self.assertEqual([r['id'] for r in rows], [self.public.pk])
             self.assertEqual(rows[0]['program_title'], program.program_title)
             self.assertEqual(rows[0]['program_code'], program.program_code)
-            self.assertNotIn('major', rows[0])
+            self.assertEqual(rows[0]['major'], self.public.major)
             self.assertNotIn('assignment', rows[0])
-        self.assertEqual(self.client.get(url, {'search': self.public.major}).json(), [])
-        for suffix in ['', 'print/']:
-            response = self.client.get(f'{url}{self.public.pk}/{suffix}')
-            self.assertContains(response, program.program_title)
-            for value in [self.public.major, self.public.assignment, 'Assignment:', 'Major:']:
-                self.assertNotContains(response, value)
+        path = f'{url}{self.public.pk}/'
+        detail = self.client.get(path).json()
+        self.assertEqual(detail['major'], self.public.major)
+        self.assertEqual(detail['assignment'], self.public.assignment)
+        response = self.client.get(path+'print/')
+        for value in [self.public.major, self.public.assignment, 'Assignment:', 'Major:', 'data:image/webp;base64,']:
+            self.assertContains(response, value)
         copied = copy_section(self.public, self.first, 'BIT-CT - 1A')
-        self.assertEqual((copied.program, copied.major, copied.assignment), (program, '', ''))
+        self.assertEqual((copied.program, copied.major, copied.assignment),
+                         (program, self.public.major, self.public.assignment))
 
     def test_night_to_day(self):
         client = APIClient()
@@ -143,7 +148,7 @@ class SemesterAcceptanceTests(TestCase):
         self.assertEqual([r['section'] for r in data['meetings']], ['Second Section'])
         output = self.client.get(path + 'print/', {'semester': self.second.pk})
         for token in ['Second Section', 'Hall &amp; Studio', 'Design &lt;Studio&gt;', '08:15', '09:15',
-                      'LEC', '2nd Semester', '2026-2027', 'Bagong Pilipinas', 'data:image/']:
+                      'LEC', '2nd Semester', '2026-2027', 'Bagong Pilipinas', 'data:image/webp;base64,']:
             self.assertContains(output, token)
         for token in ['First Section', 'Draft Section', 'Private Term']:
             self.assertNotContains(output, token)

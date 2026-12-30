@@ -145,8 +145,7 @@ class CampusConfigurationAdmin(SchedulingReadOnlyAdmin):
 class CurriculumAdmin(SchedulingReadOnlyAdmin):
     list_display = ('section', 'semester', 'class_type', 'status', 'adviser', 'student_count')
     list_select_related = ('semester__school_year', 'class_type', 'adviser')
-    exclude = ('major', 'assignment')
-    search_fields = ('name', 'program__program_title', 'program__program_code', 'adviser__first_name', 'adviser__last_name')
+    search_fields = ('name', 'major', 'program__program_title', 'program__program_code', 'adviser__first_name', 'adviser__last_name')
     list_filter = ('semester__school_year', 'semester__term', 'class_type', 'status')
     ordering = ('-semester__school_year__name', 'semester__term', 'name')
 

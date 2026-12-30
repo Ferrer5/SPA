@@ -9,6 +9,8 @@ function initialValues(curriculum, defaults, types) {
   const source = curriculum ?? defaults
   return {
     name: curriculum?.name ?? '',
+    major: curriculum?.major ?? '',
+    assignment: curriculum?.assignment ?? '',
     class_type: curriculum?.class_type ?? day?.id ?? '',
     student_count: String(curriculum?.student_count ?? ''),
     adviser: curriculum?.adviser ?? '',
@@ -178,6 +180,8 @@ export default function CurriculumDetails({
               ))}
             </select>
           </Field>
+          {input('major', 'Major', 'Optional')}
+          {input('assignment', 'Assignment', 'Optional')}
         </div>
         <p className="preparations-note"><InfoIcon />
           No. of preparations is counted for you from the subjects you pick next, so you do not need to enter it.

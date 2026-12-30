@@ -42,6 +42,8 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
           {teachers.filter(t => t.is_active || section?.adviser === t.id).map(t =>
             <option key={t.id} value={t.id}>{teacherName(t)}</option>)}
         </select></label>
+        <label>Major<input name="major" maxLength={200} placeholder="Optional" defaultValue={value('major')}/></label>
+        <label className="section-assignment">Assignment<input name="assignment" maxLength={200} placeholder="Optional" defaultValue={value('assignment')}/></label>
       </fieldset>
       <details open={!signed(section || defaults)}>
         <summary>Schedule signatories</summary>

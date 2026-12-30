@@ -64,8 +64,9 @@ function ScheduleList({ semester, kind, search, clearSearch }) {
     id: row.id,
     name: teachers ? [row.first_name, row.middle_initial, row.last_name].filter(Boolean).join(' ') : row.name,
     program: [row.program_code, row.program_title].filter(Boolean).join(' — '),
+    major: row.major || '',
     shift: row.class_type_name || '',
-  })).filter(row => (row.name + ' ' + row.program).toLowerCase().includes(needle))
+  })).filter(row => (row.name + ' ' + row.program + ' ' + row.major).toLowerCase().includes(needle))
   if (error) return <LoadError retry={retry}>Unable to load schedules.</LoadError>
   if (!data) return <ListSkeleton teachers={teachers} />
   if (!data.length) return <p className="public-message" role="status">No {teachers ? 'teacher' : 'curriculum'} schedules are published for this semester.</p>
@@ -101,7 +102,7 @@ function ScheduleList({ semester, kind, search, clearSearch }) {
                 <td>
                   <div className="public-name">
                     <FolderIcon />
-                    <span><strong>{row.name}</strong>{row.program && <small>{row.program}</small>}</span>
+                    <span><strong>{row.name}</strong>{row.program && <small>{row.program}</small>}{row.major && <small>Major: {row.major}</small>}</span>
                   </div>
                 </td>
                 {!teachers && <td className="public-shift"><span className={'shift-badge' + shiftClass}>{row.shift || 'Not set'}</span></td>}

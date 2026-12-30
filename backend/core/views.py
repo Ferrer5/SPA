@@ -16,7 +16,6 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, BasePermission
 from rest_framework.response import Response
 import re
-import base64
 import json
 import hashlib
 from pathlib import Path
@@ -27,6 +26,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 
 from .review import validation
 from . import signature_images
+from .print_assets import asset_uri, print_assets
 from .director import (
     Conflict, check_booked_instructor, draft, managed_write, protect_bookings, protect_signed_print, record,
 )
@@ -226,7 +226,7 @@ def public_curriculum_list(request):
     curricula = curricula.filter(**_semester_filter(request))
     if search:
         curricula = curricula.filter(Q(name__icontains=search) | Q(program__program_code__icontains=search)
-                                     | Q(program__program_title__icontains=search))
+                                     | Q(program__program_title__icontains=search) | Q(major__icontains=search))
     return Response(PublicCurriculumSerializer(curricula, many=True).data)
 
 
@@ -345,9 +345,7 @@ def public_teacher_print(request, teacher_id):
         'school_name': CTU_SCHOOL_NAME.upper(),
         'campus': settings.campus_name,
         'school_address': settings.school_address,
-        'ctu': _print_asset_data_uri('ctu_logo.png'),
-        'bagong': _print_asset_data_uri('Bagong_Pilipinas.png'),
-        'footer': _print_asset_data_uri('report_footer.png'),
+        **print_assets(),
     })
 
 
@@ -718,21 +716,6 @@ def publish_section(request, section, state):
     section.save(update_fields=['status'])
 
 
-def _print_asset_data_uri(filename):
-    asset = Path(__file__).resolve().parent.parent / 'pdf_assets' / filename.lower()
-    if not asset.exists():
-        return ''
-    data = asset.read_bytes()
-    encoded = base64.b64encode(data).decode('ascii')
-    if data[:4] == b'\x89PNG':
-        mime = 'image/png'
-    elif data[:3] == b'\xff\xd8\xff':
-        mime = 'image/jpeg'
-    else:
-        mime = 'application/octet-stream'
-    return f'data:{mime};base64,{encoded}'
-
-
 def _legacy_curriculum_print_html(curriculum):
     settings = SchoolSettings.load()
     signatories = [Signatory(role=role, full_name=item['name'], position=item['position'])
@@ -843,13 +826,13 @@ def _legacy_curriculum_print_html(curriculum):
             '</div>'
         )
 
-    ctu_logo = _print_asset_data_uri(settings.header_logo.name.split('/')[-1] if settings.header_logo else 'ctu_logo.png')
+    ctu_logo = asset_uri(settings.header_logo.name.split('/')[-1] if settings.header_logo else 'ctu_logo.png')
     if not ctu_logo:
-        ctu_logo = _print_asset_data_uri('ctu_logo.png')
-    bagong_logo = _print_asset_data_uri('bagong_pilipinas.png')
-    footer_logo = _print_asset_data_uri(settings.footer_logo.name.split('/')[-1] if settings.footer_logo else 'report_footer.png')
+        ctu_logo = asset_uri('ctu_logo.png')
+    bagong_logo = asset_uri('bagong_pilipinas.webp')
+    footer_logo = asset_uri(settings.footer_logo.name.split('/')[-1] if settings.footer_logo else 'report_footer.png')
     if not footer_logo:
-        footer_logo = _print_asset_data_uri('report_footer.png')
+        footer_logo = asset_uri('report_footer.png')
 
     ctu_img = f'<img src="{ctu_logo}" alt="Cebu Technological University seal">' if ctu_logo else ''
     bagong_img = f'<img src="{bagong_logo}" alt="Bagong Pilipinas">' if bagong_logo else ''
@@ -992,7 +975,10 @@ def _curriculum_print_data(curriculum):
         'breakPeriods': [{'start': _time_to_minutes(b.start_time), 'end': _time_to_minutes(b.end_time)}
                          for b in curriculum.class_type.break_periods.all()],
         'schoolYear': curriculum.semester.school_year.name,
+        'layoutVersion': 2,
         'curriculum': curriculum.name,
+        'major': curriculum.major,
+        'assignment': curriculum.assignment,
         'programTitle': curriculum.program.program_title if curriculum.program_id else '',
         'students': curriculum.student_count,
         'adviser': str(curriculum.adviser),
@@ -1013,11 +999,7 @@ def _curriculum_print_data(curriculum):
         'totalUnits': total_units,
         'hoursPerWeek': hours_per_week // 60 if hours_per_week % 60 == 0 else format_hours(hours_per_week),
         'preparations': preparations,
-        'assets': {
-            'ctu': _print_asset_data_uri('ctu_logo.png'),
-            'bagong': _print_asset_data_uri('Bagong_Pilipinas.png'),
-            'footer': _print_asset_data_uri('report_footer.png'),
-        },
+        'assets': print_assets(),
     }
     return dto
 
@@ -1040,8 +1022,8 @@ def _supplied_curriculum_print_html(curriculum, *, signed=False):
     js = js.split('// Illustrative fixtures for layout only.', 1)[0]
     js += '\n' + Path(__file__).with_name('program-fit.js').read_text(encoding='utf-8')
     html_template = (design_root / 'program-by-section.html').read_text(encoding='utf-8')
-    if signed and 'major' in dto:
-        html_template = html_template.replace('<!-- signed-original-details -->', (
+    if 'major' in dto:
+        html_template = html_template.replace('<!-- section-details -->', (
             f'<div class="detail original-specialization"><span>Major:</span><span class="detail-value">{escape(dto["major"])}</span></div>'
             f'<div class="detail original-duty"><span>Assignment:</span><span class="detail-value">{escape(dto["assignment"])}</span></div>'
         ))

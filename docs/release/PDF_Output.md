@@ -8,7 +8,7 @@ Use the browser print dialog with Legal portrait paper (8.5 by 14 inches, 612 by
 
 ## Program by Section
 
-The Day grid spans 07:00 to 19:00. Night spans 16:00 to 21:00. The header identifies the section and term. Weekly meeting blocks use actual start and end times, subject codes, LEC or LAB, teacher and room. The lower summary contains copied subject details and totals.
+The timetable uses the configured Day or Night hours and shows Monday through Sunday, including empty days. Major appears beside Curriculum and Year. Assignment appears below the totals. Both labels stay in place when the values are blank. Meeting blocks use actual start and end times. The summary lists saved subjects by code and shows the unit total.
 
 Read the vertical signatory area from top to bottom as Approved, Certified True & Correct and Prepared by. Each name and position comes from that schedule's saved snapshot. Historical blanks remain blank. Public copies and drafts leave the writing space empty. A director can explicitly authorize the three saved images when publishing. **Show signed copy** uses those image versions and their positions inside the existing signature lines. Changing a default leaves earlier authorized copies intact. If the printable details change, the signed output is blocked until the new schedule is reviewed and authorized again.
 
@@ -22,4 +22,4 @@ Check the year, term and identity, printed meeting times, component labels, room
 
 ## Final section print rule
 
-Program by Section must fit one Legal portrait page. Keep the full instructor name, subject code, LEC/LAB label and assigned classroom. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.
+Program by Section must fit one Legal portrait page. Show the subject code, full instructor name and assigned classroom. Keep LEC and LAB in the scheduling interface and omit the extra component tags from section prints. Adjust wrapping and spacing within the original block, with a 6.5 pt minimum. If the information still cannot fit, refuse the schedule and identify the day, time, meeting and reason. Show all issues on screen. Browser printing of a refusal produces a single diagnostic with the first issue and a count when applicable. Never issue a partial timetable, overflow list or continuation sheet. Teacher Schedule retains multi-page printing.

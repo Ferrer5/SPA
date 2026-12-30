@@ -345,3 +345,12 @@ requirement introduced in 0009. Migration 0013 drops the program's department
 reference and the department table. It preserves program records and links
 from curricula, including drafts in the recycle bin. Verify a backup before
 upgrading because the deleted department data cannot be reconstructed.
+
+## Official section print, 30 December 2026
+
+The BIT-CompTech Legal portrait reference governs new section printouts. The
+director may enter Major and Assignment independently of Program. Both labels
+remain visible when blank. Each timetable block shows the saved subject code,
+instructor and room. This supersedes the earlier requirement for additional
+LEC/LAB labels in section PDFs. Scheduling still tracks both components.
+Previously authorized signed copies keep their original details and artwork.

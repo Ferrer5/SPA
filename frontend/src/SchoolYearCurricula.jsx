@@ -29,6 +29,7 @@ function CurriculumCard({ row, state, type, onOpen }) {
         <span className="curriculum-folder-icon"><FolderIcon /></span>
         <span className="curriculum-card-info">
           <strong>{row.name}</strong>
+          {row.major && <small>Major: {row.major}</small>}
           {row.program_title && <small>{row.program_title}</small>}
           {row.student_count != null && <small>{row.student_count} students</small>}
         </span>
@@ -79,7 +80,7 @@ export default function SchoolYearCurricula({
   const query = (search ?? '').trim().toLowerCase()
   const visible = cards.filter(({ row, state }) =>
     (filter === 'all' || (filter === 'needs' ? needs(state) : state === 'complete')) &&
-    [row.name, row.program_code, row.program_title].some(value => value?.toLowerCase().includes(query)))
+    [row.name, row.program_code, row.program_title, row.major].some(value => value?.toLowerCase().includes(query)))
   const filters = [
     ['all', 'All', cards.length],
     ['needs', 'Needs schedule', cards.filter(card => needs(card.state)).length],

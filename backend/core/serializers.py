@@ -209,7 +209,7 @@ class PublicCurriculumSerializer(CurriculumProgramSerializer):
 
     class Meta:
         model = Curriculum
-        fields = ['id', 'name', 'program_code', 'program_title', 'student_count', 'status',
+        fields = ['id', 'name', 'program_code', 'program_title', 'major', 'student_count', 'status',
                   'class_type', 'class_type_name', 'semester']
 
 
@@ -300,6 +300,8 @@ class CurriculumSerializer(CurriculumProgramSerializer):
             'name',
             'program_code',
             'program_title',
+            'major',
+            'assignment',
             'student_count',
             'status',
             'maker',

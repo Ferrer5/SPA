@@ -24,7 +24,7 @@ def collect():
     for name in ['__init__', 'asgi', 'settings', 'urls', 'wsgi']:
         add(f'backend/config/{name}.py')
     for name in ['__init__', 'admin', 'apps', 'models', 'serializers', 'signatories',
-                 'signature_images', 'actions', 'director', 'subject_files', 'review', 'urls', 'views']:
+                 'print_assets', 'signature_images', 'actions', 'director', 'subject_files', 'review', 'urls', 'views']:
         add(f'backend/core/{name}.py')
     for migration in sorted((ROOT / 'backend/core/migrations').glob('*.py')):
         add('backend/core/migrations/' + migration.name)
@@ -32,7 +32,8 @@ def collect():
     add('backend/core/program-fit.js')
     add('backend/core/templates/core/teacher_schedule.html')
     # Only runtime artwork and code. Uploaded signatures and school data stay out of the ZIP.
-    for name in ('ctu_logo.png', 'bagong_pilipinas.png', 'report_footer.png'):
+    for name in ('ctu_logo.png', 'bagong_pilipinas.png', 'report_footer.png',
+                 'ctu_seal.jpg', 'bagong_pilipinas.webp', 'ctu_footer.png'):
         add('backend/pdf_assets/' + name)
     for extension in ('html', 'css', 'js'):
         add('backend/core/program-by-section.' + extension)

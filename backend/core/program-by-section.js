@@ -35,7 +35,42 @@ function validateMeeting(meeting, start, end) {
     throw Error('Meeting outside valid range: ' + meeting.code);
   return m;
 }
+// Browser borders snap to CSS pixels. Use vector rules in the workbook's point
+// coordinates so thin lines survive printing, even with background graphics off.
+function drawSectionRules() {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(svgNS, 'svg');
+  svg.id = 'section-rules';
+  svg.setAttribute('viewBox', '0 0 612 1008');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svgNS, 'path');
+  const edges = [20.2, 55.4, 113, 170.63, 228.23, 285.85, 343.45, 401.05, 458.68];
+  const top = 166.33, body = 176.92, summary = 685.77, bottom = 897.8, right = 589.9;
+  const rules = [];
+  function rect(x,y,w,h) {
+    rules.push('M'+x+' '+y+'h'+w+'v'+h+'h-'+w+'Z');
+  }
+  for (const x of edges) rect(x, top, 1, summary-top);
+  for (const y of [top,body]) rect(edges[0], y, edges.at(-1)-edges[0], .9);
+  // Use the same minute-based fractions as the text blocks. Empty weekdays
+  // stay open, and a multi-hour class has no divider through its content.
+  document.querySelectorAll('.column-body').forEach((column,i) => {
+    for (const block of column.children) {
+      if (block === column.firstElementChild) continue;
+      const fraction = parseFloat(block.style.top) / 100;
+      rect(edges[i], body + fraction*(summary-body), edges[i+1]-edges[i], .9);
+    }
+  });
+  for (const x of [edges[0],right]) rect(x,summary,1,bottom-summary);
+  for (const y of [summary,bottom]) rect(edges[0],y,right+1-edges[0],.9);
+  path.setAttribute('d',rules.join(''));
+  svg.append(path);
+  $('print-sheet').append(svg);
+}
+
 function renderProgram(d) {
+  const reference = d.layoutVersion === 2;
+  document.body.classList.toggle('reference', reference);
   const type = String(d.classType).toUpperCase();
   if (!['DAY','NIGHT'].includes(type)) throw Error('Use DAY or NIGHT class type.');
   const [defaultStart,defaultEnd] = type === 'DAY' ? [420,1140] : [960,1260];
@@ -51,9 +86,10 @@ function renderProgram(d) {
   setText('curriculum',d.curriculum);
   setText('students',d.students); setText('adviser',d.adviser);
   const program = $('program-title').parentElement;
-  program.hidden = !d.programTitle;
+  // Only the earlier program-title print layout included a separate Program row.
+  program.hidden = reference || !d.programTitle;
   program.parentElement.classList.toggle('with-program', !program.hidden);
-  setText('program-title',d.programTitle);
+  setText('program-title',program.hidden ? '' : d.programTitle);
   program.style.fontSize = '';
   for (const size of [8, 7.5, 7, 6.5]) {
     if (program.scrollHeight <= program.clientHeight) break;
@@ -61,7 +97,8 @@ function renderProgram(d) {
   }
   // Provided totals are assumed verified by the backend. Preview fallback uses
   // the immutable curriculum-subject snapshot values, never rounded meetings.
-  const subjectRows = d.subjects || [];
+  const subjectRows = [...(d.subjects || [])];
+  if (reference) subjectRows.sort((a,b) => a.code.localeCompare(b.code,'en',{numeric:true}));
   const unitCount = d.totalUnits ?? subjectRows.reduce((s,v)=>s+Number(v.units ?? (Number(v.lecUnits)+Number(v.labUnits))),0);
   const hourCount = d.hoursPerWeek ?? subjectRows.reduce((s,v)=>s+Number(v.lecUnits)+Number(v.labUnits)*3,0);
   const preparationCount = d.preparations ?? subjectRows.length;
@@ -81,7 +118,8 @@ function renderProgram(d) {
   };
   const timeBody = col('TIME');
   for(let h=start;h<end;h+=60) {
-    const b=node('div','time-slot',hourLabel(h) + '-' + hourLabel(Math.min(h+60,end)));
+    const label = hourLabel(h) + '-' + hourLabel(Math.min(h+60,end));
+    const b=node('div','time-slot', reference && label.length > 9 ? label.replace('-', '-\n') : label);
     setVertical(b,h,Math.min(h+60,end),start,end); timeBody.append(b);
   }
   for(const day of DAYS) {
@@ -101,19 +139,25 @@ function renderProgram(d) {
       if(m.a<cursor) throw Error('Overlapping meetings in printed curriculum: '+day+' '+m.code);
       empty(cursor,m.a);
       const b=node('div','meeting-block'+(m.b-m.a<=60?' compact':''));
-      const top=node('div','subject-code',m.code);top.append(node('div','component','('+m.component+')'));
+      const top=node('div','subject-code',m.code);
+      if (!reference) top.append(node('div','component','('+m.component+')'));
       b.append(top,node('div','instructor',m.instructor),node('div','room',m.room));
       if(!m.room) issues.push('Missing room for '+m.code);
-      setVertical(b,m.a,m.b,start,end); body.append(b); cursor=m.b;
+      setVertical(b,m.a,m.b,start,end);
+      if (reference && (m.b-m.a)/(end-start) <= 1/6) b.classList.add('short');
+      body.append(b); cursor=m.b;
     }
     empty(cursor,end);
   }
+  $('section-rules')?.remove();
+  if (reference) drawSectionRules();
   const roleOrder=['Approved','Certified True & Correct','Prepared by'];
   $('signatories').replaceChildren();
   roleOrder.forEach((role,i)=>{
     const signatory = (d.signatories||{})[role]||{};
     const el=node('div','signatory-block');
-    el.style.top=((i+0.5)/3*100)+'%';
+    // The signature centers in the workbook are not equally spaced.
+    el.style.top=reference ? [76, 276, 450][i]+'pt' : ((i+0.5)/3*100)+'%';
     el.append(node('div','signatory-role',role+':'),node('div','signature-line'),
       node('div','signatory-name',signatory.name||''),
       node('div','signatory-position',signatory.position||''));
@@ -142,6 +186,14 @@ function renderProgram(d) {
     table.classList.add('tight');
   if(table.getBoundingClientRect().bottom>document.querySelector('.summary-total').getBoundingClientRect().top-4)
     issues.push('Subject summary exceeds one-page capacity. Review before printing.');
+  if (reference) {
+    for (const el of document.querySelectorAll('.detail:not([hidden]), .signatory-name, .signatory-position')) {
+      const value = el.querySelector('.detail-value') || el;
+      const initial = parseFloat(getComputedStyle(value).fontSize) * 72 / 96;
+      for (let size = initial - .5; size >= 6.5 && value.scrollWidth > value.clientWidth; size -= .5)
+        value.style.fontSize = size+'pt';
+    }
+  }
   for(const el of document.querySelectorAll('.meeting-block,.detail,.signatory-name,.signatory-position'))
     if(el.scrollHeight>el.clientHeight+1 || el.scrollWidth>el.clientWidth+1)
       issues.push('Text does not fit: '+el.textContent);

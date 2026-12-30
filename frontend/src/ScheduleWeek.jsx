@@ -39,6 +39,8 @@ export default function ScheduleWeek({ data }) {
   return (
     <div className="public-detail">
       {data.class_type_name && <p>{data.student_count} students · {data.class_type_name} · {data.school_year} {data.term_label || 'Term '+data.term}</p>}
+      {data.major && <p>Major: {data.major}</p>}
+      {data.assignment && <p>Assignment: {data.assignment}</p>}
       {minutes != null && <p>Scheduled teaching time · {Math.floor(minutes / 60)}h {minutes % 60}m</p>}
       <WeekGrid meetings={data.meetings.map(m => ({...m,
         code:subjects.get(m.curriculum_subject)?.subject_code || m.code,
