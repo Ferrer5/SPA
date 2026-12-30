@@ -10,19 +10,20 @@ import SubjectImport from './SubjectImport'
 import './SubjectCatalog.css'
 
 const empty = {code:'', title:'', lab_units:0, lec_units:0}
-function Summary({ subject, rates }) {
+function Summary({ subject, rates, splitUnits }) {
   const {total_units, weekly_minutes} = subjectValues(subject, rates)
   return <dl className="subject-summary" aria-live="polite">
-    <div><dt>Total units</dt><dd>{total_units}</dd></div>
-    <div><dt>Weekly hours</dt><dd>{weekly_minutes == null ? '—' : duration(weekly_minutes)}</dd></div>
+    {!splitUnits && <div><dt>Total units</dt><dd>{total_units}</dd></div>}
+    <div><dt>{splitUnits ? 'Hours' : 'Weekly hours'}</dt><dd>{weekly_minutes == null ? '—' : duration(weekly_minutes)}</dd></div>
   </dl>
 }
 
-export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }) {
+export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify, splitUnits = false }) {
   const [initial] = useState(() => edit ? Object.fromEntries(Object.keys(empty).map(k=>[k,edit[k]])) : empty)
   const [form,setForm] = useState(initial)
   const initialType = edit && subjectType(edit) !== 'none' ? subjectType(edit) : 'combined'
   const [type,setType] = useState(initialType)
+  const components = splitUnits ? ['lab','lec'] : ['lec','lab']
   const units = kind => type === 'combined' || type === kind ? Number(form[kind+'_units']) : 0
   const values = {...form, lec_units:units('lec'), lab_units:units('lab')}
   const valid = subjectType(values) === type && [values.lec_units,values.lab_units]
@@ -81,12 +82,12 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }
             <option value="lec">Lecture</option><option value="lab">Laboratory</option>
             <option value="combined">Combined (Lecture and Laboratory)</option>
           </select></label>
-          {(type === 'combined' ? ['lec','lab'] : [type]).map(c => <label key={c}>
-            {type === 'combined' ? c.toUpperCase()+' units' : 'Units'}
+          {(type === 'combined' ? components : [type]).map(c => <label key={c}>
+            {splitUnits || type === 'combined' ? c.toUpperCase()+' units' : 'Units'}
             <input name={c+'_units'} required type="number" min="1" max="2147483647" step="1" value={form[c+'_units'] || ''} onChange={change}/>
           </label>)}
         </div>
-        <Summary subject={values} rates={rates}/>
+        <Summary subject={values} rates={rates} splitUnits={splitUnits}/>
         {!valid && <p className="button-note">{type === 'combined' ? 'Enter both unit counts or choose Lecture or Laboratory.' : 'Enter a positive number of units.'}</p>}
         {edit && !changed(values) && <p className="button-note">Change a field to enable Save.</p>}
         {problem && <p role="alert" className="status-message">{problem}</p>}
@@ -217,14 +218,14 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
       {rates && <span>Minutes per unit <strong>LAB {rates.lab_minutes_per_unit} · LEC {rates.lec_minutes_per_unit}</strong></span>}
     </div>
     {failed && <p role="alert">Unable to load conversion rates. <button type="button" onClick={() => setAttempt(n => n+1)}>Retry</button></p>}
-    {(panel === 'add' || panel === 'edit') && <SubjectForm key={current?.id || 'new'} edit={current}
+    {(panel === 'add' || panel === 'edit') && <SubjectForm splitUnits key={current?.id || 'new'} edit={current}
       {...{rates, dirtyRef, notify}} onSaved={showSaved} onCancel={close}/>}
     {panel === 'import' && <SubjectImport {...{dirtyRef,getCsrfToken}} onImported={imported} onCancel={close}/>}
     {panel === 'details' && <SubjectDialog title={current.code} onCancel={close}>
       <div className="subject-dialog-body">
         <h3>{current.title}</h3>
         <p>{current.lab_units} LAB units · {current.lec_units} LEC units · {current.is_active ? 'Active' : 'Inactive'}</p>
-        <Summary subject={current} rates={rates}/>
+        <Summary subject={current} rates={rates} splitUnits/>
       </div>
       <footer className="subject-controls">
         <button type="button" onClick={close}>Close</button>

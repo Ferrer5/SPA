@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import SubjectCatalog from './SubjectCatalog'
+import SubjectCatalog, { SubjectForm } from './SubjectCatalog'
 import SubjectImport from './SubjectImport'
 import ImportPreview from './ImportPreview'
 import { columns, catalogColumns, subjectRows, subjectValues } from './subjectFields'
@@ -51,10 +51,31 @@ describe('Director Subjects', () => {
     expect(columns.map(([,label])=>label)).toEqual(['Subject code','Descriptive title','Total units',
       'Subject LAB','LAB units','Subject LEC','LEC units','LEC hours','LAB hours'])
     const header = html.split('<thead>')[1].split('</thead>')[0]
-    expect(header).not.toMatch(/LAB|LEC/)
-    expect(catalogColumns.map(([,label])=>label)).toEqual(['Subject code','Descriptive title','Units','Weekly hours'])
+    expect(header).not.toContain('Units')
+    expect(catalogColumns.map(([,label])=>label)).toEqual(['Subject code','Descriptive title','LAB','LEC','Hours'])
+    expect(html).toContain('<td data-label="LAB">3</td><td data-label="LEC">0</td>')
     const positions = catalogColumns.map(([,label]) => header.indexOf(label))
     expect(positions.every((pos,i) => pos >= 0 && (!i || pos > positions[i-1]))).toBe(true)
+  })
+
+  it('sorts on each component independently even when subjects have the same total', () => {
+    const mixed = { ...sample, code: 'AP 1', lab_units: 1, lec_units: 2 }
+    const lecture = { ...sample, code: 'AST 111', lab_units: 0, lec_units: 3 }
+    const sorted = key => subjectRows([sample, mixed, lecture], rates, '', 'all', 'all',
+      { key, direction: 1 }).map(row => row.code)
+    expect(sorted('lab_units')).toEqual(['AST 111', 'AP 1', 'CC 112L'])
+    expect(sorted('lec_units')).toEqual(['CC 112L', 'AP 1', 'AST 111'])
+  })
+
+  it('uses component labels in the catalog and keeps the curriculum form unchanged', () => {
+    const catalog = renderToStaticMarkup(<SubjectForm splitUnits edit={sample} rates={rates}/>)
+    expect(catalog).toContain('<label>LAB units<input')
+    expect(catalog).not.toContain('Total units')
+    expect(catalog).toContain('<dt>Hours</dt><dd>9h</dd>')
+    const curriculum = renderToStaticMarkup(<SubjectForm edit={sample} rates={rates}/>)
+    expect(curriculum).toContain('<label>Units<input')
+    expect(curriculum).toContain('<dt>Total units</dt><dd>3</dd>')
+    expect(curriculum).toContain('<dt>Weekly hours</dt><dd>9h</dd>')
   })
 
   it('gates import confirmation and keeps private identifiers out of the review table', () => {

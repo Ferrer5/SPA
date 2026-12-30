@@ -6,7 +6,8 @@ export const columns = [
 ]
 
 export const catalogColumns = [
-  ['code','Subject code'], ['title','Descriptive title'], ['total_units','Units'], ['weekly_minutes','Weekly hours'],
+  ['code','Subject code'], ['title','Descriptive title'], ['lab_units','LAB'], ['lec_units','LEC'],
+  ['weekly_minutes','Hours'],
 ]
 
 export function subjectType({lab_units,lec_units}) {
