@@ -3,7 +3,6 @@ from django.utils.functional import cached_property
 
 from .models import (
     break_overlap_error,
-    MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
     ClassType, BreakPeriod, Program, SchedulingSettings, hours_from_minutes,
     Curriculum,
     CurriculumSubject,
@@ -13,7 +12,6 @@ from .models import (
     SchoolYear,
     Semester,
     Signatory,
-    SharedTeachingSession,
     SharedTeachingSessionParticipant,
     Subject,
     Teacher,
@@ -226,6 +224,28 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
         queryset=Teacher.objects.filter(is_active=True), required=False, allow_null=True)
     lab_instructor = serializers.PrimaryKeyRelatedField(
         queryset=Teacher.objects.filter(is_active=True), required=False, allow_null=True)
+    lec_instructors = serializers.SerializerMethodField()
+    lab_instructors = serializers.SerializerMethodField()
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.context.get('public_schedule'):
+            # Public timetable entries identify the actual instructor of each meeting.
+            for field in ('lec_instructors', 'lab_instructors', 'lec_instructor', 'lab_instructor'):
+                fields.pop(field)
+        return fields
+
+    def validate(self, attrs):
+        if any(field in self.initial_data for field in ('lec_instructors', 'lab_instructors')):
+            raise serializers.ValidationError({'detail': 'Update instructor teams in the Instructors step.'})
+        return attrs
+
+    def get_lec_instructors(self, obj):
+        return obj.instructor_ids('LEC')
+
+    def get_lab_instructors(self, obj):
+        return obj.instructor_ids('LAB')
+
     subject_code = serializers.SerializerMethodField()
     subject_title = serializers.SerializerMethodField()
     get_subject_code = staticmethod(effective_code)
@@ -255,6 +275,7 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
             'subject_title',
             'lec_instructor',
             'lab_instructor',
+            'lec_instructors', 'lab_instructors',
             'copied_lec_units',
             'copied_lab_units',
             'copied_lec_hours',
@@ -349,7 +370,7 @@ class CurriculumSerializer(CurriculumProgramSerializer):
             return value
         value = ClassType.objects.select_for_update().get(pk=value.pk)
         meetings = Meeting.objects.filter(curriculum_subject__curriculum=self.instance)
-        participants = SharedTeachingSessionParticipant.objects.filter(curriculum=self.instance)
+        participants = SharedTeachingSessionParticipant.objects.exclude(shared_session__authorization_status='Archived').filter(curriculum=self.instance)
         if meetings.exclude(start_time__gte=value.starts_at, end_time__lte=value.ends_at).exists() or (
             participants.exclude(shared_session__start_time__gte=value.starts_at,
                                  shared_session__end_time__lte=value.ends_at).exists()
@@ -395,58 +416,6 @@ class ChecklistMeetingSerializer(MeetingSerializer):
 
     class Meta(MeetingSerializer.Meta):
         fields = MeetingSerializer.Meta.fields + ['instructor_name', 'room_name']
-
-
-class ParticipantInput(serializers.Serializer):
-    curriculum_subject = serializers.IntegerField(min_value=1)
-    room = serializers.IntegerField(min_value=1, required=False)
-    meeting = serializers.IntegerField(min_value=1, required=False)
-    editing = serializers.IntegerField(min_value=1, required=False)
-    component = serializers.ChoiceField(choices=Meeting.COMPONENT_CHOICES, required=False)
-
-
-class SharedSessionInput(serializers.Serializer):
-    session_type = serializers.ChoiceField(choices=SharedTeachingSession.TYPES)
-    instructor = serializers.IntegerField(min_value=1)
-    room = serializers.IntegerField(min_value=1, required=False, allow_null=True)
-    component = serializers.ChoiceField(choices=Meeting.COMPONENT_CHOICES)
-    day = serializers.ChoiceField(choices=Meeting.DAY_CHOICES)
-    start_time = serializers.TimeField(input_formats=['%H:%M', '%H:%M:%S'])
-    duration_minutes = serializers.IntegerField(
-        min_value=MIN_MEETING_MINUTES, error_messages={'min_value': MIN_DURATION_ERROR},
-    )
-    participants = ParticipantInput(many=True, allow_empty=False)
-
-    def validate_start_time(self, value):
-        if value.second or value.microsecond:
-            raise serializers.ValidationError('Use whole minutes.')
-        return value
-
-
-class SharedTeachingSessionParticipantSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = SharedTeachingSessionParticipant
-        fields = ['id', 'shared_session', 'curriculum', 'curriculum_subject', 'component', 'assigned_room']
-        read_only_fields = ['shared_session']
-
-
-class SharedTeachingSessionSerializer(serializers.ModelSerializer):
-    participants = SharedTeachingSessionParticipantSerializer(many=True, read_only=True)
-
-    class Meta:
-        model = SharedTeachingSession
-        fields = [
-            'id',
-            'session_type',
-            'instructor',
-            'room',
-            'component',
-            'day',
-            'start_time',
-            'end_time',
-            'authorization_status',
-            'participants',
-        ]
 
 
 class SignatoryTextField(serializers.CharField):

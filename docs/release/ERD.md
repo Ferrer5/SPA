@@ -24,19 +24,17 @@ erDiagram
     Maker o|--o{ Curriculum : prepared_by
     Checker o|--o{ Curriculum : certified_by
     Approver o|--o{ Curriculum : approved_by
-    Teacher ||--o{ SharedTeachingSession : leads
-    Room o|--o{ SharedTeachingSession : combined_room
-    Room o|--o{ SharedTeachingSessionParticipant : rotating_room
-    SharedTeachingSession o|--o{ Meeting : groups
-    User ||--o{ SharedSessionAuthorization : authorizes
-    SharedTeachingSession ||--o{ SharedTeachingSessionParticipant : links
-    Curriculum ||--o{ SharedTeachingSessionParticipant : participates
-    CurriculumSubject ||--o{ SharedTeachingSessionParticipant : accounts_for
+    Meeting ||--o{ InstructorOverlap : first_meeting
+    Meeting ||--o{ InstructorOverlap : second_meeting
+    User o|--o{ InstructorOverlap : approves
+    CurriculumSubject ||--o{ AdditionalInstructor : permits
+    Teacher ||--o{ AdditionalInstructor : assigned
+    Room o|--o{ Curriculum : default_room
 ```
 
 ## Keys and invariants
 
-Each participant has one meeting for its section and subject. Combined classes share one room. Rotations require distinct assigned rooms. Authorization events store the original session identifier, Director, timestamp, action and assignment snapshots. They survive group removal. The diagram includes the Director account for this relationship.
+A meeting belongs to one section through its curriculum subject. A director can approve the same instructor for a specific pair of overlapping meetings in distinct sections and rooms. The pair uses ordered meeting IDs. Deleting either meeting removes the approval and preserves the other meeting. Earlier group tables retain historical data.
 
 | Entity | Important fields and constraints |
 | --- | --- |
@@ -46,7 +44,7 @@ Each participant has one meeting for its section and subject. Combined classes s
 | Curriculum | Semester, optional program, class type, adviser, name, student count and publication state. Unique semester and name. Optional major and assignment values belong to the individual section and appear on its official printout. |
 | CurriculumSubject | One subject per curriculum. Copy code, title, LEC and LAB units and hours. Instructor links may differ by component. |
 | Meeting | Curriculum subject, actual teacher, room, component, day, start and end. End follows start. |
-| SharedTeachingSession, SharedTeachingSessionParticipant | One authorized physical session links distinct curriculum subjects. Each participant retains its own component accounting. |
+| InstructorOverlap | Unique meeting pair, instructor and interval scope, time and director or verified legacy reference. Room and section conflicts always block scheduling. |
 | SchoolSettings, Signatory | Singleton branding settings and independent legacy signatory records. Neither supplies missing historical assignments. |
 
 ## Signatory history

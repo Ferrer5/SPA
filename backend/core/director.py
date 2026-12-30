@@ -111,10 +111,11 @@ def protect_bookings(model, ids):
         Q(curriculum_subject__curriculum__semester__school_year__archived=False) |
         Q(curriculum_subject__curriculum__status='Published'), **{field: ids},
     ).exists():
-        raise Conflict('This record has booked meetings. Unpublish or transfer the affected classes first.')
+        raise Conflict('This record has scheduled class meetings. Unpublish or transfer the affected classes first.')
     if model == Teacher and Curriculum.objects.filter(
         Q(adviser_id__in=ids) | Q(curriculum_subjects__lec_instructor_id__in=ids) |
-        Q(curriculum_subjects__lab_instructor_id__in=ids), semester__school_year__archived=False,
+        Q(curriculum_subjects__lab_instructor_id__in=ids) |
+        Q(curriculum_subjects__additional_assignments__teacher_id__in=ids), semester__school_year__archived=False,
     ).exists():
         raise Conflict('This teacher is still assigned. Change the adviser or instructor first.')
 

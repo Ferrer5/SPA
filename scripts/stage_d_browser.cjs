@@ -97,7 +97,7 @@ module.exports = async function checkAvailability({ page, panel, button, field, 
     await button('View schedule for Test One').click()
     assert.match(await dialog.innerText(), /Evening/)
     assert.doesNotMatch(await dialog.innerText(), /Other term/)
-    await button('Close booking details').click()
+    await button('Close schedule details').click()
     assert.equal(await start.inputValue(), '09:11')
     await start.fill('14:00')
     await button('View schedule for Room A').click()
@@ -109,7 +109,7 @@ module.exports = async function checkAvailability({ page, panel, button, field, 
     await start.fill('13:00')
     await button('View schedule for Editor A').click()
     assert.match(await dialog.innerText(), /Fri · 1:00–4:00 PM/)
-    await button('Close booking details').click()
+    await button('Close schedule details').click()
     assert.deepEqual(mutations, [])
 
     // Simulate a stale preview once. The real PATCH must still reject the conflict.

@@ -20,7 +20,8 @@ export default function SubjectPicker({ section, subjects, setSubjects, rates, p
   const visible = matches.slice(current*pageSize, (current+1)*pageSize)
   const chosen = options.filter(s => selection.has(s.id))
   const total = key => chosen.reduce((n,s) => n + Number(s[key]),0)
-  const all = visible.length > 0 && visible.every(s => selection.has(s.id))
+  const eligible = visible.filter(s => selection.has(s.id) || s.lec+s.lab > 0)
+  const all = eligible.length > 0 && eligible.every(s => selection.has(s.id))
   const toggle = (rows,value) => {
     const next = new Set(picked)
     for (const s of rows) {
@@ -53,19 +54,19 @@ export default function SubjectPicker({ section, subjects, setSubjects, rates, p
         {!readonly && <col className="pick-column"/>}
         <col className="code-column"/>
         <col/>
-        <col className="units-column" span={3}/>
+        <col className="units-column"/>
         <col className="time-column"/>
       </colgroup>
       <thead><tr>
-        {!readonly && <th><input type="checkbox" aria-label="Select page" disabled={!visible.length} checked={all} onChange={() => toggle(visible,!all)}/></th>}
-        <th>Subject code</th><th>Descriptive title</th><th>Units</th><th>LAB</th><th>LEC</th><th>Weekly time</th>
+        {!readonly && <th><input type="checkbox" aria-label="Select page" disabled={!eligible.length} checked={all} onChange={() => toggle(eligible,!all)}/></th>}
+        <th>Subject code</th><th>Descriptive title</th><th>Units</th><th>Weekly hours</th>
       </tr></thead>
       <tbody>{visible.map(s => <tr key={s.id} data-chosen={selection.has(s.id)}>
-        {!readonly && <td><input id={'pick-'+s.id} type="checkbox" aria-label={'Select '+s.code} checked={selection.has(s.id)}
+        {!readonly && <td><input id={'pick-'+s.id} type="checkbox" aria-label={'Select '+s.code} checked={selection.has(s.id)} disabled={!eligible.includes(s)}
           onChange={e => toggle([s],e.target.checked)}/></td>}
         <td><label htmlFor={'pick-'+s.id}>{s.code}</label>{!s.is_active && <small>Inactive</small>}</td>
-        <td>{s.title}{!s.lab && !s.lec && <small>Missing hours</small>}</td>
-        <td>{s.lab_units+s.lec_units}</td><td>{s.lab_units}</td><td>{s.lec_units}</td><td>{duration(s.lab+s.lec)}</td>
+        <td>{s.title}{!s.lab && !s.lec && <small>No weekly hours. Correct units in Subjects before adding.</small>}</td>
+        <td>{s.lab_units+s.lec_units}</td><td>{duration(s.lab+s.lec)}</td>
       </tr>)}</tbody>
     </table></div>
     {!visible.length && <p>No subjects match this view.</p>}

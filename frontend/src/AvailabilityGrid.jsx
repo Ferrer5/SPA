@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { physicalBookings } from './sharedProposal'
 import { CloseIcon, WarnIcon } from './icons'
 import { clock, days, minutes, resources, timeLabel, timeRange } from './availability'
 import './AvailabilityGrid.css'
@@ -25,9 +24,9 @@ function BookingDialog({ title, rows, conflicts, weekly = false, onClose }) {
       onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose() }}>
       <div className="booking-dialog-header">
         <h3>{title}</h3>
-        <button type="button" aria-label="Close booking details" onClick={onClose}><CloseIcon /></button>
+        <button type="button" aria-label="Close schedule details" onClick={onClose}><CloseIcon /></button>
       </div>
-      <p className="booking-dialog-subtitle">{weekly ? 'Weekly schedule · Bookings in this availability check' : 'Booking details'}</p>
+      <p className="booking-dialog-subtitle">{weekly ? 'Weekly schedule · Classes and unavailable periods' : rows[0]?.unavailable ? 'Unavailable period' : 'Class meeting details'}</p>
       <ul className="booking-dialog-list">
         {rows.map(row => {
           const blocked = conflicts.some(other => other.id === row.id)
@@ -38,7 +37,7 @@ function BookingDialog({ title, rows, conflicts, weekly = false, onClose }) {
               {weekly ? <span>{row.room_name}</span> : <>
                 <span>{row.title}</span>
                 <span>{row.teacher} · {row.room_name}</span>
-                <span>{row.status}{row.shared_session && ' · Shared session #' + row.shared_session}</span>
+                <span>{row.status}</span>
               </>}
               {blocked && <span className="conflict-label"><WarnIcon /> Conflict</span>}
             </li>
@@ -118,10 +117,8 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
       viewport.scrollLeft += (rect.left + rect.right - visibleLeft - bounds.right) / 2
     }
   }, [form.day])
-  const groups = physicalBookings(bookings)
-  const representatives = groups.map(group => group[0])
-  const outside = representatives.filter(row => row.start < start || row.end > end)
-  const participants = row => groups.find(group => group[0] === row)
+  const outside = bookings.filter(row => row.start < start || row.end > end)
+  const participants = row => [row]
   const ticks = []
   for (let t = start; t < end; t += 60) ticks.push(t)
   for (const boundary of breaks.flatMap(p=>[p.start,p.end])) {
@@ -139,7 +136,7 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
 
   return (
     <section className="availability" aria-label="Weekly availability">
-      <div className="week-scroll" ref={scroll} tabIndex={0} aria-label="Weekly bookings">
+      <div className="week-scroll" ref={scroll} tabIndex={0} aria-label="Weekly class schedule and unavailable periods">
         <div className="week-layout" style={{ '--day-height': Math.round((end - start) * 0.7) + 'px' }}>
           <strong className="week-corner">Time</strong>
           {days.map(day => (
@@ -153,7 +150,7 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
             ))}
           </div>
           {days.map(day => {
-            const { items, width } = lanes(representatives.filter(row => row.day === day && row.start < end && row.end > start))
+            const { items, width } = lanes(bookings.filter(row => row.day === day && row.start < end && row.end > start))
             return (
               <div className="week-column" key={day} data-day={day}>
                 {ticks.map((t, index) => (
@@ -175,7 +172,7 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
                       title={group.map(summary).join(' / ')} aria-label={group.map(summary).join(' / ')} aria-haspopup="dialog"
                       onClick={() => setDetail(row)}>
                       {visible < 65 ? <span>{row.code} · {row.component}</span> : <>
-                        <span>{row.shared_session ? 'Shared class' : row.section_name}</span>
+                        <span>{row.section_name}</span>
                         <span>{row.code} · {row.component}</span>
                         {visible >= 85 && (!conflicts.includes(row) || from - row.start >= 85) && <span>{timeRange(row.start, row.end)}</span>}
                       </>}
@@ -200,7 +197,7 @@ export default function AvailabilityGrid({ data, form, conflicts, disabled, onPi
           <span className="legend-item" key={kind}><span className={'legend-swatch ' + kind} aria-hidden="true" />{label}</span>
         ))}
       </div>
-      {detail && bookings.includes(detail) && <BookingDialog title={detail.shared_session ? 'Shared class' : detail.section_name} rows={participants(detail)}
+      {detail && bookings.includes(detail) && <BookingDialog title={detail.section_name} rows={participants(detail)}
         conflicts={conflicts} onClose={() => setDetail(null)} />}
       {outside.length > 0 && <div className="outside-week">
         <strong>Outside displayed hours</strong>

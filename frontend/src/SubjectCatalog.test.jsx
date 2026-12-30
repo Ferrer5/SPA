@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import SubjectCatalog from './SubjectCatalog'
 import SubjectImport from './SubjectImport'
 import ImportPreview from './ImportPreview'
-import { columns, subjectRows, subjectValues } from './subjectFields'
+import { columns, catalogColumns, subjectRows, subjectValues } from './subjectFields'
 
 const rates = { lec_minutes_per_unit: 60, lab_minutes_per_unit: 180 }
 const sample = { id: 1, code: 'CC 112L', title: 'Programming (Lab)', subcode: 'Private-42',
@@ -51,7 +51,9 @@ describe('Director Subjects', () => {
     expect(columns.map(([,label])=>label)).toEqual(['Subject code','Descriptive title','Total units',
       'Subject LAB','LAB units','Subject LEC','LEC units','LEC hours','LAB hours'])
     const header = html.split('<thead>')[1].split('</thead>')[0]
-    const positions = columns.map(([,label]) => header.indexOf(label))
+    expect(header).not.toMatch(/LAB|LEC/)
+    expect(catalogColumns.map(([,label])=>label)).toEqual(['Subject code','Descriptive title','Units','Weekly hours'])
+    const positions = catalogColumns.map(([,label]) => header.indexOf(label))
     expect(positions.every((pos,i) => pos >= 0 && (!i || pos > positions[i-1]))).toBe(true)
   })
 

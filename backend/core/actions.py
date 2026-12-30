@@ -13,7 +13,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from . import views
-from .director import Conflict, check_booked_instructor, draft, editable, protect_bookings, record
+from .director import Conflict, draft, editable, protect_bookings, record
 from .models import (
     BreakPeriod, Curriculum, CurriculumSubject, DirectorActivity,
     Meeting, Program, RecycledRecord, Room, SchedulingSettings, SchoolYear,
@@ -22,6 +22,7 @@ from .models import (
 from .serializers import CurriculumCreateSerializer, CurriculumSerializer, SchoolYearSerializer, effective_code
 from .signatories import ROLES, select_signatories
 from .subject_files import subject_workbook
+from .teams import edit_teacher_assignments, set_team, team_entry, team_rows
 
 RESOURCES = {'teachers': Teacher, 'rooms': Room, 'subjects': Subject}
 
@@ -44,6 +45,7 @@ def summary(year):
     items = CurriculumSubject.objects.filter(curriculum__in=sections)
     meetings = Meeting.objects.filter(curriculum_subject__in=items)
     instructors = set(meetings.values_list('instructor_id', flat=True))
+    instructors.update(items.values_list('additional_assignments__teacher_id', flat=True))
     for field in ['lec_instructor_id', 'lab_instructor_id']:
         instructors.update(items.values_list(field, flat=True))
     return {
@@ -129,8 +131,8 @@ def year_action(year, action, data):
 
 def recycle(section):
     if Meeting.objects.filter(curriculum_subject__curriculum=section).exists() or (
-            SharedTeachingSessionParticipant.objects.filter(curriculum=section).exists()):
-        raise Conflict('Remove or reset meetings before deleting this draft. Review any shared sessions first.')
+            SharedTeachingSessionParticipant.objects.exclude(shared_session__authorization_status='Archived').filter(curriculum=section).exists()):
+        raise Conflict('Remove or reset meetings before deleting this draft. Review any legacy links first.')
     def snapshot(obj, exclude):
         result = {}
         for field in obj._meta.concrete_fields:
@@ -140,7 +142,8 @@ def recycle(section):
         return result
     RecycledRecord.objects.create(kind='draft', label=section.name, snapshot={
         'section': snapshot(section, []),
-        'items': [snapshot(item, ['curriculum']) for item in section.curriculum_subjects.all()],
+        'items': [dict(snapshot(item, ['curriculum']), additional=list(
+            item.additional_assignments.values('component', 'teacher_id'))) for item in section.curriculum_subjects.all()],
     })
     section.delete()
 
@@ -164,11 +167,19 @@ def recover(pk):
         if not Teacher.objects.filter(pk=data['section']['adviser_id'], is_active=True).exists():
             raise Conflict('Reactivate the adviser first.')
         teachers = {item[field] for item in data['items'] for field in ('lec_instructor_id', 'lab_instructor_id')}
-        if Teacher.objects.filter(pk__in=teachers, is_active=False).exists():
+        teachers.update(link['teacher_id'] for item in data['items'] for link in item.get('additional', []))
+        teachers.discard(None)
+        if Teacher.objects.filter(pk__in=teachers, is_active=True).count() != len(teachers):
             raise Conflict('Reactivate the assigned instructors first.')
+        room_id = data['section'].get('default_room_id')
+        if room_id and not Room.objects.filter(pk=room_id, is_active=True).exists():
+            data['section']['default_room_id'] = None
         section = Curriculum.objects.create(**data['section'])
         for item in data['items']:
-            CurriculumSubject.objects.create(curriculum=section, **item)
+            additional = item.pop('additional', [])
+            restored = CurriculumSubject.objects.create(curriculum=section, **item)
+            for link in additional:
+                restored.additional_assignments.create(**link)
     deleted.delete()
     return f'Restored {deleted.label}.'
 
@@ -180,21 +191,50 @@ def save_signatories(section, data):
     serializer.save(**select_signatories(serializer.validated_data))
 
 
-def save_instructors(section, data):
+def save_instructors(section, data, request):
     assignments = data.get('assignments')
     if not isinstance(assignments, dict) or not assignments:
         raise ValidationError({'detail': 'Choose at least one subject.'})
     for pk, values in assignments.items():
         item = get_object_or_404(section.curriculum_subjects, pk=identifier(pk))
-        if not isinstance(values, dict):
+        if not isinstance(values, dict) or not values or set(values) - {'lec', 'lab'}:
             raise ValidationError({'detail': 'Invalid assignment.'})
-        for kind in ('lec', 'lab'):
-            if kind not in values or not item.required_minutes(kind.upper()):
-                continue
-            teacher = get_object_or_404(Teacher, pk=identifier(values[kind]), is_active=True) if values[kind] else None
-            check_booked_instructor(item, kind.upper(), teacher)
-            setattr(item, kind + '_instructor', teacher)
-        item.save(update_fields=['lec_instructor', 'lab_instructor'])
+        for kind, value in values.items():
+            if not isinstance(value, list):
+                if len(item.instructor_ids(kind.upper())) > 1:
+                    raise Conflict('Select the complete instructor team.')
+                value = [] if value in (None, '') else [identifier(value)]
+            set_team(request, item, kind.upper(), value)
+
+
+def section_room(section, action, data):
+    sections = views.check_draft_version(section, data.get('digest'))
+    if action == 'default-room' and 'room' in data and data['room'] is None:
+        section.default_room = None
+        section.save(update_fields=['default_room'])
+        return f'Default room cleared for {section.name}. Existing meetings are unchanged.'
+    room = Room.objects.select_for_update().filter(pk=identifier(data.get('room')), is_active=True).first()
+    if not room:
+        raise Conflict('This room is unavailable. Refresh the room list and choose an active room.')
+    if data.get('room_name', room.name) != room.name:
+        raise Conflict('The room was renamed. Check the new name before continuing.')
+    if action == 'default-room':
+        section.default_room = room
+        section.save(update_fields=['default_room'])
+        return f'{room.name} saved as the default for {section.name}.'
+
+    if section.default_room_id != room.pk:
+        raise Conflict('The default room changed. Reopen the curriculum before moving meetings.')
+    # Lock only reviewed, independent meetings in this draft. Validate the
+    # proposed timetable before the single write in the director transaction.
+    candidates = Meeting.objects.select_for_update().filter(
+        curriculum_subject__curriculum=section, shared_session__isnull=True).exclude(room=room)
+    ids = {m.pk for m in selected(candidates, data.get('meetings'))}
+    views.validate_room_moves(sections, ids, room)
+    count = Meeting.objects.filter(pk__in=ids, shared_session__isnull=True).update(room=room)
+    if count != len(ids):
+        raise Conflict('The schedule changed. No meetings moved.')
+    return f'Moved {count} {"meeting" if count == 1 else "meetings"} in {section.name} to {room.name}.'
 
 
 def section_action(action, data, request):
@@ -217,8 +257,10 @@ def section_action(action, data, request):
             section.save(update_fields=['status'])
             continue
         draft(section)
-        if action == 'details' or (action == 'instructors' and 'digest' in data):
+        if action in ('details', 'instructors'):
             views.check_draft_version(section, data.get('digest'))
+        if action in ('default-room', 'apply-room'):
+            return section_room(section, action, data)
         if action == 'publish':
             state = views._director_curriculum_data(section)
             if not state['publish_ready'] or not views._curriculum_is_complete(section):
@@ -232,8 +274,8 @@ def section_action(action, data, request):
                 raise Conflict('The schedule changed. Review the meetings before resetting.')
             meetings = Meeting.objects.filter(curriculum_subject__curriculum=section)
             if meetings.filter(shared_session__isnull=False).exists() or (
-                    SharedTeachingSessionParticipant.objects.filter(curriculum=section).exists()):
-                raise Conflict('Resolve shared sessions before resetting this schedule.')
+                    SharedTeachingSessionParticipant.objects.exclude(shared_session__authorization_status='Archived').filter(curriculum=section).exists()):
+                raise Conflict('Resolve legacy meeting links before resetting this schedule.')
             meetings.delete()
         elif action == 'delete':
             recycle(section)
@@ -248,7 +290,7 @@ def section_action(action, data, request):
         elif action == 'signatories':
             save_signatories(section, data)
         elif action == 'instructors':
-            save_instructors(section, data)
+            save_instructors(section, data, request)
         else:
             raise ValidationError({'detail': 'Invalid curriculum action.'})
     return 'Updated ' + ', '.join(row.name for row in rows) + '.'
@@ -256,26 +298,28 @@ def section_action(action, data, request):
 
 def resource_scope(kind, pk, term):
     lookup = 'teacher_id' if kind == 'teachers' else 'room_id'
-    bookings = Meeting.objects.filter(curriculum_subject__curriculum__semester=term,
-                                      **{'instructor_id' if kind == 'teachers' else 'room_id': pk})
+    involved = Q(instructor_id=pk) if kind == 'teachers' else Q(room_id=pk)
+    bookings = Meeting.objects.filter(involved, curriculum_subject__curriculum__semester=term)
     return bookings, UnavailablePeriod.objects.filter(semester=term, **{lookup: pk})
 
 
-def resource_report(kind, pk, term):
+def resource_report(kind, pk, term, *, offer_subjects=False):
     bookings, limits = resource_scope(kind, pk, term)
-    base = CurriculumSubject.objects.filter(curriculum__semester=term)
-    assignments = []
+    assignments, choices = [], []
     if kind == 'teachers':
-        for item in base.filter(Q(lec_instructor_id=pk) | Q(lab_instructor_id=pk) | Q(meetings__instructor_id=pk)
-                                ).select_related('curriculum').prefetch_related('meetings').distinct():
-            for component in ('lec', 'lab'):
-                if getattr(item, component + '_instructor_id') == pk or any(
-                        m.component.lower() == component and m.instructor_id == pk for m in item.meetings.all()):
-                    assignments.append({
-                        'id': item.pk, 'section': item.curriculum.name, 'code': effective_code(item),
-                        'component': component.upper(), 'units': getattr(item, 'copied_' + component + '_units'),
-                        'minutes': item.required_minutes(component.upper()), 'status': item.curriculum.status,
-                    })
+        subjects = team_rows(term)
+        if not offer_subjects:
+            subjects = subjects.filter(Q(lec_instructor_id=pk) | Q(lab_instructor_id=pk) |
+                                       Q(additional_assignments__teacher_id=pk) | Q(meetings__instructor_id=pk)).distinct()
+        for item in subjects:
+            for component in ('LEC', 'LAB'):
+                if not item.required_minutes(component):
+                    continue
+                entry = team_entry(item, component, pk)
+                if pk in entry['instructors'] or entry['booked']:
+                    assignments.append(entry)
+                if offer_subjects and entry['status'] == 'Draft':
+                    choices.append(entry)
     rows = [{
         'id': m.pk, 'day': m.day, 'start': views._time_to_minutes(m.start_time),
         'end': views._time_to_minutes(m.end_time), 'instructor': str(m.instructor), 'room': str(m.room),
@@ -284,7 +328,7 @@ def resource_report(kind, pk, term):
         'shared': m.shared_session_id,
     } for m in bookings.select_related('curriculum_subject__curriculum', 'room', 'instructor')]
     return {
-        'meetings': rows, 'assignments': assignments,
+        'meetings': rows, 'assignments': assignments, 'choices': choices,
         'blocks': [{'id': p.pk, 'day': p.day, 'start': views._time_to_minutes(p.start_time),
                     'end': views._time_to_minutes(p.end_time)} for p in limits],
         'breaks': list(BreakPeriod.objects.values('class_type', 'break_name', 'start_time', 'end_time')),
@@ -298,12 +342,14 @@ class Interval(serializers.Serializer):
     end_time = serializers.TimeField()
 
 
-def resource_change(kind, action, data):
+def resource_change(kind, action, data, request):
     pk = identifier(data.get('id'))
     term = get_object_or_404(Semester, pk=identifier(data.get('term')))
     editable(term.school_year)
     model = RESOURCES[kind]
     source = get_object_or_404(model.objects.select_for_update(), pk=pk)
+    if kind == 'teachers' and action == 'assign':
+        return edit_teacher_assignments(request, term, source, data.get('changes'))
     bookings, limits = resource_scope(kind, pk, term)
     if action == 'unblock':
         get_object_or_404(limits, pk=identifier(data.get('block'))).delete()
@@ -317,7 +363,7 @@ def resource_change(kind, action, data):
             raise ValidationError({'detail': 'Choose whole minutes and an end after the start.'})
         lookup = dict(day=values['day'], start_time__lt=end, end_time__gt=start)
         if bookings.filter(**lookup).exists() or limits.filter(**lookup).exists():
-            raise Conflict('This time overlaps an existing booking or unavailable period.')
+            raise Conflict('This time overlaps a scheduled class or an unavailable period.')
         field = 'teacher' if kind == 'teachers' else 'room'
         UnavailablePeriod.objects.create(semester=term, **{field: source}, **values)
         return f'Unavailable period added for {source}.'
@@ -327,7 +373,7 @@ def resource_change(kind, action, data):
     if target == source:
         raise ValidationError({'detail': 'Select a different destination.'})
     if kind == 'teachers':
-        # Transfer an entire component, including assignments that have no meetings yet.
+        # Transfer only this teacher’s assignment and their meetings for each selected component.
         components = data.get('components')
         if not isinstance(components, list) or not components:
             raise ValidationError({'detail': 'Select classes to reassign.'})
@@ -336,15 +382,17 @@ def resource_change(kind, action, data):
                 raise ValidationError({'detail': 'Invalid component selection.'})
             item = get_object_or_404(CurriculumSubject, pk=identifier(pair[0]), curriculum__semester=term)
             draft(item.curriculum)
-            field = pair[1].lower() + '_instructor'
-            rows = item.meetings.filter(component=pair[1])
-            if getattr(item, field + '_id') not in (None, source.pk) or rows.exclude(instructor=source).exists():
-                raise Conflict('This class has other instructors. Review its meetings first.')
-            if getattr(item, field + '_id') != source.pk and not rows.exists():
-                raise Conflict('The instructor assignment changed. Refresh and retry.')
-            setattr(item, field, target)
-            item.save(update_fields=[field])
-            for meeting in rows:
+            component = pair[1]
+            entry = team_entry(item, component, source.pk)
+            review = data.get('review')
+            if not isinstance(review, dict) or review.get(f'{item.pk}/{component}') != entry['revision']:
+                raise Conflict('The reviewed assignments or meetings changed. Reopen the transfer and try again.')
+            team = entry['instructors']
+            if source.pk not in team or entry['shared']:
+                raise Conflict('Review the assigned instructors and any shared meetings first.')
+            team = list(dict.fromkeys(target.pk if pk == source.pk else pk for pk in team))
+            set_team(request, item, component, team, transferring=True)
+            for meeting in item.meetings.filter(component=component, instructor=source):
                 transfer_meeting(meeting, 'instructor', target)
     else:
         for meeting in selected(bookings, data.get('ids')):
@@ -355,10 +403,12 @@ def resource_change(kind, action, data):
 
 def transfer_meeting(meeting, field, target):
     if views._requires_group_edit(meeting):
-        raise Conflict('Use the shared session editor to transfer shared classes.')
+        raise Conflict('Review legacy meeting links before transferring.')
     proposed, error = views._parse_meeting_payload({field: target.pk}, meeting.curriculum_subject, meeting)
     if error:
         raise Conflict(error)
+    if field == 'instructor':
+        views.overlaps.clear(meeting)
     setattr(meeting, field, getattr(proposed, field))
     meeting.save(update_fields=[field])
 
@@ -367,9 +417,12 @@ def usage(subjects):
     rates = SchedulingSettings.load()
     rows = []
     for item in CurriculumSubject.objects.filter(subject__in=subjects).select_related(
-            'curriculum__semester__school_year', 'lec_instructor', 'lab_instructor').prefetch_related('meetings__instructor'):
-        teachers = {str(m.instructor) for m in item.meetings.all()}
-        teachers.update(str(t) for t in [item.lec_instructor, item.lab_instructor] if t)
+            'curriculum__semester__school_year', 'lec_instructor', 'lab_instructor').prefetch_related(
+                'meetings__instructor', 'additional_assignments__teacher'):
+        team = {t.pk: str(t) for c in ('LEC', 'LAB') for t in item.instructors_for(c)}
+        team.update({m.instructor_id: str(m.instructor) for m in item.meetings.all()})
+        teachers = [name if list(team.values()).count(name) == 1 else f'{name} (T-{pk:03d})'
+                    for pk, name in team.items()]
         year = item.curriculum.semester.school_year
         rows.append({
             'id': item.pk, 'code': effective_code(item), 'section': item.curriculum.name, 'term': str(item.curriculum.semester),
@@ -479,7 +532,8 @@ def report(kind, params):
         return usage([get_object_or_404(Subject, pk=pk)])
     if kind in ('teachers', 'rooms'):
         get_object_or_404(RESOURCES[kind], pk=pk)
-        return resource_report(kind, pk, get_object_or_404(Semester, pk=identifier(params.get('term'))))
+        return resource_report(kind, pk, get_object_or_404(Semester, pk=identifier(params.get('term'))),
+                               offer_subjects=params.get('action') == 'assign')
     if kind in ('programs', 'class-types'):
         scope = {'program_id' if kind == 'programs' else 'class_type_id': pk}
         return [{'name': c.name, 'term': str(c.semester), 'status': c.status, 'id': c.pk}
@@ -506,7 +560,7 @@ def perform(kind, action, data, request):
         model.objects.filter(pk__in=ids).update(is_active=action == 'activate')
         return f'Updated {len(rows)} records.'
     if kind in ('teachers', 'rooms'):
-        return resource_change(kind, action, data)
+        return resource_change(kind, action, data, request)
     if kind == 'subjects' and action == 'hours':
         return refresh_hours(data)
     raise ValidationError({'detail': 'Unknown action.'})
@@ -530,7 +584,7 @@ def actions(request, kind):
             description = result + (' IDs ' + ', '.join(map(str, ids)) if ids else '')
             record(request, kind + ' · ' + action, description)
             payload = {'detail': result}
-            if kind == 'curricula' and action in ('details', 'instructors'):
+            if kind == 'curricula' and action in ('details', 'instructors', 'default-room', 'apply-room'):
                 section = Curriculum.objects.get(pk=request.data['ids'][0])
                 payload['section'] = views._director_curriculum_data(section)
             return Response(payload)

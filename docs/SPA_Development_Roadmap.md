@@ -21,9 +21,9 @@ Also changed:
 - The sidebar keeps the three folders from the original request: School Year, Teachers, All Subjects. Rooms are added from the room dropdown, as in the analysis document.
 - P0 no longer repeats the analysis, ERD and tests. They already exist. P0 only confirms open questions and collects reference files.
 - TC-12 moved from P2 to P3. TC-41 added to P1.
-- The 1 LEC unit = 1 hour and 1 LAB unit = 3 hours rule is confirmed by the owner. All 98 subjects in the workbook follow it.
+- The default rates are one hour per LEC unit and three per LAB unit. The director can configure both rates.
 - LEC and LAB may have different instructors (DEC-06). Each component assignment is independent.
-- Combined classes are authorized shared teaching sessions, not independent overlapping meetings (DEC-04).
+- Independent meetings and explicit instructor overlap approval supersede combined classes under DEC-04.
 - The end time is calculated from the hours. The director changes only the length.
 - Day or Night is called "class type", not "program type".
 - TC-31 and the publishing rule now agree (DEC-11).
@@ -31,7 +31,17 @@ Also changed:
 
 ## 1. Objective and scope
 
-Build a web application for preparing and sharing the school's class schedules on the school network (LAN). The Campus Director chooses teachers, subjects, rooms, days and start times. SPA calculates the hours and end times, shows existing bookings, blocks conflicts, and produces the official **Program by Section PDF** for each curriculum. Students and teachers only view published schedules. They have no accounts.
+SPA helps the Campus Director prepare and publish accurate class and instructor timetables for one CTU campus per installation. The director chooses the subjects, assigned teachers, rooms, days and times. SPA calculates required hours, checks conflicts and produces the official **Program by Section** printout. Students and teachers can view only published schedules.
+
+### Current scheduling rules for Nad
+
+- Keep the five manual steps in order. Details → Subjects → Instructors → Schedule → Review. Publishing is a separate director decision. Keep all seven days visible.
+- The director may assign one or more instructors to a subject. Each meeting uses one assigned instructor. There is no workload cap or automatic scheduling.
+- Each section owns its meetings. Never merge classes, copy a peer's room or move another section during an edit. A default room prefills new meetings in that draft. Moving existing meetings requires a separate review.
+- Within a term, overlapping meetings always require different rooms and different sections. If an instructor overlaps, show both classes and require explicit director approval before saving. Check unavailable times, class hours, breaks and each component's remaining minutes again on save and publication.
+- Preserve separate section hours and printouts. The instructor timetable shows each class, and elapsed teaching time counts overlapping minutes once. Keep drafts out of public views.
+
+**Upgrade from 0015.** Back up the campus database before applying `0016_independent_meetings`. The migration archives old groups and keeps the original meetings, times, instructors, rooms and publication states. Only verified old links carry forward an instructor approval. A previous same-room collision requires a director to move one class to a free room or time before publishing again. Unpublish the affected section first if needed. Restore the backup to revert this data migration. Earlier stage reports describe historical behavior.
 
 ### Baseline workflow
 
@@ -65,12 +75,12 @@ Multiple campuses, schedule versions and revision history, audit log, faculty wo
 | DEC-01 | Scheduling approach | Approved. Manual plotting with automatic calculations and validation. Automatic generation is deferred. |
 | DEC-02 | Scope | Approved by the owner. One school, one director. Multi-campus and versioning are removed. |
 | DEC-03 | Terminology | The Director uses “Curriculums” and “class type”. The public page uses “Curriculum”, “Teachers” and “Shift”. |
-| DEC-04 | Shared teaching | The Director can authorize one combined classroom or a rotating instructor across distinct classrooms. Independent bookings still conflict. |
+| DEC-04 | Instructor overlap | A director can approve specific overlapping meetings in different sections and rooms. Each meeting is managed independently. |
 | DEC-05 | Day and night hours | Approved. Day runs from 07:00 to 19:00 and Night from 16:00 to 21:00 every day, Monday through Sunday. |
-| DEC-06 | Contact hours and teachers | Approved: 1 LEC unit = 1 hour per week, 1 LAB unit = 3 hours per week. LEC and LAB may have different instructors. |
+| DEC-06 | Contact hours and teachers | Campus conversion defaults are 60 minutes per LEC unit and 180 per LAB unit. Keep saved hours when rates change. LEC and LAB can have different instructors. |
 | DEC-07 | Public visibility | Approved for authorized LAN use: visitors may view Published curriculum and teacher schedules without accounts. Drafts and management pages remain protected; LAN deployment requires school authorization. |
 | DEC-08 | Official output | Approved: include LEC and LAB labels. Follow the latest official PDF and retain logos, header, grid, signatories, summary and footer. Use Legal portrait (8.5 x 14 inches). Public and draft copies have blank signature lines. Authorized director copies follow the signature workflow below. |
-| DEC-09 | School policies | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
+| DEC-09 | School policies | No class may overlap lunch from 12:00 to 13:00. Five consecutive teaching hours are allowed. There is no midyear semester. Room capacity remains flexible. There is no additional fixed maximum per meeting. Each meeting must last at least 30 whole minutes, including after an edit. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. |
 | DEC-10 | Import | PE and PATHFit subjects are distinct with independent codes, titles, units and scheduling records. Only the `Subjectcodes` sheet is imported. Preserve all 98 original workbook records and do not invent missing PATHFit records. |
 | DEC-11 | Published edits | Edit in place. A save that causes a conflict is refused. If an edit leaves required hours missing, the curriculum returns to Draft and leaves the public view. Changes to a complete schedule show on the homepage at once (TC-31). |
 | DEC-12 | Stack | Owner chose Django, Django REST Framework, MySQL and React. React with TypeScript is optional; use what the team knows. Pin versions in P1-01 after checking the environment. |
@@ -107,8 +117,9 @@ The [implemented schema](design/ERD.md) at 0007 on spa_dev and spa_test has 17 c
 | curricula | semester, optional program, class type, adviser (teacher), name, student count, status (Draft or Published). Unique name per semester. Optional major and assignment are printed on the section schedule |
 | curriculum_subjects | curriculum, subject, lec_instructor, lab_instructor, copied LEC and LAB units and hours. Unique per curriculum and subject |
 | meetings | curriculum subject, instructor, room, component (LEC or LAB), day of week, start time, end time. Independent meetings require conflict validation |
-| shared_teaching_sessions | type, instructor, common room for combined classes, component, day, interval, authorization status |
-| shared_teaching_session_participants | session, curriculum, curriculum subject, component, assigned room for rotations |
+| instructor_overlaps | Unique ordered meeting pair, approved scope, director, timestamp and legacy session ID when applicable |
+| shared_teaching_sessions | Archived groups retained for historical reference |
+| shared_teaching_session_participants | Historical participant and classroom links |
 | shared_session_authorizations | Original session ID, Director, time, operation and assignment history through dissolution or deletion (0007) |
 | signatories | Legacy role, name and position. No inferred assignments. |
 | Maker, Checker, Approver | Three separate histories. Each curriculum has three nullable protected links and six copied name and position fields. |
@@ -118,15 +129,15 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 ### Rules
 
-- Total units = LEC units + LAB units. Hours = LEC units x 1 + LAB units x 3. Hours are never typed.
+- Use campus conversion settings to calculate contact hours separately for LEC and LAB. Keep the saved values on selected subjects.
 - No. of Preparations = number of selected subject codes in the curriculum. A code with both LEC and LAB counts once. It is read-only.
-- There is no additional fixed maximum per meeting. Every individual, Combined Class and Rotating Instructor meeting must last at least 30 whole minutes, including edits and conversions. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. End must follow start.
-- LEC and LAB instructors are independent fields on `curriculum_subjects`. A meeting stores its actual instructor.
-- Two independent meetings clash when they are in the same semester and on the same day, `new_start < old_end` and `new_end > old_start`, and they share a teacher, a curriculum or a room. Authorized participants in the same shared teaching session are not independent overlaps. Touching times (one ends at 10:00, the next starts at 10:00) are allowed.
-- Each shared session has one instructor, semester, component, day and exact interval. Combined classes use one room. Rotations reserve each participant's classroom for the full interval. Every participating section receives all minutes. Instructor workload includes the interval once.
+- There is no additional fixed maximum per meeting. Each meeting must last at least 30 whole minutes, including after an edit. Start and end times retain minute precision. Weekly hours may be split unequally across days within the remaining LEC or LAB allowance, class hours, lunch exclusion and conflict rules. End must follow start.
+- Assign one or more eligible instructors per component. Each meeting stores one actual instructor.
+- On the same day and term, intervals overlap if `new_start < old_end` and `new_end > old_start`. Adjacent times are allowed. Overlaps for the same room or section always block saving and publishing.
+- Instructor approval applies to a specific pair of meetings. Recheck any change to the teacher, section, component, day or interval. A room-only move preserves approval if the new room is free.
 - **MySQL has no built-in overlap constraint.** The overlap check must be written in the Django code and run inside a database transaction (`transaction.atomic()`), locking the teacher, room and curriculum rows (`select_for_update`) before checking. The screen shading is only a guide. The server decides.
 - Draft and Published meetings both count for conflicts. A meeting being edited is left out of its own check.
-- A meeting cannot exceed the remaining hours of its component or the class type's time range. Meetings and shared sessions must leave 12:00 to 13:00 free every day.
+- Respect remaining component hours, Day or Night class hours, and the configured breaks.
 - Copy subject units into the curriculum when it is selected, so later edits to All Subjects do not change old schedules.
 - Publish only when every subject has all its LEC and LAB hours scheduled.
 
@@ -150,13 +161,13 @@ If the school later wants program names separate from class sections (BIT-CT and
 
 | Stage | ID | Scope | Status |
 | --- | --- | --- | --- |
-| A | CR-01 | Require one authorized shared session and matching participants for overlap exemptions | Accepted |
+| A | CR-01 | Original group integrity checks | Superseded by DEC-04 in 0016 |
 | A | CR-02 | Protect membership, group edits, removal, balances and publication | Accepted |
 | B | CR-07 | Protect scheduling and snapshot writes in Django Admin | Accepted |
 | C | CR-05 | Reopen meetings, edit safely and confirm deletion | Accepted |
 | D | CR-03 | Weekly availability grid and shading | Accepted |
 | D | CR-04 | Conflict warnings and schedule inspection | Accepted |
-| E | CR-06 | Confirm, convert and manage combined classes and rotating instructors, preserve authorization history and count shared teaching once | Accepted. Core 0007 verified on spa_dev and spa_test. |
+| E | CR-06 | Original combined and rotating group editor | Retired in 0016. See DEC-04. |
 | F | CR-08 | Admin labels, columns, search, filters and read-only role and authorization history | [CR-T14 passed](testing/Test_Matrix.md#stage-f-admin-usability). Owner accepted. |
 | G | CR-09 | [Reference and signatory reconciliation](P0_Review.md) and [pre-deployment checklist](Pre_Deployment.md) | Owner accepted. |
 
@@ -252,8 +263,8 @@ Keep TC-01 to TC-57 with the same IDs. Change an expectation only with a written
 | SCH-01 | LEC and LAB of one subject may be assigned to different instructors and must not be confused in remaining-hour calculations. |
 | SCH-02 | Saturday and Sunday classes, and overlapping Day and Night classes, are checked by actual times. |
 | SCH-03 | Two tabs saving conflicting meetings at the same time: only one succeeds. |
-| SCH-04 | Only verified members of the same authorized session may share an instructor interval. Only combined classes can also share a room. |
-| SCH-05 | An edit that leaves a Published curriculum incomplete returns it to Draft and removes it from the public view. |
+| SCH-04 | Reject same-room or same-section overlap. Require explicit approval per pair for an instructor overlap across different rooms and sections. |
+| SCH-05 | The director must unpublish a section before editing its meetings. Other sections stay unchanged. |
 | IMP-01 | A bad import preview changes nothing. A confirmed import is all-or-nothing and lists row errors. |
 | IMP-02 | Importing again does not create duplicates or silently overwrite. |
 | PDF-01 | Paper size, fonts, positions, logos, borders, signatories, summary and page fit match the approved template. |
@@ -338,8 +349,8 @@ archived year preserves its previous lock setting.
   hours. Bookings, instructor assignments and weekly restrictions stay behind.
 - Use **Assign instructors** for lecture and lab before plotting. Meeting
   forms start with those choices. Use the teacher and room actions to transfer
-  draft classes. Weekly restrictions apply only to the selected term. Manage
-  shared classes through the shared session editor.
+  draft classes. Weekly restrictions apply only to the selected term. Use
+  **Review instructor overlap** to check both classes before approval.
 - Review the selected draft sections before publishing. Unpublish a section
   to edit it in the director workspace. Reset clears ordinary meetings and
   cannot be undone. Drafts without meetings can be deleted and restored.
@@ -426,7 +437,7 @@ Open **Curriculums**, choose the year and term, then open a saved section or sel
 
 1. **Details** saves the section, class type, adviser and print signatories together.
 2. **Subjects** allows selection across searches and pages. New selections use the campus conversion rates. Existing selections retain their saved hours. Review affected assignments and meetings before confirming a removal.
-3. **Instructors** supports separate LEC and LAB assignments and partial draft saves. The optional workload comparison applies to this view only. The projected load sums assigned hours per section. The Teachers report counts a shared booking once in booked time.
+3. **Instructors** supports instructor teams and partial draft saves. Choose one assigned instructor per meeting. Scheduled teaching time counts overlapping minutes once.
 4. **Schedule** becomes editable after all required components have instructors. Choose a component and an empty slot, or open a saved meeting to edit it. Meetings save individually. Timetables keep Monday through Sunday visible, including empty days.
 5. **Review** shows nine checks before publication. Review the curriculum details, subjects, assigned instructors, required weekly hours, instructor conflicts, room conflicts, section conflicts, break period conflicts and signatories. Weekly hours must match separately for each subject’s LEC and LAB components. A matching total can still have an outstanding component.
 
@@ -436,4 +447,4 @@ Use **Review** beside an issue to return to the relevant step. **Recheck** loads
 
 In School Year, Teachers, Rooms and School Settings, **Add** opens a new entry. **Edit** opens the selected record. **Cancel** discards the form without saving. Review linked records before removing an item. Protected records remain unavailable for removal.
 
-When another tab changes a draft, reopen it before retrying the change. This workflow uses the existing database schema.
+When another tab changes a draft, reopen it before retrying the change. Apply the current migrations before using this workflow.

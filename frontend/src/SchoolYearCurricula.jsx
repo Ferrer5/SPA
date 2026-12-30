@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { scheduleLabels } from './curriculumFlow'
 import { CheckIcon, FolderIcon, PlusIcon, SearchIcon, WarnIcon } from './icons'
 
 function readiness(row) {
@@ -16,8 +17,6 @@ function readiness(row) {
   }
   return null
 }
-
-const labels = { empty: 'No schedule yet', partial: 'Partly scheduled', complete: 'Schedule ready' }
 
 function CurriculumCard({ row, state, type, onOpen }) {
   const ready = state === 'complete'
@@ -37,7 +36,7 @@ function CurriculumCard({ row, state, type, onOpen }) {
       </span>
       <span className={ready ? 'schedule-state ready' : 'schedule-state warning'}>
         {ready ? <CheckIcon /> : <WarnIcon />}
-        {labels[state] ?? 'Schedule status unavailable'}
+        {scheduleLabels[state] ?? 'Schedule status unavailable'}
       </span>
     </button>
   )

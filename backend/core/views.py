@@ -4,7 +4,7 @@ from django.contrib.auth import authenticate, login, logout, get_user_model
 from django.core.cache import cache
 from django.core import signing
 from django.db import transaction, IntegrityError
-from django.db.models import Count, Q
+from django.db.models import Count, Q, prefetch_related_objects
 from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Cast
 from django.db import models
@@ -25,7 +25,7 @@ from django.shortcuts import get_object_or_404, render
 from rest_framework.exceptions import NotFound, ValidationError
 
 from .review import validation
-from . import signature_images
+from . import overlaps, signature_images
 from .print_assets import asset_uri, print_assets
 from .director import (
     Conflict, check_booked_instructor, draft, managed_write, protect_bookings, protect_signed_print, record,
@@ -33,7 +33,7 @@ from .director import (
 from .subject_files import parse_subjectcodes as _parse_subjectcodes, subject_workbook
 from .signatories import defaults_for, select_signatories, snapshots
 from .models import (
-    CTU_SCHOOL_NAME, MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
+    AdditionalInstructor, InstructorOverlap, CTU_SCHOOL_NAME, MIN_DURATION_ERROR, MIN_MEETING_MINUTES,
     BreakPeriod, Program, RecycledRecord, SchedulingSettings, UnavailablePeriod,
     break_overlap_error, hours_from_minutes, format_hours,
     ClassType,
@@ -45,9 +45,7 @@ from .models import (
     Semester,
     Signatory,
     SignatoryAssignment,
-    SharedTeachingSession,
     SharedTeachingSessionParticipant,
-    SharedSessionAuthorization,
     Meeting,
     Subject,
     Teacher,
@@ -66,8 +64,6 @@ from .serializers import (
     CurriculumSerializer,
     CurriculumSubjectSerializer,
     MeetingSerializer,
-    SharedTeachingSessionSerializer,
-    SharedSessionInput,
     SchoolYearSerializer,
     SemesterSerializer,
     TeacherSerializer,
@@ -257,7 +253,7 @@ def public_curriculum_detail(request, curriculum_id):
         ).get(pk=curriculum_id, status='Published', **_semester_filter(request))
     except Curriculum.DoesNotExist:
         return Response({'detail': 'Published curriculum not found.'}, status=404)
-    data = CurriculumSerializer(curriculum).data
+    data = CurriculumSerializer(curriculum, context={'public_schedule': True}).data
     data['meetings'] = ChecklistMeetingSerializer(
         Meeting.objects.filter(
             curriculum_subject__curriculum=curriculum,
@@ -289,38 +285,19 @@ def _teacher_rows(request, teacher_id, *, printing=False):
     teacher = get_object_or_404(Teacher, pk=teacher_id, is_active=True)
     meetings = _published_meetings(filters).filter(instructor=teacher).select_related(
         'curriculum_subject__curriculum__semester__school_year', 'room', 'shared_session',
-    ).prefetch_related('shared_session__participants')
+    )
     weekdays = dict((name, index) for index, (name, _) in enumerate(Meeting.DAY_CHOICES))
     rows = sorted(meetings, key=lambda m: (weekdays.get(m.day, 7), m.start_time, m.pk))
     if not rows:
         raise NotFound('No published meetings for this teacher in the requested schedules.')
-    # Group only the already publication-filtered meetings. A hidden section
-    # must never enter the output through a reverse participant lookup.
-    groups = {}
+    # Each published section owns one row, even during an approved instructor overlap.
+    result = []
     for meeting in rows:
         item = meeting.curriculum_subject
-        session = meeting.shared_session
-        key = ('meeting', meeting.pk)
-        if session:
-            participant = next((p for p in session.participants.all() if p.curriculum_subject_id == item.pk), None)
-            if _matches_session(meeting, session, participant):
-                key = ('session', session.pk, item.curriculum.semester_id)
-        groups.setdefault(key, []).append(meeting)
-    result = []
-    for group in groups.values():
-        first = group[0]
-        row = dict(MeetingSerializer(first).data)
-        row.update(
-            section=' / '.join(m.curriculum_subject.curriculum.name for m in group),
-            code=' / '.join(dict.fromkeys(m.curriculum_subject.copied_subject_code for m in group)),
-            title=' / '.join(dict.fromkeys(m.curriculum_subject.copied_subject_title for m in group)),
-            room_name=' / '.join(dict.fromkeys(m.room.name for m in group)),
-            arrangement=first.shared_session.get_session_type_display() if first.shared_session_id else '',
-            semester=first.curriculum_subject.curriculum.semester_id,
-            minutes=_time_to_minutes(first.end_time) - _time_to_minutes(first.start_time),
-            assignments=[{'section': m.curriculum_subject.curriculum.name, 'room': m.room.name,
-                          'code': m.curriculum_subject.copied_subject_code} for m in group],
-        )
+        row = dict(MeetingSerializer(meeting).data)
+        row.update(section=item.curriculum.name, code=effective_code(item), title=item.copied_subject_title,
+                   room_name=meeting.room.name, semester=item.curriculum.semester_id,
+                   minutes=_time_to_minutes(meeting.end_time) - _time_to_minutes(meeting.start_time))
         result.append(row)
     return teacher, result, rows[0].curriculum_subject.curriculum.semester if rows else None
 
@@ -330,7 +307,7 @@ def _teacher_rows(request, teacher_id, *, printing=False):
 def public_teacher_schedule(request, teacher_id):
     teacher, rows, _ = _teacher_rows(request, teacher_id)
     return Response({'teacher': TeacherSerializer(teacher).data, 'meetings': rows,
-                     'workload_minutes': sum(row['minutes'] for row in rows)})
+                     'workload_minutes': overlaps.teaching_minutes(rows)})
 
 
 @api_view(['GET'])
@@ -1095,6 +1072,11 @@ def public_curriculum_print(request, curriculum_id):
 
 def _assign_subject(curriculum, subject, instructors=None):
     instructors = instructors or {}
+    if not subject.lec_units and not subject.lab_units:
+        raise ValidationError({'detail': f'{subject.code} needs units before it can be added to a curriculum.'})
+    for kind in ('lec', 'lab'):
+        if instructors.get(kind + '_instructor') and not getattr(subject, kind + '_units'):
+            raise ValidationError({'detail': f'{kind.upper()} has no required hours.'})
     rates = SchedulingSettings.load()
     return CurriculumSubject.objects.create(
         curriculum=curriculum, subject=subject,
@@ -1112,21 +1094,22 @@ REMOVAL_SALT = 'curriculum-subject-removal'
 
 def _review_removals(request, curriculum, selection, baseline, removed):
     ids = [item.pk for item in removed]
-    if SharedTeachingSessionParticipant.objects.select_for_update().filter(curriculum_subject_id__in=ids).exists():
-        return Response({'detail': 'Update the shared session before removing a participating subject.'}, status=409)
+    if SharedTeachingSessionParticipant.objects.select_for_update().exclude(shared_session__authorization_status='Archived').filter(curriculum_subject_id__in=ids).exists():
+        return Response({'detail': 'Review the legacy records before removing this subject.'}, status=409)
     meetings = list(Meeting.objects.select_for_update().filter(
         curriculum_subject_id__in=ids).order_by('pk'))
     if any(row.shared_session_id for row in meetings):
-        return Response({'detail': 'Update the shared session before removing a participating subject.'}, status=409)
+        return Response({'detail': 'Review the legacy records before removing this subject.'}, status=409)
+    prefetch_related_objects(removed, 'lec_instructor', 'lab_instructor', 'additional_assignments__teacher')
     counts = Counter(row.curriculum_subject_id for row in meetings)
     affected = [{
         'code': effective_code(item), 'title': item.copied_subject_title or item.subject.title,
         'meeting_count': counts[item.pk],
-        'teacher_count': len({item.lec_instructor_id, item.lab_instructor_id} - {None}),
+        'teacher_count': len(set(item.instructor_ids('LEC') + item.instructor_ids('LAB'))),
     } for item in removed]
     # Bind consent to the exact assignments and bookings, including edits that leave counts unchanged.
     review = [request.user.pk, curriculum.pk, curriculum.status, baseline, sorted(selection), affected,
-              [[item.pk, item.lec_instructor_id, item.lab_instructor_id] for item in removed],
+              [[item.pk, item.instructor_ids('LEC'), item.instructor_ids('LAB')] for item in removed],
               [[m.pk, m.curriculum_subject_id, m.instructor_id, m.room_id, m.day, m.component,
                 m.start_time.isoformat(), m.end_time.isoformat()] for m in meetings]]
     token = request.data.get('confirmation')
@@ -1143,8 +1126,10 @@ def _review_removals(request, curriculum, selection, baseline, removed):
 
 def check_draft_version(section, digest):
     draft(section)
-    if digest != _director_curriculum_data(section)['schedule_digest']:
+    sections = _readiness_curricula(semester_id=section.semester_id)
+    if digest != _director_curriculum_data(section, sections=sections)['schedule_digest']:
         raise Conflict('This draft changed. Reopen the curriculum before saving.')
+    return sections
 
 
 @api_view(['PUT'])
@@ -1206,7 +1191,9 @@ def curriculum_subject_list_create(request, curriculum_id):
     except Curriculum.DoesNotExist:
         return Response({'detail': 'Curriculum not found.'}, status=404)
     if request.method == 'GET':
-        subjects = CurriculumSubject.objects.filter(curriculum=curriculum).select_related('subject')
+        subjects = CurriculumSubject.objects.filter(curriculum=curriculum).select_related(
+            'subject', 'lec_instructor', 'lab_instructor').prefetch_related(
+                'meetings', 'additional_assignments__teacher')
         return Response(CurriculumSubjectSerializer(subjects, many=True).data)
     with transaction.atomic():
         curriculum = Curriculum.objects.select_for_update().get(pk=curriculum_id)
@@ -1234,11 +1221,11 @@ def curriculum_subject_detail(request, item_id):
     if request.method == 'GET':
         return Response(CurriculumSubjectSerializer(item).data)
     changes_snapshot = any(key in request.data for key in CurriculumSubjectSerializer.Meta.read_only_fields)
-    if SharedTeachingSessionParticipant.objects.filter(curriculum_subject=item).exists() or item.meetings.filter(shared_session__isnull=False).exists():
+    if SharedTeachingSessionParticipant.objects.exclude(shared_session__authorization_status='Archived').filter(curriculum_subject=item).exists() or item.meetings.filter(shared_session__isnull=False).exists():
         if request.method == 'DELETE' or changes_snapshot:
-            return Response({'detail': 'Update the shared session before changing this subject.'}, status=409)
+            return Response({'detail': 'Review the legacy records before changing this subject.'}, status=409)
     if request.method == 'DELETE':
-        if (item.lec_instructor_id or item.lab_instructor_id
+        if (item.lec_instructor_id or item.lab_instructor_id or item.additional_assignments.exists()
                 or item.meetings.exists() or 'confirmation' in request.data):
             assignments = item.curriculum.curriculum_subjects.order_by('pk')
             baseline = [[row.pk, row.subject_id] for row in assignments]
@@ -1255,7 +1242,14 @@ def curriculum_subject_detail(request, item_id):
     for component in ('LEC', 'LAB'):
         field = component.lower() + '_instructor'
         if field in serializer.validated_data:
-            check_booked_instructor(item, component, serializer.validated_data[field])
+            teacher = serializer.validated_data[field]
+            if teacher and not item.required_minutes(component):
+                raise ValidationError({'detail': f'{component} has no required hours.'})
+            if item.additional_assignments.filter(component=component).exists():
+                raise Conflict('Manage the instructor team in the Instructors step.')
+            if getattr(item, field + '_id') and teacher != getattr(item, field):
+                check_draft_version(item.curriculum, request.data.get('digest'))
+            check_booked_instructor(item, component, teacher)
     saved = serializer.save()
     return Response(CurriculumSubjectSerializer(saved).data)
 
@@ -1314,39 +1308,6 @@ def _curriculum_is_complete(curriculum):
     return True
 
 
-SESSION_FIELDS = ('instructor_id', 'day', 'component', 'start_time', 'end_time')
-
-
-def _matches_session(meeting, session, participant):
-    return (
-        participant is not None
-        and session.authorization_status == 'Authorized'
-        and meeting.shared_session_id == participant.shared_session_id == session.pk
-        and meeting.curriculum_subject_id == participant.curriculum_subject_id
-        and meeting.curriculum_subject.curriculum_id == participant.curriculum_id
-        and participant.component == session.component
-        and ((session.session_type == 'combined' and participant.assigned_room_id is None
-              and meeting.room_id == session.room_id)
-             or (session.session_type == 'rotating' and session.room_id is None
-                 and meeting.room_id == participant.assigned_room_id))
-        and all(getattr(meeting, field) == getattr(session, field) for field in SESSION_FIELDS)
-    )
-
-
-def _authorized_shared_overlap(left, right):
-    if (not left.shared_session_id or left.shared_session_id != right.shared_session_id
-            or left.curriculum_subject_id == right.curriculum_subject_id
-            or left.curriculum_subject.curriculum_id == right.curriculum_subject.curriculum_id
-            or left.curriculum_subject.curriculum.semester_id != right.curriculum_subject.curriculum.semester_id):
-        return False
-    session = SharedTeachingSession.objects.filter(pk=left.shared_session_id, authorization_status='Authorized').first()
-    if session is None:
-        return False
-    participants = {p.curriculum_subject_id: p for p in session.participants.all()}
-    return all(_matches_session(m, session, participants.get(m.curriculum_subject_id))
-               for m in (left, right))
-
-
 def _booking_errors(meeting, periods):
     bounds = meeting.curriculum_subject.curriculum.class_type
     start, end = meeting.start_time, meeting.end_time
@@ -1367,15 +1328,17 @@ def _booking_errors(meeting, periods):
         yield 'hours', MIN_DURATION_ERROR
 
 
-def _invalid_assignments(meetings):
+def _invalid_assignments(meetings, *, reject_ids=()):
     """Check whole semesters in memory so external bookings also affect a folder."""
     invalid = defaultdict(lambda: defaultdict(set))
 
     def flag(meeting, check, reason):
         when = f'{meeting.day} {meeting.start_time:%H:%M}–{meeting.end_time:%H:%M}'
+        if meeting.pk in reject_ids:
+            raise Conflict(f'No meetings moved. {effective_code(meeting.curriculum_subject)} · {when} — {reason}')
         invalid[meeting.curriculum_subject_id][check].add(f'{meeting.component} · {when} · {reason}')
 
-    groups = defaultdict(list)
+    grants = None
     resources = defaultdict(list)
     breaks = defaultdict(list)
     for period in BreakPeriod.objects.all():
@@ -1384,35 +1347,25 @@ def _invalid_assignments(meetings):
         section = meeting.curriculum_subject.curriculum
         for check, error in _booking_errors(meeting, breaks[section.class_type_id]):
             flag(meeting, check, error)
-        if meeting.shared_session_id:
-            groups[meeting.shared_session_id].append(meeting)
+        meeting.approved_peers = []
         for kind, key in [('instructor', meeting.instructor_id), ('room', meeting.room_id), ('section', section.pk)]:
             resources[section.semester_id, meeting.day, kind, key].append(meeting)
-
-    # A group only exempts its own matching participant meetings from overlaps.
-    authorized = set()
-    for session_id, rows in groups.items():
-        session = rows[0].shared_session
-        members = {p.curriculum_subject_id: p for p in session.participants.all()}
-        sections = [m.curriculum_subject.curriculum for m in rows]
-        if (len(rows) >= 2 and len(rows) == len(members)
-                and len({s.pk for s in sections}) == len(rows)
-                and len({s.semester_id for s in sections}) == 1
-                and (session.session_type != 'rotating' or len({m.room_id for m in rows}) == len(rows))
-                and all(_matches_session(m, session, members.get(m.curriculum_subject_id)) for m in rows)):
-            authorized.add(session_id)
-        else:
-            for key in set(members) | {m.curriculum_subject_id for m in rows}:
-                invalid[key]['section_conflicts'].add('Shared session authorization or participant records are invalid.')
 
     for (_, _, kind, _), bookings in resources.items():
         active = []
         for row in sorted(bookings, key=lambda m: m.start_time):
             active = [m for m in active if m.end_time > row.start_time]
             for other in active:
-                if row.shared_session_id in authorized and row.shared_session_id == other.shared_session_id:
-                    continue
                 if _overlap(row.start_time, row.end_time, other.start_time, other.end_time):
+                    if kind == 'instructor':
+                        if grants is None:
+                            ids = {m.pk for key, rows in resources.items() if key[2] == 'instructor' and len(rows) > 1
+                                   for m in rows if m.has_grants}
+                            grants = overlaps.permissions(ids)
+                        if overlaps.authorized(row, other, grants):
+                            row.approved_peers.append(other)
+                            other.approved_peers.append(row)
+                            continue
                     for booking, clash in ((row, other), (other, row)):
                         opposite = clash.curriculum_subject
                         flag(booking, kind + '_conflicts',
@@ -1428,15 +1381,19 @@ def _readiness_curricula(**scope):
         day=models.OuterRef('day'), start_time__lt=models.OuterRef('end_time'), end_time__gt=models.OuterRef('start_time'),
     )
     bookings = Meeting.objects.annotate(
+        has_grants=models.Exists(InstructorOverlap.objects.filter(first_id=models.OuterRef('pk'))),
         teacher_blocked=models.Exists(restrictions.filter(teacher_id=models.OuterRef('instructor_id'))),
         room_blocked=models.Exists(restrictions.filter(room_id=models.OuterRef('room_id'))),
     ).select_related(
-        'room', 'instructor', 'shared_session').prefetch_related(
-        'shared_session__participants')
-    curricula = list(Curriculum.objects.filter(**scope).select_related('class_type', 'semester__school_year', 'adviser', 'program').prefetch_related(
+        'room', 'instructor', 'shared_session')
+    curricula = list(Curriculum.objects.filter(**scope).select_related('class_type', 'semester__school_year', 'adviser', 'program', 'default_room').prefetch_related(
         models.Prefetch('curriculum_subjects', queryset=CurriculumSubject.objects.select_related(
-            'subject', 'lec_instructor', 'lab_instructor')),
+            'subject', 'lec_instructor', 'lab_instructor').annotate(has_additional=models.Exists(
+                AdditionalInstructor.objects.filter(curriculum_subject_id=models.OuterRef('pk'))))),
         models.Prefetch('curriculum_subjects__meetings', queryset=bookings)))
+    items_with_teams = [i for s in curricula for i in s.curriculum_subjects.all() if i.has_additional]
+    prefetch_related_objects(items_with_teams, models.Prefetch('additional_assignments',
+                             queryset=AdditionalInstructor.objects.select_related('teacher')))
     invalid = _invalid_assignments(
         meeting for section in curricula for item in section.curriculum_subjects.all()
         for meeting in item.meetings.all()
@@ -1480,26 +1437,22 @@ def _needs_schedule_counts(**scope):
                    if c.schedule_state in ('empty', 'partial'))
 
 
-def _director_curriculum_data(curriculum):
+def _director_curriculum_data(curriculum, *, sections=None):
     # Include the other sections for teacher and room conflicts.
-    sections = _readiness_curricula(semester_id=curriculum.semester_id)
+    if sections is None:
+        sections = _readiness_curricula(semester_id=curriculum.semester_id)
     section = next(row for row in sections if row.pk == curriculum.pk)
     data = CurriculumSerializer(section).data
+    data['default_room'] = section.default_room_id
+    # The name and active state are part of what the director reviewed, even
+    # when no meeting has used this room yet.
+    data['default_room_name'] = section.default_room.name if section.default_room else None
+    data['default_room_active'] = bool(section.default_room and section.default_room.is_active)
     data['adviser_name'] = str(section.adviser)
     data['school_year_name'] = section.semester.school_year.name
     data['semester_term'] = section.semester.term
     data['semester_label'] = section.semester.get_term_display()
     data['class_type_name'] = section.class_type.name
-    # Reuse the same semester snapshot used for conflict and authorization checks.
-    participants = defaultdict(list)
-    for other in sections:
-        for assignment in other.curriculum_subjects.all():
-            for meeting in assignment.meetings.all():
-                if meeting.shared_session_id:
-                    participants[meeting.shared_session_id].append({
-                        'id': assignment.pk, 'section': other.name, 'room': meeting.room.name,
-                        'code': effective_code(assignment), 'component': meeting.component,
-                    })
     data['schedule_ready'] = (section.schedule_state == 'complete'
                               and section.subject_count == section.scheduled_subject_count)
     days = {day: index for index, (day, _) in enumerate(Meeting.DAY_CHOICES)}
@@ -1507,10 +1460,8 @@ def _director_curriculum_data(curriculum):
         ordered = sorted(item.meetings.all(), key=lambda m: (days.get(m.day, 7), m.start_time, m.pk))
         row.update(schedule_state=item.schedule_state, schedule_error=item.schedule_error,
                    meetings=ChecklistMeetingSerializer(ordered, many=True).data)
-        for booking in row['meetings']:
-            if booking['shared_session']:
-                booking['shared_participants'] = sorted(
-                    participants[booking['shared_session']], key=lambda participant: participant['id'])
+        for saved, meeting in zip(row['meetings'], ordered):
+            saved['instructor_overlaps'] = [overlaps.describe(peer) for peer in meeting.approved_peers]
     data['validation'] = validation(section)
     data['publish_ready'] = data['schedule_ready'] and all(
         check['state'] == 'pass' for check in data['validation']['checks'].values())
@@ -1528,61 +1479,75 @@ def _director_curriculum_data(curriculum):
     return data
 
 
-def _requires_group_edit(meeting):
-    if meeting.shared_session_id:
-        return True
+def _legacy_links(field):
     # Pre-0006 rows have no reliable link. Block possible legacy matches for review,
     # without inferring membership or granting them a conflict exemption.
     return SharedTeachingSessionParticipant.objects.filter(
-        curriculum_subject_id=meeting.curriculum_subject_id, component=meeting.component,
-        shared_session__instructor_id=meeting.instructor_id, shared_session__room_id=meeting.room_id,
-        shared_session__day=meeting.day, shared_session__start_time=meeting.start_time,
-        shared_session__end_time=meeting.end_time, shared_session__meetings__isnull=True,
-    ).exists()
+        curriculum_subject_id=field('curriculum_subject_id'), component=field('component'),
+        shared_session__instructor_id=field('instructor_id'), shared_session__room_id=field('room_id'),
+        shared_session__day=field('day'), shared_session__start_time=field('start_time'),
+        shared_session__end_time=field('end_time'), shared_session__meetings__isnull=True,
+    ).exclude(shared_session__authorization_status='Archived')
 
 
-def _meeting_conflict(meeting_data, exclude_id=None, replacing_session=None, conversions=()):
-    semester = meeting_data.curriculum_subject.curriculum.semester
+def _requires_group_edit(meeting):
+    return bool(meeting.shared_session_id) or _legacy_links(lambda name: getattr(meeting, name)).exists()
+
+
+def validate_room_moves(sections, ids, room):
+    """Check proposed moves against the same semester snapshot used for the draft version."""
+    if Meeting.objects.filter(pk__in=ids).filter(models.Exists(_legacy_links(models.OuterRef))).exists():
+        raise Conflict('Review legacy shared sessions before changing rooms.')
+    limits = list(UnavailablePeriod.objects.filter(semester_id=sections[0].semester_id, room=room))
+    meetings = [m for s in sections for item in s.curriculum_subjects.all() for m in item.meetings.all()]
+    moving = [m for m in meetings if m.pk in ids]
+    if len(moving) != len(ids):
+        raise Conflict('The schedule changed. Review the meetings again.')
+    for meeting in moving:
+        item = meeting.curriculum_subject
+        if meeting.shared_session_id or meeting.component not in item.balances:
+            raise Conflict('Review shared sessions and meeting components first.')
+        if meeting.instructor_id not in item.instructor_ids(meeting.component) or item.balances[meeting.component] < 0:
+            raise Conflict(f'No meetings moved. Check the instructor and hours for {effective_code(item)}.')
+        meeting.room = room
+        meeting.room_blocked = any(p.day == meeting.day and p.start_time < meeting.end_time and
+                                   meeting.start_time < p.end_time for p in limits)
+    # Recheck times, breaks, resource restrictions and all overlaps together.
+    # An unrelated problem elsewhere in the term must not block a valid move.
+    _invalid_assignments(meetings, reject_ids=ids)
+
+
+def _meeting_conflict(meeting_data, exclude_id=None, pending=None):
+    section = meeting_data.curriculum_subject.curriculum
     candidates = Meeting.objects.filter(
-        curriculum_subject__curriculum__semester=semester,
-        day=meeting_data.day,
-    )
-    if replacing_session is not None:
-        candidates = candidates.exclude(shared_session=replacing_session)
-    if conversions:
-        candidates = candidates.exclude(pk__in=conversions)
-    if exclude_id:
-        candidates = candidates.exclude(pk=exclude_id)
-    start = _time_to_minutes(meeting_data.start_time)
-    end = _time_to_minutes(meeting_data.end_time)
+        Q(instructor_id=meeting_data.instructor_id) | Q(room_id=meeting_data.room_id) |
+        Q(curriculum_subject__curriculum_id=section.pk),
+        curriculum_subject__curriculum__semester_id=section.semester_id, day=meeting_data.day,
+        start_time__lt=meeting_data.end_time, end_time__gt=meeting_data.start_time,
+    ).exclude(pk=exclude_id).select_related(
+        'curriculum_subject__curriculum', 'room', 'instructor').order_by('pk')
+    teachers = []
     for existing in candidates:
-        existing_start = _time_to_minutes(existing.start_time)
-        existing_end = _time_to_minutes(existing.end_time)
-        if not _overlap(start, end, existing_start, existing_end):
+        # An instructor approval can never override either of these checks.
+        if existing.room_id == meeting_data.room_id:
+            return existing, 'Room conflict'
+        if existing.curriculum_subject.curriculum_id == section.pk:
+            return existing, 'Curriculum conflict'
+        teachers.append(existing)
+    grants = overlaps.permissions([exclude_id]) if teachers and exclude_id else {}
+    for existing in teachers:
+        if overlaps.authorized(meeting_data, existing, grants):
             continue
-        shares_teacher = existing.instructor_id == meeting_data.instructor_id
-        shares_room = existing.room_id == meeting_data.room_id
-        shares_curriculum = (
-            existing.curriculum_subject.curriculum_id
-            == meeting_data.curriculum_subject.curriculum_id
-        )
-        if _authorized_shared_overlap(meeting_data, existing):
-            continue
-        if shares_teacher or shares_room or shares_curriculum:
-            return existing, (
-                'Teacher conflict'
-                if shares_teacher
-                else 'Room conflict'
-                if shares_room
-                else 'Curriculum conflict'
-            )
+        if pending is None:
+            return existing, 'Teacher conflict'
+        pending.append(existing)
     return None, None
 
 
-def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_session=None, conversions=()):
+def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, pending=None):
     if 'digest' in data:
         check_draft_version(curriculum_subject.curriculum, data['digest'])
-    room_id = data.get('room', meeting.room_id if meeting else None)
+    room_id = data.get('room', meeting.room_id if meeting else curriculum_subject.curriculum.default_room_id)
     instructor_id = data.get(
         'instructor',
         meeting.instructor_id if meeting else None,
@@ -1602,6 +1567,10 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
             _time_to_minutes(meeting.end_time)
             - _time_to_minutes(meeting.start_time)
         )
+    if ('co_instructors' in data or 'instructors' in data
+            or (hasattr(data, 'getlist') and len(data.getlist('instructor')) > 1)
+            or type(instructor_id) not in (str, int)):
+        return None, 'Choose exactly one instructor for this meeting.'
     if not all([room_id, instructor_id, component, day, start_value]):
         return None, 'room, instructor, component, day and start_time are required.'
     if not isinstance(day, str) or day not in dict(Meeting.DAY_CHOICES):
@@ -1640,8 +1609,8 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
         return None, error
     if component not in ('LEC', 'LAB'):
         return None, 'component must be LEC or LAB.'
-    if getattr(curriculum_subject, component.lower() + '_instructor_id') != instructor.pk:
-        return None, 'Select the assigned instructor in the Instructors step before plotting.'
+    if instructor.pk not in curriculum_subject.instructor_ids(component):
+        return None, 'Choose an instructor assigned to this subject in the Instructors step.'
     remaining = curriculum_subject.required_minutes(component)
     scheduled = _scheduled_minutes(
         curriculum_subject,
@@ -1666,8 +1635,7 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, replacing_
     ).exists():
         return None, 'The room or instructor is marked unavailable at that time.'
     conflict, reason = _meeting_conflict(
-        meeting_data, exclude_id=meeting.id if meeting else None, replacing_session=replacing_session,
-        conversions=conversions,
+        meeting_data, exclude_id=meeting.id if meeting else None, pending=pending,
     )
     if conflict:
         item = conflict.curriculum_subject
@@ -1720,13 +1688,12 @@ def meeting_availability(request, curriculum_subject_id):
             'title': 'Weekly restriction', 'status': 'Blocked',
             'start': _time_to_minutes(period.start_time), 'end': _time_to_minutes(period.end_time),
         })
+    grants = overlaps.permissions([editing.pk]) if editing else {}
     for meeting in meetings.order_by('start_time', 'pk'):
-        if editing and _authorized_shared_overlap(editing, meeting):
-            continue
         subject = meeting.curriculum_subject
         bookings.append({
-            'curriculum_subject': subject.pk, 'shared_session': meeting.shared_session_id,
-            'session_type': meeting.shared_session.session_type if meeting.shared_session_id else None,
+            'curriculum_subject': subject.pk,
+            'approved': bool(editing and overlaps.authorized(editing, meeting, grants)),
             'id': meeting.pk, 'instructor': meeting.instructor_id, 'teacher': str(meeting.instructor),
             'room': meeting.room_id, 'room_name': meeting.room.name,
             'section': subject.curriculum_id, 'section_name': subject.curriculum.name,
@@ -1760,11 +1727,7 @@ def curriculum_subject_meeting_list_create(request, curriculum_subject_id):
         return Response(MeetingSerializer(meetings, many=True).data)
     with transaction.atomic():
         curriculum_subject = CurriculumSubject.objects.select_for_update().select_related('curriculum').get(pk=curriculum_subject_id)
-        meeting, error = _parse_meeting_payload(request.data, curriculum_subject)
-        if error:
-            return Response({'detail': error}, status=400)
-        meeting.save()
-    return Response(MeetingSerializer(meeting).data, status=201)
+        return _save_meeting(request, curriculum_subject)
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
@@ -1786,7 +1749,7 @@ def meeting_detail(request, meeting_id):
         with transaction.atomic():
             meeting = Meeting.objects.select_for_update().get(pk=meeting_id)
             if _requires_group_edit(meeting):
-                return Response({'detail': 'Use the shared session or review legacy links.'}, status=409)
+                return Response({'detail': 'Review legacy meeting links before changing this record.'}, status=409)
             curriculum = meeting.curriculum_subject.curriculum
             if 'digest' in request.data:
                 check_draft_version(curriculum, request.data['digest'])
@@ -1800,237 +1763,55 @@ def meeting_detail(request, meeting_id):
             'curriculum_subject__curriculum__class_type',
         ).get(pk=meeting_id)
         if _requires_group_edit(meeting):
-            return Response({'detail': 'Use the shared session or review legacy links.'}, status=409)
-        updated, error = _parse_meeting_payload(request.data, meeting.curriculum_subject, meeting=meeting)
-        if error:
-            return Response({'detail': error}, status=400)
-        for field in ('instructor', 'room', 'component', 'day', 'start_time', 'end_time'):
-            setattr(meeting, field, getattr(updated, field))
-        meeting.save()
-    return Response(MeetingSerializer(meeting).data)
+            return Response({'detail': 'Review legacy meeting links before changing this record.'}, status=409)
+        return _save_meeting(request, meeting.curriculum_subject, meeting)
 
 
-@api_view(['GET', 'POST'])
-@permission_classes([IsCampusDirector])
-@managed_write
-def shared_teaching_session_list_create(request):
-    if request.method == 'GET':
-        sessions = SharedTeachingSession.objects.select_related('instructor', 'room').prefetch_related('participants')
-        return Response(SharedTeachingSessionSerializer(sessions, many=True).data)
-    return _confirm_group(request, None)
-
-
-def _locked_group(session):
-    participants = {p.curriculum_subject_id: p for p in session.participants.select_for_update()}
-    meetings = {m.curriculum_subject_id: m for m in session.meetings.select_for_update()
-                .select_related('curriculum_subject__curriculum__semester__school_year').order_by('curriculum_subject_id')}
-    if (not meetings or meetings.keys() != participants.keys()
-            or len({m.curriculum_subject.curriculum.semester_id for m in meetings.values()}) != 1
-            or any(not _matches_session(m, session, participants[key]) for key, m in meetings.items())):
-        raise ValidationError({'detail': 'Unlinked or inconsistent session. Review the records before changing it.'})
-    return participants, meetings
-
-
-@api_view(['GET', 'PATCH', 'DELETE'])
-@permission_classes([IsCampusDirector])
-@managed_write
-def shared_session_detail(request, session_id):
-    if request.method == 'GET':
-        session = get_object_or_404(SharedTeachingSession, pk=session_id)
-        return Response(SharedTeachingSessionSerializer(session).data)
-    return _confirm_group(request, session_id)
-
-
-def _group_error(message):
-    raise ValidationError({'detail': message})
-
-
-def _assignment(meeting):
-    item = meeting.curriculum_subject
-    return {
-        'meeting': meeting.pk, 'curriculum_subject': item.pk, 'section_id': item.curriculum_id,
-        'section': item.curriculum.name, 'semester': item.curriculum.semester_id,
-        'code': effective_code(item), 'title': item.copied_subject_title or item.subject.title,
-        'component': meeting.component, 'status': item.curriculum.status,
-        'room': meeting.room_id, 'room_name': meeting.room.name, 'teacher': str(meeting.instructor),
-        'instructor': meeting.instructor_id, 'day': meeting.day,
-        'start': meeting.start_time.strftime('%H:%M'), 'end': meeting.end_time.strftime('%H:%M'),
-    }
-
-
-def _proposed_group(payload, session, existing):
-    serializer = SharedSessionInput(data=payload)
-    serializer.is_valid(raise_exception=True)
-    values = serializer.validated_data
-    rows = values.pop('participants')
-    by_subject = {row['curriculum_subject']: row for row in rows}
-    if len(by_subject) != len(rows):
-        _group_error('Duplicate curriculum subject in shared session.')
-    if not session and len(rows) < 2:
-        _group_error('Select at least two different sections.')
-    if any(row.get('component', values['component']) != values['component'] for row in rows):
-        _group_error('Every participant must match the session component.')
-    rotating = values['session_type'] == 'rotating'
-    if rotating:
-        if values.get('room') or len({r.get('room') for r in rows if r.get('room')}) != len(rows):
-            _group_error('Assign a different classroom to every rotating section.')
-    elif not values.get('room') or any(r.get('room', values['room']) != values['room'] for r in rows):
-        _group_error('Combined sections must use the same classroom.')
-
-    subjects = list(CurriculumSubject.objects.select_for_update().select_related(
-        'curriculum__class_type', 'curriculum__semester__school_year',
-    ).filter(pk__in=by_subject).order_by('pk'))
-    if len(subjects) != len(rows):
-        _group_error('Curriculum subject not found.')
-    for item in subjects:
-        draft(item.curriculum)
-    if len({item.curriculum_id for item in subjects}) != len(rows):
-        _group_error('Choose each participating section only once.')
-    semesters = {m.curriculum_subject.curriculum.semester_id for m in existing.values()}
-    if len(semesters | {item.curriculum.semester_id for item in subjects}) != 1:
-        _group_error('Participants must belong to the same semester.')
-
-    # The edited independent row may move to an exact existing booking. All
-    # stationary sources must already match. No client conflict exclusion list.
-    editing = [row for row in rows if 'editing' in row]
-    if editing and (len(editing) != 1 or 'meeting' in editing[0]
-                    or not (session or any('meeting' in row for row in rows))):
-        _group_error('Select one independent meeting to move into an existing booking.')
-    conversions = {}
-    for item in subjects:
-        row = by_subject[item.pk]
-        source = row.get('meeting', row.get('editing'))
-        if not source:
-            continue
-        old = Meeting.objects.select_for_update().filter(pk=source, curriculum_subject=item).first()
-        if not old or item.pk in existing or _requires_group_edit(old):
-            _group_error('The selected independent meeting is unavailable.')
-        if 'editing' in row:
-            conversions[item.pk] = old
-            continue
-        if (old.instructor_id != values['instructor'] or old.day != values['day']
-                or old.component != values['component'] or old.start_time != values['start_time']
-                or old.room_id != row.get('room', values.get('room'))
-                or _time_to_minutes(old.end_time) - _time_to_minutes(old.start_time) != values['duration_minutes']):
-            _group_error('Only an exact independent booking can be converted. Refresh the schedule.')
-        conversions[item.pk] = old
-
-    values['start_time'] = values['start_time'].strftime('%H:%M')
-    conversion_ids = [m.pk for m in conversions.values()]
-    proposed = []
-    for item in subjects:
-        if rotating:
-            values['room'] = by_subject[item.pk]['room']
-        meeting, error = _parse_meeting_payload(
-            values, item, existing.get(item.pk) or conversions.get(item.pk),
-            replacing_session=session, conversions=conversion_ids,
-        )
-        if error:
-            _group_error(f'{item.curriculum.name} · {item.copied_subject_code} — {error}')
-        proposed.append(meeting)
-    return proposed, conversions
-
-
-def _review_group(payload, session_id, method):
-    session, participants, existing = None, {}, {}
-    if session_id:
-        session = get_object_or_404(SharedTeachingSession.objects.select_for_update(), pk=session_id)
-        participants, existing = _locked_group(session)
-        # Recheck even removed participants on both preview and confirmation.
-        for meeting in existing.values():
-            draft(meeting.curriculum_subject.curriculum)
-    proposed, conversions = [], {}
-    if method == 'DELETE':
-        action = 'delete'
+def _save_meeting(request, item, original=None, *, preview=False):
+    token = request.data.get('overlap_confirmation')
+    pending = [] if preview or token else None
+    candidate, error = _parse_meeting_payload(request.data, item, original, pending=pending)
+    if error:
+        return Response({'detail': error}, status=400)
+    if preview or token:
+        if not pending:
+            raise Conflict('The overlap changed. Refresh availability before saving.')
+        proposal = overlaps.review(candidate, original, pending)
+        if preview:
+            return Response(overlaps.preview(request.user, proposal), headers={'Cache-Control': 'no-store'})
+        overlaps.check_confirmation(request.user, token, proposal)
+    if original and overlaps.scope(original) != overlaps.scope(candidate):
+        overlaps.clear(original)
+    # A room change alone preserves the instructor approval. The room was
+    # independently checked above. No peer row is written, even if published.
+    if original:
+        candidate.save(update_fields=['instructor', 'room', 'component', 'day', 'start_time', 'end_time'])
     else:
-        proposed, conversions = _proposed_group(payload, session, existing)
-        action = ('dissolve' if len(proposed) == 1 else 'edit') if session else (
-            'convert' if conversions else 'create')
-    review = {
-        'action': action, 'session_id': session_id,
-        'version': SharedSessionAuthorization.objects.filter(session_id=session_id).count() if session else 0,
-        'previous_type': session.session_type if session else None,
-        'session_type': payload.get('session_type') if len(proposed) > 1 else None,
-        'before': [_assignment(m) for m in [*existing.values(), *conversions.values()]],
-        'after': [_assignment(m) for m in proposed],
-    }
-    return review, session, participants, existing, proposed
-
-
-GROUP_SALT = 'core.shared-session.review'
+        candidate.save()
+    if pending:
+        overlaps.approve(request, candidate, pending)
+    return Response(MeetingSerializer(candidate).data, status=200 if original else 201)
 
 
 @api_view(['POST'])
 @permission_classes([IsCampusDirector])
 @transaction.atomic
-def shared_session_preview(request):
-    if not isinstance(request.data, dict):
-        _group_error('Expected a proposal.')
-    session_id = request.data.get('session_id')
-    if session_id is not None and (type(session_id) is not int or session_id <= 0):
-        _group_error('Invalid shared session.')
-    method = 'PATCH' if session_id else 'POST'
-    if request.data.get('delete'):
-        if not session_id:
-            _group_error('Select a session to delete.')
-        method = 'DELETE'
-    review, *_ = _review_group(request.data, session_id, method)
-    token = signing.dumps([request.user.pk, method, request.data, review], salt=GROUP_SALT, compress=True)
-    return Response({'review': review, 'confirmation': token}, headers={'Cache-Control': 'no-store'})
+def instructor_overlap_preview(request, curriculum_subject_id):
+    item = get_object_or_404(CurriculumSubject.objects.select_for_update().select_related(
+        'curriculum__semester__school_year'), pk=curriculum_subject_id)
+    draft(item.curriculum)
+    original = None
+    pk = request.data.get('meeting')
+    if pk is not None:
+        if type(pk) is not int or pk < 1 or pk >= 2**63:
+            raise ValidationError({'detail': 'Invalid meeting.'})
+        original = get_object_or_404(Meeting.objects.select_for_update(), pk=pk, curriculum_subject=item)
+        if _requires_group_edit(original):
+            raise Conflict('Review legacy meeting links before changing this record.')
+    return _save_meeting(request, item, original, preview=True)
 
 
-@transaction.atomic
-def _confirm_group(request, session_id):
-    if (not isinstance(request.data, dict) or set(request.data) != {'confirmation'}
-            or not isinstance(request.data.get('confirmation'), str)):
-        _group_error('Review the exact proposal and confirm it first.')
-    try:
-        director, method, payload, expected = signing.loads(
-            request.data['confirmation'], salt=GROUP_SALT, max_age=600,
-        )
-    except signing.BadSignature:
-        _group_error('Invalid or expired confirmation. Review the schedule again.')
-    if director != request.user.pk or method != request.method or expected['session_id'] != session_id:
-        _group_error('Confirmation does not match this operation.')
-    review, session, participants, existing, proposed = _review_group(payload, session_id, method)
-    if review != expected:
-        _group_error('The schedule changed. Review it again before confirming.')
-
-    if len(proposed) > 1:
-        session = session or SharedTeachingSession()
-        session.session_type = review['session_type']
-        session.room_id = proposed[0].room_id if session.session_type == 'combined' else None
-        for field in SESSION_FIELDS:
-            setattr(session, field, getattr(proposed[0], field))
-        session.save()
-        session_id = session.pk
-    retained = {m.curriculum_subject_id for m in proposed}
-    if existing:
-        session.meetings.exclude(curriculum_subject_id__in=retained).delete()
-        session.participants.exclude(curriculum_subject_id__in=retained).delete()
-        # Clear overrides before exchanging two occupied rooms inside this transaction.
-        session.participants.update(assigned_room=None)
-    for meeting in proposed:
-        item = meeting.curriculum_subject
-        if len(proposed) > 1:
-            participant = participants.get(item.pk) or SharedTeachingSessionParticipant(
-                shared_session=session, curriculum=item.curriculum, curriculum_subject=item,
-            )
-            participant.component = meeting.component
-            participant.assigned_room_id = meeting.room_id if session.session_type == 'rotating' else None
-            participant.save()
-            meeting.shared_session = session
-        else:
-            meeting.shared_session = None
-        meeting.save()
-    if len(proposed) < 2:
-        session.delete()
-    review['after'] = [_assignment(m) for m in proposed]
-    SharedSessionAuthorization.objects.create(
-        session_id=session_id, director=request.user, action=review['action'], details=review,
-    )
-    if not proposed:
-        return Response(status=204)
-    if len(proposed) == 1:
-        return Response({'independent': proposed[0].pk})
-    return Response(SharedTeachingSessionSerializer(session).data, status=201 if method == 'POST' else 200)
+@api_view(['GET', 'POST', 'PATCH', 'DELETE'])
+@permission_classes([IsCampusDirector])
+def retired_shared_session(request, session_id=None):
+    return Response({'detail': 'Group editing has been retired. Refresh and edit each meeting separately.'}, status=410)

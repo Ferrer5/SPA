@@ -91,8 +91,9 @@ describe('Curriculum schedule checklist', () => {
       { id: 3, component: 'LEC', instructor_name: 'A Teacher', room_name: 'Hall', day: 'Monday',
         start_time: '11:00:00', end_time: '12:00:00' },
       { id: 4, component: 'LAB', instructor_name: 'B Teacher', room_name: 'Lab', day: 'Friday',
-        start_time: '13:15:00', end_time: '14:45:00', shared_session: 9,
-        shared_participants: [{ id: 82, section: 'Section B', code: 'HIST', component: 'LAB', room: 'Studio' }] },
+        start_time: '13:15:00', end_time: '14:45:00',
+        instructor_overlaps: [{ id: 82, section: 'Section B', code: 'HIST', component: 'LAB', room: 'Studio',
+          day: 'Friday', start: '13:15', end: '14:45' }] },
     ],
   }
   function render(overrides = {}) {
@@ -106,9 +107,9 @@ describe('Curriculum schedule checklist', () => {
 
   it('renders saved meetings, separate instructors and fractional remaining hours', () => {
     const html = render()
-    for (const text of ['A Teacher', 'B Teacher', 'Shared session #9', 'Shared class', 'View shared session',
-      'Section B · HIST · LAB · Studio', '1:15–2:45 PM', '11:00 AM–12:00 PM',
-      'Remaining LEC 0 min · LAB 1 hr 30 min', 'Partly scheduled', 'Adviser: Test Adviser']) {
+    for (const text of ['A Teacher', 'B Teacher', 'View instructor overlap',
+      'Section B · HIST · LAB · Studio · Friday 13:15–14:45', '1:15–2:45 PM', '11:00 AM–12:00 PM',
+      'Remaining LEC 0 min · LAB 1 hr 30 min', 'Partially scheduled', 'Adviser: Test Adviser']) {
       expect(html).toContain(text)
     }
     expect(html).not.toContain('Assignment:')

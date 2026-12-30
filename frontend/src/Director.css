@@ -1801,6 +1801,7 @@ body:has(.schedule-dialog[open]) { overflow: hidden; }
 .confirm-summary-row span { flex-shrink: 0; }
 .shared-meeting-info summary {
   display: flex;
+  gap: 6px;
   align-items: center;
   min-height: 44px;
   color: #1a4a7a;

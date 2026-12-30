@@ -802,25 +802,14 @@ class P4SchedulingTests(TestCase):
         for start in ('13:00', '11:00'):
             self.assertEqual(self.client.patch(url, {'start_time': start}).status_code, 200)
 
-    def test_lunch_shared_session(self):
-        other = Curriculum.objects.create(semester=self.semester, class_type=self.class_type,
-                                          adviser=self.adviser, name='Second section', student_count=30)
-        item = CurriculumSubject.objects.create(curriculum=other, subject=self.subject, copied_lec_hours=2,
-                                                 lec_instructor=self.teacher)
-        data = dict(instructor=self.teacher.id, room=self.room.id, component='LEC', day='Wednesday',
-                    participants=[{'curriculum_subject': row.pk} for row in (self.curriculum_subject, item)])
-        for start, duration in [('11:30', 120), ('12:00', 30), ('12:59', 30)]:
-            response = self._review_and_confirm(dict(data, start_time=start, duration_minutes=duration))
-            self.assertEqual(response.status_code, 400)
-            self.assertIn('12:00-13:00', response.data['detail'])
-        for model in (SharedTeachingSession, SharedTeachingSessionParticipant, Meeting):
-            self.assertFalse(model.objects.exists())
-        for start in ('11:00', '13:00'):
-            response = self._review_and_confirm(dict(data, start_time=start, duration_minutes=60))
-            self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(SharedTeachingSession.objects.count(), 2)
-        self.assertEqual(SharedTeachingSessionParticipant.objects.count(), 4)
-        self.assertEqual(Meeting.objects.count(), 4)
+    def test_overlap_approval_cannot_override_lunch(self):
+        data = dict(instructor=self.teacher.id, room=self.room.id, component='LAB', day='Saturday',
+                    start_time='11:59', duration_minutes=30)
+        url = f'/api/management/curriculum-subjects/{self.curriculum_subject.pk}/overlap-preview/'
+        response = self.client.post(url, data, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('12:00-13:00', response.data['detail'])
+        self.assertFalse(Meeting.objects.exists())
 
     def test_lunch_model_validation(self):
         from django.core.exceptions import ValidationError
@@ -956,7 +945,14 @@ class P4SchedulingTests(TestCase):
             self.assertEqual(list(model.objects.order_by('pk').values()), before)
 
     def test_cr_t12_admin_scheduling(self):
-        group = self._create_group(self.curriculum_subject, self._section('Other'))
+        # Historical records are still available to the read-only admin.
+        group = SharedTeachingSession.objects.create(instructor=self.teacher, room=self.room,
+            day='Monday', component='LEC', start_time='09:00', end_time='10:00')
+        for item in (self.curriculum_subject, self._section('Other')):
+            SharedTeachingSessionParticipant.objects.create(shared_session=group, curriculum_subject=item,
+                                                            curriculum=item.curriculum, component='LEC')
+            Meeting.objects.create(shared_session=group, curriculum_subject=item, instructor=self.teacher,
+                room=self.room, day='Monday', component='LEC', start_time='09:00', end_time='10:00')
         self.client.force_login(self.director)
         self._assert_admin_read_only(self.semester, {'term': '2'})
         self._assert_admin_read_only(self.class_type, {'starts_at': '01:00', 'ends_at': '23:00'})
@@ -1004,198 +1000,14 @@ class P4SchedulingTests(TestCase):
             lec_instructor=self.teacher, lab_instructor=self.teacher,
         )
 
-    def _review_and_confirm(self, changes, session=None, delete=False):
-        data = {'session_type': 'combined'}
-        if session:
-            session.refresh_from_db()
-            data.update(session_id=session.pk, instructor=session.instructor_id, room=session.room_id,
-                        component=session.component, day=session.day, start_time=session.start_time.strftime('%H:%M'),
-                        duration_minutes=(session.end_time.hour - session.start_time.hour) * 60
-                        + session.end_time.minute - session.start_time.minute,
-                        participants=[{'curriculum_subject': p.curriculum_subject_id} for p in session.participants.all()],
-                        delete=delete)
-        data.update(changes)
-        preview = self.client.post(self.shared_url + 'preview/', data, format='json')
-        if preview.status_code != 200:
-            return preview
-        target = self.shared_url + (f'{session.pk}/' if session else '')
-        send = self.client.delete if delete else self.client.patch if session else self.client.post
-        return send(target, {'confirmation': preview.data['confirmation']}, format='json')
-
-    def _group(self, *items, **changes):
-        data = dict(instructor=self.teacher.pk, room=self.room.pk, day='Monday', component='LEC',
-                    start_time='09:00', duration_minutes=60,
-                    participants=[{'curriculum_subject': item.pk} for item in items])
-        data.update(changes)
-        return self._review_and_confirm(data)
-
-    def _create_group(self, *items, **changes):
-        response = self._group(*items, **changes)
-        self.assertEqual(response.status_code, 201, response.data)
-        return SharedTeachingSession.objects.get(pk=response.data['id'])
-
-    def test_cr_t01_different_sessions(self):
-        from .views import _meeting_conflict
-
-        a, b, c = [self._section(name) for name in ('A', 'B', 'C')]
-        first = self._create_group(self.curriculum_subject, a)
-        second = self._create_group(b, c, start_time='10:00')
-        response = self._review_and_confirm({'start_time': '09:30'}, second)
-        self.assertEqual(response.status_code, 400)
-        second.refresh_from_db()
-        self.assertEqual(second.start_time.hour, 10)
-        # Model two authorized, internally consistent but conflicting historical groups.
-        # Both would pass the former independent membership lookup.
-        second.start_time, second.end_time = first.start_time, first.end_time
-        second.save()
-        second.meetings.update(start_time=first.start_time, end_time=first.end_time)
-        candidate = second.meetings.first()
-        conflict, reason = _meeting_conflict(candidate, exclude_id=candidate.pk)
-        self.assertEqual(reason, 'Teacher conflict')
-        self.assertEqual(conflict.shared_session_id, first.pk)
-
-    def test_cr_t02_authorized_group(self):
-        from .views import _authorized_shared_overlap, _meeting_conflict
-
-        session = self._create_group(self.curriculum_subject, self._section('B'), duration_minutes=90)
-        left, right = session.meetings.all()
-        self.assertTrue(_authorized_shared_overlap(left, right))
-        self.assertEqual(_meeting_conflict(left, exclude_id=left.pk), (None, None))
-        self.assertEqual(session.participants.count(), 2)
-        response = self.post_meeting(dict(instructor=self.teacher.pk, room=self.room.pk, component='LAB',
-                                          day='Monday', start_time='09:30', duration_minutes=30,
-                                          shared_session=session.pk))
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(session.meetings.count(), 2)
-
-    def test_cr_t03_invalid_relationships(self):
-        from .views import _authorized_shared_overlap
-
-        session = self._create_group(self.curriculum_subject, self._section('B'))
-        left, right = session.meetings.order_by('pk')
-        for field, value in [('instructor_id', self.adviser.pk), ('room_id', self.room.pk + 1),
-                             ('day', 'Tuesday'), ('component', 'LAB'), ('start_time', right.end_time),
-                             ('end_time', right.start_time), ('shared_session_id', None)]:
-            with self.subTest(field=field):
-                original = getattr(right, field)
-                setattr(right, field, value)
-                self.assertFalse(_authorized_shared_overlap(left, right))
-                setattr(right, field, original)
-        session.authorization_status = 'Revoked'
-        session.save()
-        self.assertFalse(_authorized_shared_overlap(left, right))
-        session.authorization_status = 'Authorized'
-        session.save()
-        session.participants.filter(curriculum_subject=right.curriculum_subject).update(curriculum=left.curriculum_subject.curriculum)
-        self.assertFalse(_authorized_shared_overlap(left, right))
-        self.assertEqual(self._review_and_confirm({}, session, delete=True).status_code, 400)
-        session.meetings.update(shared_session=None)
-        self.assertEqual(self.client.delete(f'/api/management/meetings/{left.pk}/').status_code, 409)
-        self.assertEqual(Meeting.objects.count(), 2)
-
-    def test_cr_t04_participant_validation(self):
-        other = self._section('Other', Semester.objects.create(school_year=self.year, term='2'))
-        item = self.curriculum_subject
-        self.assertEqual(self._group(item, item).status_code, 400)
-        self.assertEqual(self._group(item, other).status_code, 400)
-        self.assertEqual(self._group(participants=[{'curriculum_subject': item.pk, 'component': 'LAB'}]).status_code, 400)
+    def test_old_combined_class_clients_cannot_write(self):
+        for url, verb in [(self.shared_url, 'post'), (self.shared_url+'preview/', 'post'),
+                          (self.shared_url+'1/', 'patch'), (self.shared_url+'1/', 'delete')]:
+            response = getattr(self.client, verb)(url, {'session_type':'combined'}, format='json')
+            self.assertEqual(response.status_code, 410)
         for model in (Meeting, SharedTeachingSession, SharedTeachingSessionParticipant):
             self.assertFalse(model.objects.exists())
-        session = self._create_group(item, self._section('B'))
-        for row in (session.participants.first(), session.meetings.first()):
-            with self.assertRaises(IntegrityError), transaction.atomic():
-                row.pk = None
-                row.save(force_insert=True)
-        response = self._review_and_confirm({
-            'participants': [{'curriculum_subject': item.pk}] * 2,
-        }, session)
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(session.participants.count(), 2)
 
-    def test_cr_t05_group_lifecycle(self):
-        from .serializers import CurriculumSubjectSerializer
-
-        a, b, c = self.curriculum_subject, self._section('B'), self._section('C')
-        for item in (a, b, c):
-            Meeting.objects.create(curriculum_subject=item, instructor=self.teacher, room=self.room,
-                                   day=['Tuesday', 'Wednesday', 'Thursday'][(a, b, c).index(item)],
-                                   component='LAB', start_time='07:00', end_time='10:00')
-        session = self._create_group(a, b, duration_minutes=120)
-        Curriculum.objects.filter(pk__in=[a.curriculum_id, b.curriculum_id]).update(status='Published')
-        ids = set(session.meetings.values_list('pk', flat=True))
-        single = f'/api/management/meetings/{min(ids)}/'
-        self.assertEqual(self.client.patch(single, {'day': 'Friday'}).status_code, 409)
-        self.assertEqual(self.client.delete(single).status_code, 409)
-        self.assertEqual(self._review_and_confirm({'day': 'Friday'}, session).status_code, 409)
-        self.assertEqual(Curriculum.objects.filter(status='Published').count(), 2)
-        for section_id in (a.curriculum_id, b.curriculum_id):
-            self.assertEqual(self.client.post('/api/management/actions/curricula/', {
-                'action': 'unpublish', 'ids': [section_id]}, format='json').status_code, 200)
-        for change in ({'start_time': '11:00'}, {'duration_minutes': 121}):
-            self.assertEqual(self._review_and_confirm(change, session).status_code, 400)
-        with patch('core.views.SharedSessionAuthorization.objects.create', side_effect=RuntimeError):
-            with self.assertRaises(RuntimeError):
-                self._review_and_confirm({'day': 'Friday'}, session)
-            with self.assertRaises(RuntimeError):
-                self._review_and_confirm({}, session, delete=True)
-        self.assertEqual(session.meetings.filter(day='Monday').count(), 2)
-        self.assertEqual(session.participants.count(), 2)
-        self.assertEqual(self._review_and_confirm({'start_time': '10:00'}, session).status_code, 200)
-        self.assertEqual(set(session.meetings.values_list('pk', flat=True)), ids)
-        self.assertEqual(Curriculum.objects.filter(status='Published').count(), 0)
-        self.assertEqual(self._review_and_confirm({'duration_minutes': 75}, session).status_code, 200)
-        for item in (a, b):
-            item.curriculum.refresh_from_db()
-            self.assertEqual(item.curriculum.status, 'Draft')
-            self.assertEqual(CurriculumSubjectSerializer(item).data['lec_remaining'], 0.75)
-        response = self._review_and_confirm({
-            'participants': [{'curriculum_subject': item.pk} for item in (a, c)], 'duration_minutes': 120,
-        }, session)
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(CurriculumSubjectSerializer(b).data['lec_remaining'], 2)
-        Curriculum.objects.filter(pk__in=[a.curriculum_id, c.curriculum_id]).update(status='Published')
-        self.assertEqual(self._review_and_confirm({}, session, delete=True).status_code, 409)
-        for section_id in (a.curriculum_id, c.curriculum_id):
-            self.assertEqual(self.client.post('/api/management/actions/curricula/', {
-                'action': 'unpublish', 'ids': [section_id]}, format='json').status_code, 200)
-        self.assertEqual(self._review_and_confirm({}, session, delete=True).status_code, 204)
-        self.assertFalse(SharedTeachingSession.objects.exists())
-        self.assertFalse(SharedTeachingSessionParticipant.objects.exists())
-        self.assertFalse(Meeting.objects.filter(component='LEC').exists())
-        self.assertEqual(Meeting.objects.filter(component='LAB').count(), 3)
-        for item in (a, b, c):
-            item.curriculum.refresh_from_db()
-            self.assertEqual(item.curriculum.status, 'Draft')
-            self.assertEqual(CurriculumSubjectSerializer(item).data['lec_remaining'], 2)
-
-    def test_authorized_shared_teaching_session(self):
-        second_subject = Subject.objects.create(code='P4-102', title='P4 Shared', lec_units=1, lab_units=0)
-        second_curriculum_subject = CurriculumSubject.objects.create(
-            curriculum=self._section('Second').curriculum,
-            subject=second_subject,
-            lec_instructor=self.teacher,
-            lab_instructor=self.teacher,
-            copied_lec_units=1,
-            copied_lab_units=0,
-            copied_lec_hours=1,
-            copied_lab_hours=0,
-            copied_subject_code='P4-102',
-            copied_subject_title='P4 Shared',
-        )
-        response = self._review_and_confirm({
-            'instructor': self.teacher.id,
-            'room': self.room.id,
-            'component': 'LEC',
-            'day': 'Monday',
-            'start_time': '10:00',
-            'duration_minutes': 60,
-            'participants': [
-                {'curriculum_subject': self.curriculum_subject.id, 'component': 'LEC'},
-                {'curriculum_subject': second_curriculum_subject.id, 'component': 'LEC'},
-            ],
-        })
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(Meeting.objects.filter(day='Monday', start_time='10:00').count(), 2)
 
 class P5PublishingAndPublicTests(TestCase):
     def setUp(self):
@@ -1264,9 +1076,12 @@ class P5PublishingAndPublicTests(TestCase):
         self.curriculum_subject.refresh_from_db()
         self.assertEqual(self.curriculum_subject.copied_lec_hours, 1)
         self.assertEqual(self.curriculum_subject.lec_instructor, self.instructor)
-        self.assertEqual(self.client.patch(path, {'lec_instructor': self.adviser.pk}).status_code, 200)
+        def digest():
+            return self.client.get(f'/api/management/curricula/{self.curriculum.pk}/').data['schedule_digest']
+        self.assertEqual(self.client.patch(path, {'lec_instructor': self.adviser.pk}).status_code, 409)
+        self.assertEqual(self.client.patch(path, {'lec_instructor': self.adviser.pk, 'digest': digest()}).status_code, 200)
         self.assertEqual(self._book().status_code, 400)
-        self.assertEqual(self.client.patch(path, {'lec_instructor': self.instructor.pk}).status_code, 200)
+        self.assertEqual(self.client.patch(path, {'lec_instructor': self.instructor.pk, 'digest': digest()}).status_code, 200)
         self.assertEqual(self._book().status_code, 201)
         for instructor in (self.adviser.pk, None):
             self.assertEqual(self.client.patch(path, {'lec_instructor': instructor}, format='json').status_code, 409)

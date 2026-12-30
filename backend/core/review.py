@@ -38,12 +38,13 @@ def validation(section):
                                        + ('remaining.' if actual < target else 'over the requirement.'))
             if target:
                 components += 1
-                teacher = getattr(item, kind.lower() + '_instructor')
-                if not teacher or not teacher.is_active:
+                team = item.instructors_for(kind)
+                ids = {t.pk for t in team}
+                if not team or not all(t.is_active for t in team):
                     issues['instructors'].append(f'{code} {kind} needs an active instructor.')
-                elif any(m.component == kind and m.instructor_id != teacher.pk for m in meetings):
+                elif any(m.component == kind and m.instructor_id not in ids for m in meetings):
                     issues['instructors'].append(f'{code} {kind} has a meeting with a different instructor. '
-                                                 'Correct the booking before publishing.')
+                                                 'Correct the class meeting before publishing.')
                 else:
                     assigned += 1
 

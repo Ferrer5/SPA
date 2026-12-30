@@ -487,7 +487,7 @@ function App() {
             }}/>}
 
           {view === 'curriculum' && <CurriculumWorkspace {...{entryStep, programs, subjects, setSubjects,
-            classTypes, rooms, teachers:managementTeachers, semesterId, termYear, locked, signatoryDefaults,
+            classTypes, rooms, setRooms, teachers:managementTeachers, semesterId, termYear, locked, signatoryDefaults,
             term:semesters.find(t => String(t.id) === String(semesterId)), loadSignatoryDefaults,
             section:selectedCurriculum, onSaved:setSelectedCurriculum, getCsrfToken, dirtyRef:dirty, savingRef:saving,
             feedback, notify:setStatusMessage, showAction, exit:() => navigate('curriculums')}}/>}

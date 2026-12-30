@@ -1,6 +1,6 @@
 import { SignatureOptions, SignatureStatus } from './SignatureOptions'
 import { ScheduleChecks } from './ScheduleReview'
-import { readyToPublish, signed } from './curriculumFlow'
+import { readyToPublish, scheduleLabels, signed } from './curriculumFlow'
 import { useState } from 'react'
 import { teacherName } from './actionClient'
 
@@ -64,19 +64,6 @@ export default function SectionActions({ action, rows, terms, programs, teachers
         <label>Position<input required name={key+'_position'} defaultValue={row[key+'_position']}/></label>
       </fieldset>)}
   </>
-  if (action === 'instructors') return <>
-    <p>Set the instructor for each component before plotting. To transfer booked classes, use Teachers.</p>
-    {!row.curriculum_subjects.length && <p>Select subjects in the curriculum first.</p>}
-    {row.curriculum_subjects.map(item => <fieldset className="action-grid" key={item.id}>
-      <legend>{item.subject_code} · {item.subject_title}</legend>
-      {['lec','lab'].filter(c => item['copied_'+c+'_hours'] > 0).map(c =>
-        <label key={c}>{c.toUpperCase()} instructor
-          <select aria-label={c.toUpperCase() + ' instructor'} name={item.id+'/'+c} defaultValue={item[c+'_instructor'] || ''}>
-            <option value="">Unassigned</option>{teacherOptions(item[c+'_instructor'])}
-          </select>
-        </label>)}
-    </fieldset>)}
-  </>
   if (action === 'copy') return <>
     <p>Creates drafts with the section details and saved subject hours. Instructor assignments, meetings and rooms start empty.</p>
     <label>Destination term<select name="term" required defaultValue={rows.length === 1 ? row.semester : ''}>
@@ -98,7 +85,7 @@ export default function SectionActions({ action, rows, terms, programs, teachers
       {!section.curriculum_subjects.length && <p>No subjects selected.</p>}
       {action === 'validate' && <h4>By subject</h4>}
       {action === 'validate' && section.curriculum_subjects.map(item => <div key={item.id}>
-        <strong>{item.subject_code}</strong> · {item.schedule_error || item.schedule_state}
+        <strong>{item.subject_code}</strong> · {item.schedule_error || scheduleLabels[item.schedule_state] || 'Schedule status unavailable'}
         {['lec','lab'].filter(c => item['copied_'+c+'_hours'] > 0).map(c => {
           const assigned = item[c+'_instructor']
           return <p key={c}>{c.toUpperCase()} · {Math.round(item[c+'_remaining'] * 60)} minutes left{!assigned && ' · Missing instructor'}</p>

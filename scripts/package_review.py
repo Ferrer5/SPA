@@ -24,7 +24,7 @@ def collect():
     for name in ['__init__', 'asgi', 'settings', 'urls', 'wsgi']:
         add(f'backend/config/{name}.py')
     for name in ['__init__', 'admin', 'apps', 'models', 'serializers', 'signatories',
-                 'print_assets', 'signature_images', 'actions', 'director', 'subject_files', 'review', 'urls', 'views']:
+                 'print_assets', 'signature_images', 'actions', 'director', 'subject_files', 'teams', 'overlaps', 'review', 'urls', 'views']:
         add(f'backend/core/{name}.py')
     for migration in sorted((ROOT / 'backend/core/migrations').glob('*.py')):
         add('backend/core/migrations/' + migration.name)

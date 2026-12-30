@@ -2,6 +2,7 @@ import { Fragment, useEffect, useImperativeHandle, useRef, useState } from 'reac
 import { CalendarIcon, CheckIcon, UsersIcon } from './icons'
 import ScheduleDialog from './ScheduleDialog'
 import MeetingEditor from './MeetingEditor'
+import { scheduleLabels } from './curriculumFlow'
 
 function duration(hours) {
   if (!Number.isFinite(hours)) return 'Unavailable'
@@ -23,14 +24,11 @@ function Meeting({ row }) {
   return (
     <div className="checklist-meeting" data-meeting-id={row.id}>
       <span>{row.component} · {row.day.slice(0, 3)} {from}–{end} · {row.room_name || 'Room unavailable'}</span>
-      <span>{row.instructor_name || 'Instructor unavailable'}
-        {row.shared_session && <span className="shared-class-badge"><UsersIcon /> Shared class</span>}
-      </span>
-      {row.shared_session && <details className="shared-meeting-info">
-        <summary>View shared session</summary>
-        <strong>Shared session #{row.shared_session}</strong>
-        <ul>{row.shared_participants?.map(p => (
-          <li key={p.id}>{p.section} · {p.code} · {p.component} · {p.room}</li>
+      <span>{row.instructor_name || 'Instructor unavailable'}</span>
+      {row.instructor_overlaps?.length > 0 && <details className="shared-meeting-info">
+        <summary><UsersIcon /> View instructor overlap</summary>
+        <ul>{row.instructor_overlaps?.map(p => (
+          <li key={p.id}>{p.section} · {p.code} · {p.component} · {p.room} · {p.day} {p.start}–{p.end}</li>
         ))}</ul>
       </details>}
     </div>
@@ -45,10 +43,6 @@ function Stat({ label, value, note }) {
       {note && <span className="schedule-stat-note">{note}</span>}
     </div>
   )
-}
-
-const statuses = {
-  complete: 'Scheduled', empty: 'Needs teacher and schedule', partial: 'Partly scheduled', invalid: 'Invalid schedule',
 }
 
 function unitLabel(item) {
@@ -81,7 +75,7 @@ function SubjectCard({ item, disabled, expanded, onOpen }) {
           {complete ? 'Edit schedule' : state === 'invalid' ? 'Review schedule' : 'Select the Teacher and Schedule'}
         </button>
         <span className={complete ? 'checklist-complete' : 'checklist-needed'}>
-          {complete && <CheckIcon />}{statuses[state] ?? 'Readiness unavailable'}
+          {complete && <CheckIcon />}{scheduleLabels[state] ?? 'Readiness unavailable'}
         </span>
       </div>
     </article>

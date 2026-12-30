@@ -1,6 +1,10 @@
 import { request } from './actionClient'
 import { minutes } from './availability'
 
+export const scheduleLabels = {
+  empty: 'Unscheduled', partial: 'Partially scheduled', complete: 'Fully scheduled', invalid: 'Invalid schedule',
+}
+
 export const steps = ['Details','Subjects','Instructors','Schedule','Review']
 export const roles = [['maker','Prepared by'],['checker','Certified True & Correct'],['approver','Approved']]
 export const signed = section => roles.every(([role]) => section?.[role+'_full_name']?.trim() && section[role+'_position']?.trim())
@@ -15,6 +19,10 @@ export function duration(value) {
   return value < 0 ? text+' over' : text
 }
 
+export function teamFor(item, kind) {
+  return item[kind+'_instructors'] ?? [item[kind+'_instructor']].filter(Boolean)
+}
+
 export function components(section, edits = {}) {
   return (section?.curriculum_subjects || []).flatMap(item => ['lec','lab'].map(kind => {
     const key = item.id+'/'+kind
@@ -23,8 +31,10 @@ export function components(section, edits = {}) {
     const meetings = item.meetings?.filter(m => m.component === component)
     const booked = meetings ? meetings.reduce((n,m) => n + minutes(m.end_time) - minutes(m.start_time),0)
       : required - Math.round(item[kind+'_remaining']*60)
-    const instructor = Object.hasOwn(edits,key) ? edits[key] : item[kind+'_instructor']
-    return {key, item, kind, component, instructor, required, booked, left:required-booked, meetings}
+    const saved = teamFor(item,kind)
+    const value = Object.hasOwn(edits,key) ? edits[key] : saved
+    const instructors = Array.isArray(value) ? value : [value].filter(Boolean)
+    return {key, item, kind, component, saved, instructors, instructor:instructors[0] ?? null, required, booked, left:required-booked, meetings}
   }).filter(c => c.required > 0))
 }
 

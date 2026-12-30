@@ -2,7 +2,8 @@ import { readyToPublish } from './curriculumFlow'
 import { useEffect, useRef, useState } from 'react'
 import { TermCatalog } from './CampusConfiguration'
 import { MoreActions } from './WorkspaceControls'
-import { nameOf, optionsFor, readOnly, request } from './actionClient'
+import { nameOf, optionsFor, readOnly, request, teacherLabel, assignmentKey } from './actionClient'
+import TeacherSubjects from './TeacherSubjects'
 import ResourceSchedule from './ResourceSchedule'
 import SectionActions from './SectionActions'
 import './ManagementActions.css'
@@ -10,16 +11,16 @@ import './ManagementActions.css'
 const labels = {
   unset:'Clear current', rename:'Edit year', terms:'Manage terms', summary:'Year summary', current:'Set as current',
   archive:'Archive', lock:'Lock', unlock:'Unlock', restore:'Restore', delete:'Move to recycle bin',
-  edit:'Edit details', instructors:'Assign instructors', signatories:'Edit signatories', copy:'Copy',
+  edit:'Edit details', signatories:'Edit signatories', copy:'Copy',
   unpublish:'Unpublish', reset:'Reset schedule', validate:'Check completeness & conflicts',
   publish:'Publish', print:'Print preview', activate:'Reactivate', deactivate:'Deactivate',
   export:'Export Excel', duplicate:'Duplicate subject', usage:'View usage', hours:'Update assigned hours',
-  availability:'Availability & vacant times', transfer:'Transfer classes', schedule:'Weekly schedule',
+  assign:'Assign subjects', availability:'Availability & vacant times', transfer:'Transfer classes', schedule:'Weekly schedule',
   history:'Activity & recycle bin',
 }
 
-export function ActionMenu({ kind, row, year, show }) {
-  return <MoreActions name={nameOf(row)} choices={optionsFor(kind,row,year)} onPick={key => show(kind,key,[row])}/>
+export function ActionMenu({ kind, row, year, show, name }) {
+  return <MoreActions name={name || nameOf(row)} choices={optionsFor(kind,row,year)} onPick={key => show(kind,key,[row])}/>
 }
 
 export function BulkBar({ rows, kind, selected, setSelected, show, locked }) {
@@ -57,7 +58,7 @@ function YearAction({ row, action, terms, refresh, openTerm, data }) {
       pattern="[0-9]{4}-[0-9]{4}" defaultValue={action === 'rename' ? row.name : ''}/></label>
     {action === 'copy' && <>
       <label className="action-line"><input type="checkbox" name="sections"/>Include sections and subjects as drafts</label>
-      <p>Copies all terms. Instructor assignments, room bookings, unavailable periods and publication status stay in the original year.</p>
+      <p>Copies all terms. Instructor assignments, room assignments, unavailable periods and publication status stay in the original year.</p>
     </>}
   </>
   const notes = {
@@ -115,11 +116,20 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   const [error,setError] = useState('')
   const [report,setReport] = useState(null)
   const [revision,setRevision] = useState(0)
+  const [changes,setChanges] = useState({})
+  const changeSubject = (item,assigned) => {
+    const next = {...changes}
+    if (item.instructors.includes(row.id) === assigned) delete next[assignmentKey(item)]
+    else next[assignmentKey(item)] = {...item,assigned}
+    dirty.current = !!Object.keys(next).length
+    setChanges(next)
+    setError('')
+  }
   const terms = semesters.map(t => {
     const year = years.find(y => y.id === t.school_year)
     return {...t, display:year?.name + ' · ' + t.label, readonly:readOnly(year)}
   })
-  const resource = ['teachers','rooms'].includes(kind) && ['availability','transfer','schedule','print'].includes(action)
+  const resource = ['teachers','rooms'].includes(kind) && ['assign','availability','transfer','schedule','print'].includes(action)
   const [term,setTerm] = useState(String(semesterId || terms[0]?.id || ''))
   const url = 'actions/' + kind + '/'
   const detail = kind === 'curricula' && ['publish','validate','reset'].includes(action)
@@ -148,7 +158,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     let active = true
     const load = detail ? Promise.all(rows.map(c => request('curricula/'+c.id+'/'))) :
       request(url + '?' + new URLSearchParams(action === 'hours' ?
-        {ids:rows.map(subject => subject.id).join(',')} : {id:row?.id || '', term}))
+        {ids:rows.map(subject => subject.id).join(',')} : {id:row?.id || '', term,action}))
     load.then(data => { if (active) setReport(data) }).catch(e => { if (active) setError(e.message) })
     return () => { active = false }
   },[needsData, resource, detail, rows, row, url, term, revision, action])
@@ -197,27 +207,29 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
       delete values.consent
       values.digests = Object.fromEntries(sections.map(c => [c.id,c.schedule_digest]))
     }
-    if (action === 'instructors') {
-      const assignments = {}
-      for (const [key,value] of fields) {
-        const [id,component] = key.split('/')
-        assignments[id] ||= {}
-        assignments[id][component] = value
-      }
-      return apply({assignments})
+    if (action === 'assign') {
+      const changeset = Object.values(changes)
+      const details = changeset.map(c => (c.assigned ? 'Add to ' : 'Remove from ')+c.section+' · '+c.code+' '+c.component)
+      if (!window.confirm('Update subjects for '+teacherLabel(row,teachers)+'?\n\n'+details.join('\n'))) return
+      return apply({changes:changeset.map(({id,component,revision,assigned}) => ({id,component,revision,assigned}))})
     }
     if (action === 'availability') values.action = 'block'
     if (action === 'transfer' || action === 'hours') {
       const teacher = kind === 'teachers'
       const keys = fields.getAll(teacher ? 'components' : 'ids')
       if (!keys.length) { setError('Select at least one eligible draft record.'); return }
-      if (teacher) values.components = keys.map(k => JSON.parse(k))
+      if (teacher) {
+        values.components = keys.map(k => JSON.parse(k))
+        values.review = Object.fromEntries(report.assignments.map(r => [assignmentKey(r),r.revision]))
+      }
       else values.ids = keys.map(Number)
       if (action === 'hours') {
         values.subject_ids = rows.map(subject => subject.id)
         values.review = Object.fromEntries(report.map(r => [r.id,r.proposed]))
       }
-      if (!window.confirm(labels[action] + ' for ' + keys.length + ' selected records?')) return
+      const details = teacher ? report.assignments.filter(r => keys.includes(JSON.stringify([r.id,r.component])))
+        .map(r => r.section+' · '+r.code+' '+r.component+' · '+r.booked+' meetings') : []
+      if (!window.confirm([labels[action] + ' for ' + keys.length + ' selected records?',...details].join('\n'))) return
     }
     apply(values)
   }
@@ -227,16 +239,16 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   })
   const booked = kind === 'curricula' && action === 'delete' && row.curriculum_subjects.some(s =>
     ['lec','lab'].some(k => Number(s[k+'_remaining']) < Number(s['copied_'+k+'_hours'])))
-  const blocked = stale || booked || (kind === 'years' && action === 'delete' && Boolean(report?.sections || report?.restrictions)) ||
+  const blocked = stale || booked || (action === 'assign' && !Object.keys(changes).length) || (kind === 'years' && action === 'delete' && Boolean(report?.sections || report?.restrictions)) ||
     (action === 'rename' && Boolean(report?.published)) ||
     (action === 'publish' && !sections?.every(c => readyToPublish(c) && c.status === 'Draft')) ||
-    (action === 'instructors' && !row.curriculum_subjects.length) ||
     (action === 'hours' && !report?.some(r => r.editable))
   const content = <>
     {kind === 'years' && <YearAction {...{row,action,terms,refresh,openTerm:id => {if (!dirty.current || window.confirm('Discard unsaved changes?')) openTerm(id)},data:report}}/>}
     {kind === 'history' && <History data={report} apply={apply} busy={busy}/>}
     {kind === 'curricula' && <SectionActions {...{rows:sections,action,terms,programs,teachers,shifts,signedCopy,setSignedCopy}}/>}
-    {resource && <ResourceSchedule {...{report,action,kind,row,resources:kind === 'teachers' ? teachers : rooms,
+    {action === 'assign' && <TeacherSubjects key={term} {...{report,row,teachers,changes}} change={changeSubject}/>}
+    {resource && action !== 'assign' && <ResourceSchedule {...{report,action,kind,row,resources:kind === 'teachers' ? teachers : rooms,
       shifts,apply,busy,termName:terms.find(t => String(t.id) === term)?.display}}/>}
     {['usage','hours'].includes(action) && <Usage {...{kind, action, data:report}}/>}
     {action === 'duplicate' && <div className="action-grid">
@@ -250,15 +262,15 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     aria-labelledby="action-title" onCancel={e => {e.preventDefault();dismiss()}}>
     <header><h2 id="action-title">{labels[action]}</h2>
       <button type="button" disabled={busy} onClick={dismiss}>{save && !savedWithoutRefresh ? 'Cancel' : 'Close'}</button></header>
-    {!!rows.length && <p className="action-caption">{rows.map(nameOf).join(' · ')}</p>}
+    {!!rows.length && <p className="action-caption">{rows.map(r => kind === 'teachers' ? teacherLabel(r,teachers) : nameOf(r)).join(' · ')}</p>}
     {resource && <label>School year and term<select disabled={busy} value={term} onChange={e => {
       if (dirty.current && !window.confirm('Discard unsaved changes?')) return
       dirty.current = false
-      setTerm(e.target.value);setReport(null);setError('');setSuccess('')
+      setChanges({});setTerm(e.target.value);setReport(null);setError('');setSuccess('')
     }}>{terms.map(t => <option key={t.id} value={t.id}>{t.display}</option>)}</select></label>}
     {savedWithoutRefresh ? null : resource && !term ? <p>Create an academic term first.</p> : !ready ?
       !error && <p role="status">{restoring ? 'Restoring record…' : 'Loading records…'}</p> : save ?
-        <form onSubmit={submit} onChange={() => {dirty.current=true}}>
+        <form onSubmit={submit} onChange={() => {if (action !== 'assign') dirty.current=true}}>
           <fieldset disabled={busy} className="action-body">{content}</fieldset>
           {stale && <p role="alert">The schedule changed. Close this window and recheck before publishing.</p>}
           {!stale && action === 'publish' && blocked && <p className="attention-note">Only drafts with all nine checks complete can be published.</p>}
@@ -266,7 +278,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
           {action === 'hours' && blocked && <p className="attention-note">There are no editable draft assignments.</p>}
           <footer><button type="submit" disabled={busy || blocked}
             className={['delete','reset','unpublish','deactivate','archive'].includes(action) ? 'danger' : 'primary'}>
-            {busy ? 'Working…' : action === 'availability' ? 'Mark unavailable' : ['rename','edit','instructors','signatories'].includes(action) ? 'Save changes' : labels[action]}
+            {busy ? 'Working…' : action === 'availability' ? 'Mark unavailable' : ['assign','rename','edit','signatories'].includes(action) ? 'Save changes' : labels[action]}
           </button></footer>
         </form> : content}
     {resource && ready && ['schedule','print'].includes(action) &&

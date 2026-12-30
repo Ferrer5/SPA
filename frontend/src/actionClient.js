@@ -24,6 +24,11 @@ export async function request(path, method = 'GET', data) {
 }
 
 export const teacherName = row => [row.first_name, row.middle_initial, row.last_name].filter(Boolean).join(' ')
+export function teacherLabel(row, teachers = []) {
+  const name = teacherName(row)
+  return teachers.some(t => t.id !== row.id && teacherName(t).toLowerCase() === name.toLowerCase())
+    ? name + ' (T-' + String(row.id).padStart(3,'0') + ')' : name
+}
 export const nameOf = row => row.name || row.code || row.program_code || teacherName(row)
 export const readOnly = year => Boolean(year?.locked || year?.archived)
 
@@ -44,11 +49,12 @@ export function optionsFor(kind, row, year) {
     if (readOnly(year)) return actions
     if (row.status === 'Published') return [...actions, ['unpublish', 'Unpublish']]
     return [['edit', 'Edit details'], ['subjects', 'Select subjects'], ['instructors', 'Assign instructors'],
-      ['plot', 'Plot schedule'], ['review', 'Review schedule'], ['signatories', 'Edit signatories'],
+      ['plot', 'Schedule classes'], ['review', 'Review schedule'], ['signatories', 'Edit signatories'],
       ...actions, ['publish', 'Review & publish'], ['reset', 'Reset schedule'], ['delete', 'Delete draft']]
   }
   const choices = kind === 'subjects' ? [['details', 'View details'], ['edit', 'Edit subject'], ['usage', 'Usage & instructors'], ['hours', 'Update assigned hours'],
     ['duplicate', 'Duplicate subject']] : [
+    ...(kind === 'teachers' && row.is_active ? [['assign','Assign subjects']] : []),
     ['schedule', kind === 'teachers' ? 'Teaching load & subjects' : 'Weekly occupancy'],
     ['availability', 'Availability & vacant times'],
     ['transfer', kind === 'teachers' ? 'Reassign classes' : 'Transfer classes'],
@@ -72,13 +78,14 @@ export function freeSlots(day, shift, meetings, blocks, breaks) {
 }
 
 export function loadTotals(report) {
-  const sessions = new Set()
+  const ends = new Map()
   let scheduled = 0
-  for (const row of report.meetings) {
-    if (row.shared && sessions.has(row.shared)) continue
-    sessions.add(row.shared)
-    scheduled += row.end - row.start
+  for (const row of [...report.meetings].sort((a,b) => a.start-b.start)) {
+    const previous = ends.get(row.day) ?? 0
+    scheduled += Math.max(0, row.end-Math.max(previous,row.start))
+    ends.set(row.day,Math.max(previous,row.end))
   }
   const total = key => report.assignments.reduce((sum, row) => sum + row[key], 0)
   return { units: total('units'), assigned: total('minutes'), scheduled }
 }
+export const assignmentKey = row => row.id+'/' + row.component

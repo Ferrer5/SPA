@@ -89,7 +89,7 @@
   .subject-picker .time-column { width: 108px; }
 }
 .director-main:has(.subject-picker) { scrollbar-gutter: stable; }
-.flow-stage:has(.subject-picker) + .flow-footer { position: static; }
+.flow-stage:has(.subject-picker,.plot-list) + .flow-footer { position: static; }
 @media (max-width: 900px), (max-height: 539px) {
   html:has(.subject-picker) { scrollbar-gutter: stable; }
   body:has(.subject-picker) { min-width: min(320px, 100%); }
@@ -103,11 +103,34 @@
 .flow .pager > span { margin-right: auto; }
 .flow .component { background: #e5f1fc; color: #174b76; border-radius: 8px; padding: 4px 8px; font-weight: 600; font-size: 13px; }
 .flow .component.LAB { background: #dff5ef; color: #10634b; }
-.load-warning { background: #fff3d1; color: #85510b; }
 .flow .plot-dialog { width: min(1180px,calc(100vw - 26px)); }
 .flow .plot-dialog :is(.scheduling-panel,.share-editor) { border: none; margin: 0; padding: 0; }
 .flow .plot-dialog .scheduling-panel > h2 { margin: 0; font-size: 20px; }
 .flow .plot-dialog > footer { justify-content: flex-end; }
+.plot-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
+.plot-tools > label { display: grid; gap: 5px; min-width: 0; flex: 2 1 275px; }
+.plot-tools > .room-picker { flex: 1 1 180px; max-width: 330px; }
+.plot-tools > label select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.plot-tools .room-hint { flex-basis: 100%; font-size: 13px; color: #465c70; gap: 0 14px; }
+.plot-tools .room-hint .flow-link { min-height: 32px; }
+.room-review { overflow-wrap: anywhere; }
+.room-review .room-summary {
+  justify-content: space-between; background: #eff6fc; border-radius: 8px; padding: 8px 12px;
+  font-size: 14px; color: #174b76; gap: 4px 12px;
+}
+.room-review .room-meeting {
+  display: flex; align-items: start; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--line);
+}
+.room-review .room-meeting input[type=checkbox] {
+  flex: none; width: 19px; height: 19px; min-height: 0; accent-color: #174b76; margin: 2px 0;
+}
+.room-meeting small { display: block; font-weight: 400; color: #465c70; margin-top: 3px; }
+.room-meeting .room-warning { color: #8b4606; font-weight: 600; }
+@media(max-width:600px) {
+  .plot-tools > .room-picker, .plot-tools > label, .plot-tools > button {
+    flex-basis: 100%; max-width: none;
+  }
+}
 @media(max-width:1100px) {
   .flow-fields, .flow-fields.filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .flow-fields:has(.curriculum-program) > label:last-child { grid-column: 1 / -1; }
@@ -116,7 +139,8 @@
 @media(max-width:600px) {
   .flow-fields, .flow-fields.filters, .flow-fields.signatures { grid-template-columns: minmax(0,1fr); gap: 12px; }
   .flow-steps button { font-size: 11px; padding: 8px 1px; overflow-wrap: normal; }
-  .flow-steps { grid-template-columns: repeat(5,minmax(0,1fr)); margin-bottom: 16px; }
+  .flow-steps { grid-template-columns: repeat(5,minmax(max-content,1fr)); margin-bottom: 16px; }
+  .flow-steps button { padding-inline: 3px; }
   .flow-footer { gap: 6px; padding: 8px 0; }
   .flow-footer span { order: -1; flex-basis: 100%; }
   .flow .flow-footer button { flex: 1; padding: 6px; font-size: 13px; }
@@ -125,8 +149,34 @@
   .flow .flow-tools > :is(input[type=search],select,label) { width: 100%; }
   .flow .plot-dialog > :is(header,footer,.subject-dialog-body) { padding: 12px; }
 }
+@media(max-width:350px) {
+  .flow-steps button { font-size: 10px; }
+}
 .flow-stage :is(input,select,button), .flow-table td { scroll-margin-block: 95px; }
 .flow .timetable-scroll { scroll-padding: 48px 0 20px 90px; }
+.flow .timetable-scroll:has(.week-slot) {
+  max-height: min(65dvh, max(180px, 100dvh - 170px)); scroll-margin-block: 8px;
+}
+.plot-list .plot-subject {
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px 9px; min-height: 44px;
+  font: inherit; font-weight: 650; color: #174b76; background: white; border: 1px solid #b4cbdc;
+  border-radius: 9px; cursor: grab; touch-action: none; user-select: none; -webkit-touch-callout: none;
+}
+.plot-list td small { margin-top: 4px; }
+.plot-list .plot-subject:is(:hover,:focus-visible,[data-dragging=true]) { background: #eff7ff; border-color: #3473a9; }
+.plot-list .plot-subject[data-dragging=true] { cursor: grabbing; }
+.flow .weekly button.week-slot[data-drop] {
+  background: #d9f1ff; color: #124974; outline: 3px solid #1765a0; outline-offset: -2px;
+}
+.plot-preview {
+  position: fixed; pointer-events: none; z-index: 100; width: min(222px, 100vw - 16px);
+  left: clamp(8px, var(--pointer-x) - 111px, 100vw - 230px);
+  transform: translateY(calc(-100% - 18px)); padding: 9px 12px;
+  border-radius: 10px; color: white; background: #133f64; box-shadow: 0 4px 14px #132c4840;
+  font-size: 14px; line-height: 1.45; text-align: center;
+}
+.plot-preview strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plot-preview[data-below=true] { transform: translateY(22px); }
 @media(max-width:720px) {
   .flow-table.curriculum-records { border: none; }
   .curriculum-records :is(table,tbody) { display: block; }
@@ -143,3 +193,7 @@
   .curriculum-records tbody td:nth-child(2) { min-width: 0; }
   .curriculum-records button.flow-link { overflow-wrap: anywhere; max-width: 100%; }
 }
+.instructor-team { display: grid; min-width: 190px; gap: 3px; }
+.team-member { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.team-member > span { max-width: 240px; white-space: normal; overflow-wrap: anywhere; }
+.instructor-team .flow-link { justify-self: start; }

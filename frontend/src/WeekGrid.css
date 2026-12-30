@@ -20,6 +20,8 @@
   flex-direction: column; justify-content: center; align-items: center; font: inherit;
   white-space: normal; border-radius: 6px; background: #e0effc; border: 1px solid #b9d8f2; color: #113f66;
 }
+.weekly td:has(> :nth-child(2)) > :is(.week-booking, .week-break) { height: auto; }
+.weekly td > .week-booking + .week-booking { margin-top: 4px; }
 .weekly .week-booking.LAB { background: #dcf3ec; border-color: #aadfd0; color: #115443; }
 .weekly .week-break { background: #f0f2f5; color: #556573; border: 0; }
 .timetable-scroll .weekly button.week-slot { font-size: 18px; color: #6b8093; background: transparent; border: 0; }

@@ -156,7 +156,7 @@ class CurriculumAdmin(SchedulingReadOnlyAdmin):
 
 @admin.register(CurriculumSubject)
 class CurriculumSubjectAdmin(SchedulingReadOnlyAdmin):
-    list_display = ('section', 'subject_label', 'lecture', 'laboratory', 'lec_instructor', 'lab_instructor')
+    list_display = ('section', 'subject_label', 'lecture', 'laboratory', 'lecture_team', 'laboratory_team')
     list_select_related = ('curriculum', 'subject', 'lec_instructor', 'lab_instructor')
     search_fields = ('curriculum__name', 'copied_subject_code', 'copied_subject_title', 'subject__code')
     list_filter = ('curriculum__semester__school_year', 'curriculum__semester__term', 'curriculum__status')
@@ -169,6 +169,17 @@ class CurriculumSubjectAdmin(SchedulingReadOnlyAdmin):
     @admin.display(description='Subject', ordering='copied_subject_code')
     def subject_label(self, obj):
         return f'{obj.copied_subject_code} · {obj.copied_subject_title}' if obj.copied_subject_code else obj.subject
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('additional_assignments__teacher')
+
+    @admin.display(description='LEC instructors')
+    def lecture_team(self, obj):
+        return ', '.join(map(str, obj.instructors_for('LEC'))) or None
+
+    @admin.display(description='LAB instructors')
+    def laboratory_team(self, obj):
+        return ', '.join(map(str, obj.instructors_for('LAB'))) or None
 
     @admin.display(description='LEC hours', ordering='copied_lec_hours')
     def lecture(self, obj):

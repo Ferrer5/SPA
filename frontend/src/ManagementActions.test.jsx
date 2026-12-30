@@ -35,17 +35,19 @@ describe('Director actions', () => {
       [{day:'Monday',start:600,end:750},{day:'Monday',start:960,end:1080}], [{start:720,end:780}])
     expect(slots).toEqual([[480,600],[780,960]])
   })
-  it('counts a shared meeting once in actual teaching time', () => {
+  it('counts overlapping teaching time once per day', () => {
     const data = {
       assignments:[{units:1,minutes:60},{units:1,minutes:60}],
-      meetings:[{shared:1,start:420,end:480},{shared:1,start:420,end:480},{start:480,end:510}],
+      meetings:[{day:'Monday',start:420,end:480},{day:'Monday',start:450,end:510},
+        {day:'Monday',start:450,end:480},{day:'Tuesday',start:420,end:480}],
     }
-    expect(loadTotals(data)).toEqual({units:2,assigned:120,scheduled:90})
+    expect(loadTotals(data)).toEqual({units:2,assigned:120,scheduled:150})
   })
   it('explains incomplete assignments with required minutes', () => {
     const rows = [{name:'A',id:1,curriculum_subjects:[{id:1,subject_code:'S1',copied_lab_hours:3,
       lab_remaining:3,meetings:[],schedule_state:'empty'}]}]
     const markup = renderToStaticMarkup(<SectionActions rows={rows} action="validate"/>)
+    expect(markup).toContain('Unscheduled')
     expect(markup).toContain('Missing instructor')
     expect(markup).toContain('180 minutes left')
   })

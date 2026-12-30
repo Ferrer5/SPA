@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import AvailabilityGrid, { ConflictNotice } from './AvailabilityGrid'
 import { findConflicts, timeRange } from './availability'
-import { invitation, physicalBookings } from './sharedProposal'
+import { classifyConflicts } from './meetingConflicts'
 import ScheduleDialog from './ScheduleDialog'
 
 const form = { day: 'Wednesday', start_time: '08:17', duration_minutes: 90, component: 'LEC' }
@@ -80,27 +80,33 @@ describe('Resource conflicts', () => {
   })
 })
 
-describe('Shared teaching', () => {
+describe('Independent meetings', () => {
   const proposed = { ...form, room: '5', instructor: '13' }
   const other = { id: 1, instructor: 13, room: 5, day: form.day, start: 497, end: 587,
     curriculum_subject: 42, section: 7, component: 'LEC', section_name: 'Other' }
-  const offer = rows => invitation({ id: 41 }, proposed, rows, 6)
+  const check = (rows,original) => classifyConflicts(rows,6,proposed,original)
 
-  it('offers exact matches for server review and keeps ordinary conflicts blocked', () => {
-    expect(offer([other]).session_type).toBe('combined')
-    expect(offer([{ ...other, room: 8 }]).session_type).toBe('rotating')
-    for (const change of [{ section: 6 }, { component: 'LAB' }, { end: 588 }, { instructor: 14 }]) {
-      expect(offer([{ ...other, ...change }])).toBeNull()
+  it('offers approval for instructor overlaps only, including partial times and different subjects', () => {
+    const allowed = {...other,room:8,component:'LAB',end:600}
+    expect(check([allowed]).review).toEqual([allowed])
+    for (const row of [other,{...allowed,section:6},{...allowed,unavailable:true}]) {
+      expect(check([row]).blocking).toEqual([row])
     }
-    expect(offer([other, { ...other, id: 2 }])).toBeNull()
+    expect(check([allowed,other]).blocking).toEqual([other])
   })
 
-  it('draws one shared block while retaining every participant and separate time slots', () => {
-    const a = { ...other, shared_session: 8 }
-    const b = { ...a, id: 2, section: 8, curriculum_subject: 43, room: 9 }
-    const c = { ...b, id: 3, day: 'Monday' }
-    expect(physicalBookings([a, b, c])).toEqual([[a, b], [c]])
-    expect(render({ ...day, bookings: [a, b] }).match(/class="week-booking /g)).toHaveLength(1)
-    expect(offer([a, b])).toBeNull()
+  it('preserves approval only for the same instructor, component and time', () => {
+    const original = {...proposed,instructor:13,end_time:'09:47'}
+    const row = {...other,room:8,approved:true}
+    expect(check([row],original).approved).toEqual([row])
+    expect(check([{...row,room:5}],original).blocking).toHaveLength(1)
+    for (const change of [{instructor:11},{day:'Friday'},{start_time:'07:17'},{component:'LAB'}]) {
+      expect(check([row],{...original,...change}).review).toEqual([row])
+    }
+  })
+
+  it('shows both simultaneous classes in availability', () => {
+    const b = {...other,id:2,section:8,code:'IT 412',curriculum_subject:43,room:9}
+    expect(render({...day,bookings:[other,b]}).match(/class="week-booking /g)).toHaveLength(2)
   })
 })

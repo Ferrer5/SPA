@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ActionMenu, BulkBar } from './ManagementActions'
 import { EmptyRecords, Overview } from './DirectorWorkspace'
-import { nameOf } from './actionClient'
+import { nameOf, teacherLabel } from './actionClient'
 import { PageHeading, RecordsTable } from './WorkspaceControls'
 
 export function YearsDirectory({ schoolYears, semesters, teachers, rooms, subjects, navigate, feedback,
@@ -60,11 +60,11 @@ export function ResourceDirectory({ kind, rows, navigate, feedback, edit, check,
       <BulkBar {...{kind,rows:visible,selected,setSelected,show:showAction}}/>
       {!visible.length ? <EmptyRecords>No {kind} match these filters.</EmptyRecords> :
         <RecordsTable rows={visible} label={title} check={check} columns={[title.slice(0,-1)+' name','Status']}
-          cells={row => [nameOf(row),<span key="state" className={'state-tag'+(row.is_active ? ' good' : '')}>
+          cells={row => [kind === 'teachers' ? teacherLabel(row,rows) : nameOf(row),<span key="state" className={'state-tag'+(row.is_active ? ' good' : '')}>
             {row.is_active ? 'Active' : 'Inactive'}</span>]}
           actions={row => <>
             {row.is_active && <button type="button" onClick={() => edit(kind,row)}>Edit</button>}
-            <ActionMenu {...{kind,row,show:showAction}}/>
+            <ActionMenu {...{kind,row,show:showAction}} name={kind === 'teachers' ? teacherLabel(row,rows) : undefined}/>
           </>}/>}
     </>}
   </section>

@@ -49,7 +49,7 @@ class CampusConfigurationTests(TestCase):
                                (self.room, {'name':'Test Room'})]:
             path = f'/admin/core/{record._meta.model_name}/{record.pk}/change/'
             result = self.client.post(path, {**fields, '_save': 'Save'})
-            self.assertContains(result, 'booked meetings')
+            self.assertContains(result, 'scheduled class meetings')
             record.refresh_from_db()
             self.assertTrue(record.is_active)
             self.assertEqual(self.client.post(path, {**fields, 'is_active':'on', '_save':'Save'}).status_code, 302)

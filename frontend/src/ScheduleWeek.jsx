@@ -7,7 +7,7 @@ function meetingDetail(meeting) {
 }
 
 function Meeting({ meeting, subject }) {
-  const { start_time, end_time, component, arrangement, assignments } = meeting
+  const { start_time, end_time, component } = meeting
   const detail = meetingDetail(meeting)
   return (
     <li>
@@ -15,13 +15,8 @@ function Meeting({ meeting, subject }) {
       <div>
         <strong>{subject?.subject_code || meeting.code}</strong>
         <span className="week-component">{component}</span>
-        {arrangement && <span>{arrangement}</span>}
         {(subject?.subject_title || meeting.title) && <p>{subject?.subject_title || meeting.title}</p>}
-        {arrangement
-          ? assignments.map(({ section, code, room }, index) => (
-            <p key={index}>{section} · {code} · {room}</p>
-          ))
-          : detail && <p>{detail}</p>}
+        {detail && <p>{detail}</p>}
       </div>
     </li>
   )
@@ -30,7 +25,7 @@ function Meeting({ meeting, subject }) {
 export default function ScheduleWeek({ data }) {
   const subjects = new Map(data.curriculum_subjects?.map(item => [item.id, item]))
   const minutes = data.workload_minutes
-  // Preserve the server's shared-session grouping and teaching time.
+  // Keep each section visible, even when two intervals match.
   const byDay = new Map(weekdays.map(day => [day, []]))
   for (const meeting of data.meetings) {
     if (!byDay.has(meeting.day)) byDay.set(meeting.day, [])
@@ -44,7 +39,7 @@ export default function ScheduleWeek({ data }) {
       {minutes != null && <p>Scheduled teaching time · {Math.floor(minutes / 60)}h {minutes % 60}m</p>}
       <WeekGrid meetings={data.meetings.map(m => ({...m,
         code:subjects.get(m.curriculum_subject)?.subject_code || m.code,
-        detail:m.arrangement || meetingDetail(m),
+        detail:meetingDetail(m),
       }))} shifts={data.shift ? [data.shift] : []} breaks={data.breaks}/>
       {!data.meetings.length && <p>No meetings to display.</p>}
       {[...byDay].map(([day, meetings]) => meetings.length > 0 && (

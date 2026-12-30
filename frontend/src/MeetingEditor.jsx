@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { teamFor } from './curriculumFlow'
+import { teacherLabel, request } from './actionClient'
 import AvailabilityGrid, { ConflictNotice } from './AvailabilityGrid'
 import { DirectorLoading } from './DirectorWorkspace'
-import SharedSession, { SharedReview } from './SharedSession'
-import { invitation, minimumMinutes, sessionLabels, validDuration } from './sharedProposal'
+import InstructorOverlap from './InstructorOverlap'
+import { classifyConflicts, minimumMinutes } from './meetingConflicts'
 import { clock, days, findConflicts, minutes, useAvailability } from './availability'
 
 function duration(meeting) {
@@ -24,17 +26,22 @@ function interval(row) {
   return `${row.start_time.slice(0, 5)}–${row.end_time.slice(0, 5)}`
 }
 
+function defaultInstructor(subject, component) {
+  const team = teamFor(subject,component.toLowerCase())
+  return team.length === 1 ? team[0] : ''
+}
+
 function newMeeting(subject, rows, dayStart, initial) {
   const component = initial?.component || (balance(subject, rows, 'LEC') > 0 || !Number(subject.copied_lab_hours) ? 'LEC' : 'LAB')
   return {
-    instructor: subject[component.toLowerCase() + '_instructor'] || '', room: '', component, day: initial?.day || 'Monday', start_time: initial?.start_time || dayStart,
+    instructor: defaultInstructor(subject,component), room: initial?.defaultRoom ?? '', component,
+    day: initial?.day || 'Monday', start_time: initial?.start_time || dayStart,
     duration_minutes: Math.max(0, balance(subject, rows, component)) || '',
   }
 }
 
-export default function MeetingEditor({ subject, semester, dayStart = '07:00', teachers, rooms, getCsrfToken, onRefresh, onClearStatus, initial, onBusy, onChange }) {
+export default function MeetingEditor({ subject, dayStart = '07:00', teachers, rooms, getCsrfToken, onRefresh, onClearStatus, initial, onBusy, onChange }) {
   const listUrl = `/api/management/curriculum-subjects/${subject.id}/meetings/`
-  const { copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor } = subject
   const [rows, setRows] = useState([])
   const [original, setOriginal] = useState(null)
   const [form, setForm] = useState(null)
@@ -42,12 +49,9 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
   const sending = useRef(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [manageGroup, setManageGroup] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
-  const [revision, setRevision] = useState(0)
+  const [approval,setApproval] = useState(null)
   const heading = useRef(null)
   const editing = Boolean(original)
-  const shared = Boolean(original?.shared_session)
   const availability = useAvailability(subject.id, form, original)
 
   useEffect(() => {
@@ -68,7 +72,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
           setForm(row ? {
             instructor:row.instructor, room:row.room, component:row.component, day:row.day,
             start_time:row.start_time.slice(0,5), duration_minutes:duration(row),
-          } : newMeeting({ copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor }, data, dayStart, initial))
+          } : newMeeting(subject, data, dayStart, initial))
         }
       } catch {
         if (!controller.signal.aborted) setError('Could not load meetings. Reopen the curriculum to retry.')
@@ -76,41 +80,32 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
     }
     load()
     return () => controller.abort()
-  }, [listUrl, copied_lec_hours, copied_lab_hours, lec_instructor, lab_instructor, dayStart, revision, initial])
+  }, [listUrl, subject, dayStart, initial])
 
   if (!form) return error ? <p role="alert">{error}</p> : <DirectorLoading fields>Loading meetings…</DirectorLoading>
 
+  const team = teamFor(subject,form.component.toLowerCase())
+  const eligible = teachers.filter(t => t.is_active && team.includes(t.id))
   const available = component => balance(subject, rows, component, original?.id)
   const length = Number(form.duration_minutes)
-  const validLength = validDuration(length)
+  const validLength = Number.isInteger(length) && length >= minimumMinutes
   const conflicts = findConflicts(availability.data, form)
   const start = minutes(form.start_time)
   const blocked = validLength && availability.data?.breaks?.find(p => start < p.end && start + length > p.start)
-  const offer = !blocked && !shared && validLength && length <= available(form.component)
-    ? invitation(subject, form, conflicts, availability.data?.section, original?.id) : null
+  const {blocking,review,approved} = classifyConflicts(conflicts, availability.data?.section, form, original)
   const outside = availability.data && validLength &&
     (start < availability.data.start || start + length > availability.data.end)
   const exceeds = validLength && length > available(form.component)
-  const canSave = !outside && !exceeds && !busy && !shared && availability.data && !conflicts.length && !blocked &&
-    form.instructor && form.room && form.start_time && validLength
+  const canSave = !outside && !exceeds && !busy && availability.data && !blocking.length && !blocked &&
+    form.instructor && eligible.some(t => t.id === Number(form.instructor)) && form.room && form.start_time && validLength
   const end = validLength ? clock(minutes(form.start_time) + length) : '—'
   const after = component => available(component) - (validLength && component === form.component ? length : 0)
 
   function clearMessages() {
-    setDismissed(false)
+    setApproval(null)
     onClearStatus()
     setNotice('')
     setError('')
-  }
-
-  async function groupSaved() {
-    setManageGroup(false)
-    setOriginal(null)
-    setForm(null)
-    setRevision(n => n + 1)
-    availability.refresh()
-    setNotice('Shared schedule updated.')
-    await onRefresh()
   }
 
   function change(field, value) {
@@ -118,7 +113,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
     const next = { ...form, [field]: value }
     if (!editing && field === 'component') {
       next.duration_minutes = Math.max(0, available(value)) || ''
-      next.instructor = subject[value.toLowerCase() + '_instructor'] || ''
+      next.instructor = defaultInstructor(subject,value)
     }
     setForm(next)
   }
@@ -141,7 +136,7 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
   }
 
   async function submit(method) {
-    if (sending.current || shared) return
+    if (sending.current) return
     const removing = method === 'DELETE'
     if (!removing && !canSave) return
     if (removing && !window.confirm(
@@ -151,17 +146,27 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
     sending.current=true
     onBusy?.(true)
     setBusy(true)
-    clearMessages()
+    setError('')
+    setNotice('')
+    onClearStatus()
     let saved = false
     try {
+      if (!removing && review.length && !approval) {
+        const result = await request('curriculum-subjects/'+subject.id+'/overlap-preview/', 'POST',
+          {...form, duration_minutes:length, meeting:original?.id, digest:initial?.digest})
+        if (!result?.review?.existing?.length || !result.confirmation) throw new Error('Refresh availability and try again.')
+        setApproval(result)
+        return
+      }
       const csrf = await fetch('/api/csrf/', { credentials: 'include' })
       if (!csrf.ok) throw new Error()
       const response = await fetch(editing ? `/api/management/meetings/${original.id}/` : listUrl, {
         method, credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify(removing ? {digest:initial?.digest} :
-          {...form, duration_minutes:length, digest:initial?.digest}),
+          {...form, duration_minutes:length, digest:initial?.digest, overlap_confirmation:approval?.confirmation}),
       })
+      setApproval(null)
       availability.refresh()
       if (!response.ok) {
         const body = await response.json()
@@ -176,7 +181,13 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
       setForm(newMeeting(subject, updated, dayStart, initial))
       setNotice(removing ? 'Meeting deleted.' : 'Meeting saved.')
       if (!await onRefresh(removing ? 'Meeting deleted.' : 'Meeting saved.')) throw new Error()
-    } catch {
+    } catch (err) {
+      setApproval(null)
+      availability.refresh()
+      if (!saved && !approval && review.length && !removing) {
+        setError(err.message || 'Refresh availability and try again.')
+        return
+      }
       setError(saved ? 'Change saved. Reopen the curriculum to refresh its status.'
         : 'Unable to confirm the change. Reopen the curriculum before retrying.')
     } finally {
@@ -186,24 +197,18 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
     }
   }
 
-  if (manageGroup) return <SharedSession semester={semester} subject={subject} draft={form} original={original}
-    teachers={teachers} rooms={rooms} getCsrfToken={getCsrfToken}
-    onSaved={groupSaved} onCancel={() => setManageGroup(false)} />
-
   return (
     <section className="scheduling-panel" aria-label="Meeting editor">
-      <h2 tabIndex={-1} ref={heading}>{shared ? 'Shared meeting' : editing ? 'Edit meeting' : 'New meeting'} · {subject.subject_code}</h2>
+      <h2 tabIndex={-1} ref={heading}>{editing ? 'Edit meeting' : 'New meeting'} · {subject.subject_code}</h2>
       <p>{subject.subject_title}</p>
-      {shared && <p role="note">{sessionLabels[original.session_type]} · This meeting cannot be changed individually.</p>}
-      {offer && !dismissed && <SharedReview key={JSON.stringify(offer)} payload={offer} getCsrfToken={getCsrfToken}
-        onCancel={() => setDismissed(true)} onSaved={groupSaved} />}
+      {team.length > 1 && <p>Choose one assigned instructor for this meeting. You can choose another for the next meeting.</p>}
       <form aria-busy={busy} onSubmit={event => { event.preventDefault(); submit(editing ? 'PATCH' : 'POST') }}>
-        <fieldset disabled={busy || shared} className="p2-form meeting-fields">
+        <fieldset disabled={busy || !!approval} className="p2-form meeting-fields">
           <label>Instructor
-            <select aria-label="instructor" disabled={!!initial} required value={form.instructor} onChange={e => change('instructor', e.target.value)}>
+            <select aria-label="instructor" disabled={!!initial && team.length === 1 && team.includes(Number(form.instructor))} required value={form.instructor} onChange={e => change('instructor', e.target.value)}>
               <option value="">Select instructor</option>
-              {teachers.filter(t => t.is_active || t.id === original?.instructor).map(t =>
-                <option key={t.id} value={t.id} disabled={!t.is_active}>{t.first_name} {t.last_name}{!t.is_active && ' (inactive)'}</option>)}
+              {teachers.filter(t => eligible.includes(t) || t.id === original?.instructor).map(t =>
+                <option key={t.id} value={t.id} disabled={!t.is_active || (!!initial && !team.includes(t.id))}>{teacherLabel(t,teachers)}{!t.is_active && ' (inactive)'}</option>)}
             </select>
           </label>
           <label>Room
@@ -215,8 +220,8 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
           </label>
           <label>Component
             <select aria-label="component" disabled={!!initial} value={form.component} onChange={e => change('component', e.target.value)}>
-              <option disabled={!Number(copied_lec_hours)}>LEC</option>
-              <option disabled={!Number(copied_lab_hours)}>LAB</option>
+              <option disabled={!Number(subject.copied_lec_hours)}>LEC</option>
+              <option disabled={!Number(subject.copied_lab_hours)}>LAB</option>
             </select>
           </label>
           <label>Day
@@ -234,31 +239,35 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
         {!validLength && <p role="alert">Enter at least {minimumMinutes} whole minutes.</p>}
         <div className="meeting-summary" aria-live="polite">
           <strong>End time {end}</strong>
-          <span>{shared ? 'Remaining' : 'Remaining after save'} · LEC {hours(after('LEC'))} · LAB {hours(after('LAB'))}</span>
+          <span>Remaining after save · LEC {hours(after('LEC'))} · LAB {hours(after('LAB'))}</span>
         </div>
         {availability.failed ? (
           <p role="alert">Availability unavailable. <button type="button" onClick={availability.refresh}>Retry</button></p>
         ) : null}
-        <ConflictNotice conflicts={conflicts} data={availability.data} form={form} />
-        {error && !conflicts.length && <p role="alert">{error}</p>}
+        <ConflictNotice conflicts={blocking} data={availability.data} form={form} />
+        {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
+        {!!approved.length && !blocking.length && <p role="note">Instructor overlap approved. Each meeting has its own room.</p>}
+        {!!review.length && !blocking.length && !approval && <p className="overlap-ready" role="note">
+          This instructor also teaches {review.map(m => m.section_name+' · '+m.code+' in '+m.room_name).join(', ')}.
+          Review the overlap or choose a different time.
+        </p>}
+        {approval ? <InstructorOverlap proposal={approval.review} busy={busy} cancel={() => setApproval(null)}/> :
         <div className="meeting-actions">
           {outside && <p role="alert">Choose a time within the class hours.</p>}
           {exceeds && <p role="alert">Only {hours(available(form.component))} remains for this component.</p>}
           {blocked && <p role="alert">The selected time overlaps {blocked.name}. Choose a different time or duration.</p>}
-          {!shared && !busy && !form.room && <p className="button-note">Choose an available room before saving.</p>}
-          {!shared && <button type="submit" disabled={!canSave}>{editing ? 'Save Changes' : 'Save Meeting'}</button>}
-          {offer && dismissed && <button type="button" onClick={() => setDismissed(false)}>Review shared schedule</button>}
-          <button type="button" disabled={busy} onClick={() => setManageGroup(true)}>
-            {shared ? 'Edit Shared Session' : 'Create Shared Session'}
+          {!busy && !form.room && <p className="button-note">Choose an available room before saving.</p>}
+          <button type="submit" disabled={!canSave}>
+            {review.length && !blocking.length ? 'Review instructor overlap' : editing ? 'Save Changes' : 'Save Meeting'}
           </button>
           {editing && !initial && <button type="button" disabled={busy} onClick={cancel}>Cancel</button>}
-          {editing && !shared && <button type="button" className="delete-meeting" disabled={busy} onClick={() => submit('DELETE')}>Delete Meeting</button>}
-        </div>
+          {editing && <button type="button" className="delete-meeting" disabled={busy} onClick={() => submit('DELETE')}>Delete Meeting</button>}
+        </div>}
       </form>
       {!availability.failed && !availability.data && <DirectorLoading grid>Checking availability…</DirectorLoading>}
       {availability.data && (
-        <AvailabilityGrid data={availability.data} form={form} conflicts={conflicts} disabled={busy || shared}
+        <AvailabilityGrid data={availability.data} form={form} conflicts={blocking} disabled={busy || !!approval}
           onPick={(day, start_time) => {
             clearMessages()
             onChange?.()
@@ -271,8 +280,8 @@ export default function MeetingEditor({ subject, semester, dayStart = '07:00', t
           <div key={day}>
             <strong>{day}</strong>
             {rows.filter(row => row.day === day).sort((a, b) => a.start_time.localeCompare(b.start_time)).map(row => (
-              <button type="button" key={row.id} disabled={busy} aria-pressed={row.id === original?.id} onClick={() => open(row)}>
-                {interval(row)} {row.component}{row.shared_session && ' · Shared · ' + sessionLabels[row.session_type]}
+              <button type="button" key={row.id} disabled={busy || !!approval} aria-pressed={row.id === original?.id} onClick={() => open(row)}>
+                {interval(row)} {row.component}
               </button>
             ))}
           </div>

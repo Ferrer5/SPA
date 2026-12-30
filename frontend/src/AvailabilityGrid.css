@@ -409,3 +409,18 @@
   .booking-conflict button { margin-left: 22px; }
   .week-selection.is-conflict { padding-inline: 3px; }
 }
+
+.scheduling-panel .overlap-review {
+  margin: 14px 0; padding: 16px; border: 1px solid #dec683; border-radius: 10px;
+  background: #fffbec; color: #493713; overflow-wrap: anywhere;
+}
+.overlap-review h3, .overlap-review h4 { margin: 0 0 6px; }
+.overlap-review h4 { margin-top: 12px; }
+.overlap-review .overlap-time { display: inline-block; }
+.overlap-review ul { padding: 0; margin: 0 0 14px; list-style: none; }
+.overlap-review li { overflow-wrap: anywhere; display: grid; gap: 3px; background: white; border-radius: 6px; padding: 10px; margin: 6px 0; }
+.overlap-review li span { font-size: 14px; color: #40586d; }
+.overlap-review .meeting-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.scheduling-panel .overlap-review button.secondary { color: #164a76; background: white; border: 1px solid #a1b6c7; }
+.scheduling-panel .overlap-review button.primary { background: #174b76; color: white; white-space: normal; }
+.scheduling-panel .overlap-ready { margin: 10px 0; color: #714614; }

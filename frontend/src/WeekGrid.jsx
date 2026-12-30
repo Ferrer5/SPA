@@ -1,8 +1,8 @@
 import { clock, days, minutes, timeLabel, timeRange } from './availability'
 import './WeekGrid.css'
 
-// Include exact edges for fractional hours. Adjacent slices covered by the same
-// event share a cell, including during a multi-hour laboratory session.
+// Overlapping meetings share a table cell, with one card per meeting.
+// Preserve the exact boundaries for adjacent classes and free slots.
 function layout(events, shifts) {
   const ranges = events.concat(shifts.map(s => ({start:minutes(s.starts_at), end:minutes(s.ends_at)})))
   if (!ranges.length) return []
@@ -16,12 +16,12 @@ function layout(events, shifts) {
     const bookings = events.filter(e => !e.day || e.day === day)
     let previous
     for (const row of rows) {
-      const active = bookings.filter(e => e.start <= row.start && e.end > row.start)
-      if (active.length && previous?.active.length === active.length &&
-          active.every((e,i) => e === previous.active[i])) {
+      const starting = bookings.filter(e => e.start === row.start)
+      if (previous?.active.some(e => e.end > row.start)) {
+        previous.active.push(...starting)
         previous.span++
       } else {
-        previous = {day, active, span:1}
+        previous = {day, active:starting, span:1}
         row.cells.push(previous)
       }
     }
@@ -29,14 +29,14 @@ function layout(events, shifts) {
   return rows
 }
 
-export default function WeekGrid({ meetings, shifts = [], breaks = [], blocks = [], onPick, onEdit }) {
+export default function WeekGrid({ meetings, shifts = [], breaks = [], blocks = [], onPick, onEdit, gridRef }) {
   const events = [
     ...meetings.map(m => ({...m, start:m.start ?? minutes(m.start_time), end:m.end ?? minutes(m.end_time)})),
     ...breaks.map(b => ({label:b.break_name, start:minutes(b.start_time), end:minutes(b.end_time)})),
     ...blocks.map(b => ({...b, label:'Unavailable'})),
   ]
   const rows = layout(events, shifts)
-  return <div className="timetable-scroll" tabIndex={0} role="region" aria-label="Weekly timetable">
+  return <div ref={gridRef} className="timetable-scroll" tabIndex={0} role="region" aria-label="Weekly timetable">
     <table className="weekly">
       <thead><tr><th scope="col">Time</th>{days.map(day => <th scope="col" key={day}>{day}</th>)}</tr></thead>
       <tbody>
@@ -45,7 +45,8 @@ export default function WeekGrid({ meetings, shifts = [], breaks = [], blocks = 
           <th scope="row">{timeLabel(start)}<small>{timeLabel(end)}</small></th>
           {cells.map(({day,span,active}) => <td key={day} rowSpan={span}>
             {!active.length && onPick && shifts.some(s => start >= minutes(s.starts_at) && end <= minutes(s.ends_at)) &&
-              <button type="button" className="week-slot" aria-label={'Plot '+day+' '+timeLabel(start)}
+              <button type="button" className="week-slot" aria-label={'Schedule class on '+day+' '+timeLabel(start)}
+                data-day={day} data-start={clock(start)}
                 onClick={() => onPick(day,clock(start))}>+</button>}
             {active.map((event,i) => {
               if (event.label) return <div className="week-break" key={i}>{event.label}</div>

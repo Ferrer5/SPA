@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { request, teacherName } from './actionClient'
+import { request, teacherLabel } from './actionClient'
 import { directorData } from './managementResponses'
+import { matchesRoomChange, sectionRooms } from './roomReview'
 import { components, firstIncomplete, hasSignatures, readyToPublish, roles, signed, steps, syncSubjects } from './curriculumFlow'
 import SubjectPicker from './SubjectPicker'
 import CurriculumInstructors from './CurriculumInstructors'
@@ -40,7 +41,7 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
         <label>Adviser<select aria-label="Adviser" name="adviser" required defaultValue={value('adviser')}>
           <option value="">Choose adviser</option>
           {teachers.filter(t => t.is_active || section?.adviser === t.id).map(t =>
-            <option key={t.id} value={t.id}>{teacherName(t)}</option>)}
+            <option key={t.id} value={t.id}>{teacherLabel(t,teachers)}</option>)}
         </select></label>
         <label>Major<input name="major" maxLength={200} placeholder="Optional" defaultValue={value('major')}/></label>
         <label className="section-assignment">Assignment<input name="assignment" maxLength={200} placeholder="Optional" defaultValue={value('assignment')}/></label>
@@ -72,9 +73,10 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
 }
 
 export default function CurriculumWorkspace({ section, entryStep, semesterId, termYear, term, locked, signatoryDefaults,
-  programs, subjects, setSubjects, teachers, rooms, classTypes, loadSignatoryDefaults, dirtyRef, savingRef, onSaved,
+  programs, subjects, setSubjects, teachers, rooms:roomOptions, setRooms, classTypes, loadSignatoryDefaults, dirtyRef, savingRef, onSaved,
   getCsrfToken, feedback, notify, showAction, exit }) {
   const readonly = locked || section?.status === 'Published'
+  const rooms = sectionRooms(section, roomOptions)
   const [step,setStep] = useState(() => {
     if (readonly) return 4
     if (entryStep == null) return firstIncomplete(section)
@@ -90,6 +92,7 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
   const [edits,setEdits] = useState({})
   const [detailsChanged,setDetailsChanged] = useState(false)
   const [busy,setBusy] = useState(false)
+  const [roomUnverified,setRoomUnverified] = useState(false)
   const form = useRef(null)
   const heading = useRef(null)
   const picked = picks ?? section?.curriculum_subjects.map(i => i.subject) ?? []
@@ -126,6 +129,66 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
     savingRef.current=value
     setBusy(value)
   }
+  async function readRoomState() {
+    const [latest,options] = await Promise.all([directorData('curricula/'+section.id), directorData('rooms')])
+    if (latest?.id !== section.id || !latest.schedule_digest || !Array.isArray(options)) throw new Error()
+    setRooms(options)
+    onSaved(latest)
+    setRoomUnverified(false)
+    return latest
+  }
+
+  async function recheckRooms() {
+    if (savingRef.current) return false
+    lock(true)
+    try {
+      const latest = await readRoomState()
+      const same = latest.schedule_digest === section.schedule_digest
+      if (!same || roomUnverified) notify('Schedule and room list refreshed. Review the current rooms before continuing.')
+      return same
+    } catch {
+      setRoomUnverified(true)
+      return false
+    } finally { lock(false) }
+  }
+
+  async function saveRoom(room, meetings) {
+    if (readonly || savingRef.current || roomUnverified) return
+    lock(true)
+    notify('')
+    const roomName = rooms.find(r => r.id === room)?.name
+    try {
+      const result = await request('actions/curricula/', 'POST', {
+        action: meetings ? 'apply-room' : 'default-room', ids: [section.id],
+        digest: section.schedule_digest, room, room_name:roomName, meetings,
+      })
+      if (result?.section?.id !== section.id || !result.section.schedule_digest) throw new Error()
+      onSaved(result.section)
+      notify(result.detail, true)
+    } catch (err) {
+      // A lost response can mean the transaction already committed. Never
+      // resubmit or trust the cached timetable until we have read it back.
+      let latest
+      try { latest = await readRoomState() }
+      catch {
+        setRoomUnverified(true)
+        return
+      }
+      if (latest.schedule_digest !== section.schedule_digest) {
+        if (latest.default_room === room && room && latest.default_room_name !== roomName) {
+          notify('The room changed. Review the updated room name before continuing.')
+        } else if ((!err.status || err.status >= 500) && matchesRoomChange(latest,room,meetings)) {
+          notify('Room changes confirmed from the saved schedule.',true)
+        } else {
+          notify('The draft changed. Review the refreshed schedule before continuing.')
+        }
+        return
+      }
+      if (err.status && err.status < 500) throw err
+      throw new Error('The room change was not found in the saved schedule. Review the selection and try again.')
+    } finally { lock(false) }
+  }
+
   async function refresh(message) {
     if (busy) return false
     lock(true)
@@ -171,7 +234,7 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
       for (const row of components(current,edits)) {
         if (!Object.hasOwn(edits,row.key)) continue
         assignments[row.item.id] ||= {}
-        assignments[row.item.id][row.kind] = row.instructor
+        assignments[row.item.id][row.kind] = row.instructors
       }
       if (Object.keys(assignments).length) {
         current = await update('instructors',{assignments})
@@ -214,7 +277,7 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
         const saved = await persist(stay)
         if (!saved) return
         if (next === 3 && components(saved).some(r => !r.instructor)) {
-          notify('Finish assigning instructors before plotting.')
+          notify('Finish assigning instructors before scheduling classes.')
           return
         }
         notify('Draft saved.',true)
@@ -229,6 +292,7 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
 
   function blocked(index) {
     if (busy) return 'Please wait for the current request.'
+    if (roomUnverified) return 'Refresh the schedule before continuing.'
     if (readonly || index <= step) return ''
     if (step === 0 && index >= 2 && pendingSubjects) return 'Review your pending subject selection first.'
     if (index > 1 && needDetails) return 'Complete Details first.'
@@ -259,7 +323,15 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
     </nav>
     {feedback}
     {readonly && <p>{locked ? 'This year is read-only.' : 'Unpublish this schedule to make changes.'}</p>}
-    <fieldset className="flow-stage" disabled={busy}>
+    {section?.validation?.checks?.room_conflicts?.state === 'attention' &&
+      <p role="alert">Room conflict. {locked ? 'This year is read-only.' :
+        readonly ? 'Unpublish the section you want to move, then choose a free room or another time in Schedule.' :
+        'Choose a free room or another time in Schedule before publishing.'}</p>}
+    {roomUnverified && <div className="flow-tools">
+      <p role="alert">Could not verify the saved rooms. Reconnect and refresh before making more changes.</p>
+      <button className="secondary" disabled={busy} onClick={recheckRooms}>Refresh schedule and rooms</button>
+    </div>}
+    <fieldset className="flow-stage" disabled={busy || roomUnverified}>
       {step === 0 && <Details {...{section,programs,teachers,classTypes,form,readonly}} defaults={signatoryDefaults}
         onChange={() => {setDetailsChanged(true); notify('')}}/>}
       {(step === 1 || step === 3) && !config && (config === false ?
@@ -278,26 +350,27 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
         const next = {...edits}
         for (const key of keys) {
           const row = rows.find(r => r.key === key)
-          if (row.item[row.kind+'_instructor'] === value) delete next[key]
-          else next[key]=value
+          const ids = typeof value === 'function' ? value(row.instructors) : value
+          if (JSON.stringify(row.saved) === JSON.stringify(ids)) delete next[key]
+          else next[key]=ids
         }
         setEdits(next)
         notify('')
       }}/>}
       {step === 3 && !readonly && !assigned && <p className="button-note">
-        Plotting is unavailable until you assign the required instructors.
+        Assign the required instructors before scheduling classes.
         <button className="flow-link" onClick={() => go(picked.length ? 2 : 1)}>Review assignments</button>
       </p>}
-      {step === 3 && config && shift && <PlotSchedule {...{section,rows,shift,teachers,rooms,dirtyRef,savingRef,notify,refresh,getCsrfToken}}
+      {step === 3 && config && shift && !roomUnverified && <PlotSchedule {...{section,rows,shift,teachers,rooms,dirtyRef,savingRef,notify,refresh,getCsrfToken,saveRoom,recheckRooms,busy}}
         readonly={readonly || !assigned} breaks={config.breaks.filter(b => b.class_type === section.class_type)}/>}
       {step === 4 && <ScheduleReview {...{section,go,action,refresh,busy,publishable,readonly,signedCopy,chooseCopy}}/>}
     </fieldset>
     <footer className={step === 4 ? "flow-footer review-footer" : "flow-footer"}>
-      <button className="secondary" disabled={busy} onClick={step === 0 ? exit : () => go(step-1)}>{step === 0 ? 'Cancel' : 'Back'}</button>
-      <span role="status">{busy ? 'Working…' : changed ? 'Unsaved changes' : !readonly && section ? 'Saved' : ''}</span>
+      <button className="secondary" disabled={busy || roomUnverified} onClick={step === 0 ? exit : () => go(step-1)}>{step === 0 ? 'Cancel' : 'Back'}</button>
+      <span role="status">{busy ? 'Working…' : roomUnverified ? 'Save unverified' : changed ? 'Unsaved changes' : !readonly && section ? 'Saved' : ''}</span>
       {!readonly && step <= 2 && <button className="secondary" onClick={() => go(step)}
         title={draftReason || undefined} disabled={busy || !!draftReason}>Save draft</button>}
-      {step >= 3 && !readonly && <button className="secondary" disabled={busy} onClick={finishDraft}>Save draft</button>}
+      {step >= 3 && !readonly && <button className="secondary" disabled={busy || roomUnverified} onClick={finishDraft}>Save draft</button>}
       {step < 4 && <button className="primary" title={nextReason || undefined} disabled={!!nextReason}
         onClick={() => go(step+1)}>Next · {steps[step+1]}</button>}
       {step === 4 && !readonly &&

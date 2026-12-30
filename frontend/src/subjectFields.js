@@ -5,6 +5,14 @@ export const columns = [
   ['lec_units', 'LEC units'], ['lec_hours', 'LEC hours'], ['lab_hours', 'LAB hours'],
 ]
 
+export const catalogColumns = [
+  ['code','Subject code'], ['title','Descriptive title'], ['total_units','Units'], ['weekly_minutes','Weekly hours'],
+]
+
+export function subjectType({lab_units,lec_units}) {
+  return Number(lec_units) ? (Number(lab_units) ? 'combined' : 'lec') : (Number(lab_units) ? 'lab' : 'none')
+}
+
 export function subjectValues(subject, rates) {
   const code = subject.code.trim()
   const lab = Number(subject.lab_units)
@@ -12,6 +20,7 @@ export function subjectValues(subject, rates) {
   const hours = (n, kind) => rates ? Number((n * rates[kind + '_minutes_per_unit'] / 60).toFixed(6)) : '—'
   return {
     ...subject, code, total_units: lab + lec,
+    weekly_minutes: rates ? lab * rates.lab_minutes_per_unit + lec * rates.lec_minutes_per_unit : null,
     lab_code: code ? code + 'LAB' : '—', lec_code: code ? code + 'LEC' : '—',
     lab_hours: hours(lab, 'lab'), lec_hours: hours(lec, 'lec'),
   }
@@ -22,7 +31,7 @@ export function subjectRows(subjects, rates, search, status, type, sort) {
   const collator = new Intl.Collator('en', {numeric:true, sensitivity:'base'})
   return subjects.filter(row => {
     if (status !== 'all' && row.is_active !== (status === 'active')) return false
-    const kind = row.lec_units ? (row.lab_units ? 'combined' : 'lec') : (row.lab_units ? 'lab' : 'none')
+    const kind = subjectType(row)
     if (type !== 'all' && kind !== type) return false
     return [row.code, row.title, row.code + 'LAB', row.code + 'LEC'].some(s => s.toLowerCase().includes(query))
   }).map(subject => subjectValues(subject, rates)).sort((a,b) => {

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { components, firstIncomplete, progress, readyToPublish, roles, subjectOptions } from './curriculumFlow'
 import { days } from './availability'
+import { matchesRoomChange, reviewedMeetingIds, roomReviewRows, sectionRooms } from './roomReview'
 import RecordEditor from './RecordEditor'
 import { recordFields } from './recordFields'
 import WeekGrid from './WeekGrid'
+import PlotSchedule from './PlotSchedule'
 import ScheduleWeek from './ScheduleWeek'
 import ResourceSchedule from './ResourceSchedule'
 import CurriculumWorkspace from './CurriculumWorkspace'
@@ -17,6 +19,51 @@ const item = {id:5, subject:9, subject_code:'CC 111', subject_title:'Introductio
   lec_instructor:1, lab_instructor:null, meetings:[]}
 const draft = {...signatures, status:'Draft', curriculum_subjects:[item],id:8}
 const shift = {id:1, name:'Day',starts_at:'07:00:00',ends_at:'19:00:00'}
+
+describe('Room changes', () => {
+  const start = {day:'Monday',start_time:'08:00',end_time:'09:00'}
+  const meetings = [{...start,id:1},{...start,id:2,day:'Friday'},{...start,id:3,day:'Sunday',shared_session:7}]
+  const blocked = day => ({bookings:[{id:-1,room:5,day,start:480,end:540,unavailable:true}]})
+
+  it('never swaps one selected meeting for another on a recheck', () => {
+    const selected = reviewedMeetingIds(roomReviewRows(meetings,5,blocked('Monday')),null)
+    expect(selected).toEqual([2])
+    const changed = roomReviewRows(meetings,5,blocked('Friday'))
+    expect(reviewedMeetingIds(changed,selected)).toEqual([])
+    expect(reviewedMeetingIds(changed,[1])).toEqual([1])
+    expect(reviewedMeetingIds(changed,[])).toEqual([])
+  })
+
+  it('ignores the meeting itself and adjacent times and excludes unresolved legacy records', () => {
+    const bookings = [{id:1,room:5,day:'Monday',start:480,end:540},{id:9,room:5,day:'Friday',start:540,end:600}]
+    expect(reviewedMeetingIds(roomReviewRows(meetings,5,{bookings}),null)).toEqual([1,2])
+  })
+
+  it('allows authorized instructor overlaps to move rooms while preserving room conflicts', () => {
+    const meeting = {...meetings[0],instructor_overlaps:[{section:'BSIT - 4A',room:'Room 401'}]}
+    expect(reviewedMeetingIds(roomReviewRows([meeting],5,{bookings:[]}),null)).toEqual([1])
+    expect(reviewedMeetingIds(roomReviewRows([meeting],5,blocked('Monday')),null)).toEqual([])
+  })
+
+  it('verifies every requested meeting after an interrupted save', () => {
+    const section = {default_room:5, curriculum_subjects:[{meetings:meetings.map(m => ({...m,room:5}))}]}
+    expect(matchesRoomChange(section,5)).toBe(true)
+    expect(matchesRoomChange(section,null)).toBe(false)
+    expect(matchesRoomChange(section,5,[1,2])).toBe(true)
+    expect(matchesRoomChange(section,5,[1,3])).toBe(false)
+    expect(matchesRoomChange(section,5,[1,99])).toBe(false)
+    section.curriculum_subjects[0].meetings[1].room = 4
+    expect(matchesRoomChange(section,5,[1,2])).toBe(false)
+  })
+
+  it('uses the current room name and active state when reopening a draft', () => {
+    const stale = [{id:5,name:'Lab',is_active:true}]
+    const section = {default_room:5,default_room_name:'Annex',default_room_active:false}
+    expect(sectionRooms(section,stale)).toEqual([{id:5,name:'Annex',is_active:false}])
+    expect(sectionRooms(section,[])).toEqual(sectionRooms(section,stale))
+    expect(stale[0].name).toBe('Lab')
+  })
+})
 
 describe('Curriculum workflow', () => {
   it('keeps optional major and assignment separate from the program in create and edit', () => {
@@ -55,6 +102,21 @@ describe('Curriculum workflow', () => {
     expect(rows.map(r => [r.item.subject_code,r.component,r.instructor])).toEqual([['CC 112','LEC',1],['CC 112L','LAB',2]])
     expect(progress(rows)).toEqual({assigned:2,required:601,booked:61})
   })
+  it('counts a team once and protects each scheduled instructor, including identical names', () => {
+    const teachers = [1,2,3].map(id => ({id,is_active:true,first_name:'Jo',last_name:'Santos'}))
+    const meetings = [1,2].map(instructor => ({instructor,day:instructor === 1 ? 'Monday' : 'Tuesday',
+      component:'LEC',start_time:'08:00',end_time:'09:00'}))
+    const section = {curriculum_subjects:[{...item,lec_instructors:[1,2,3],copied_lab_hours:0,meetings}]}
+    const rows = components(section)
+    expect(progress(rows)).toEqual({assigned:1,required:120,booked:120})
+    expect(rows[0].left).toBe(0)
+    expect(components(section,{'5/lec':[]})[0].instructor).toBeNull()
+    const html = renderToStaticMarkup(<CurriculumInstructors teachers={teachers} rows={rows}/>)
+    expect(html.match(/>Scheduled</g)).toHaveLength(2)
+    expect(html).not.toContain('Some scheduled instructors are missing from this assignment')
+    expect(html).toContain('Remove Jo Santos (T-003) from CC 111 LEC')
+    expect(html).not.toContain('Remove Jo Santos (T-001)')
+  })
   it('applies changed rates only to new selections and preserves inactive snapshots', () => {
     const rows = subjectOptions([
       {id:9,is_active:false,code:'NEW',lec_units:1,lab_units:2},
@@ -64,16 +126,16 @@ describe('Curriculum workflow', () => {
     expect(rows.map(r => [r.code,r.lec,r.lab])).toEqual([['CC 111',120,180],['OTHER',90,150]])
   })
   it('offers to repair a conflicting assignment only if all bookings agree', () => {
-    const teachers = [{id:1,first_name:'Old',is_active:true}, {id:2,first_name:'Booked',is_active:true}]
+    const teachers = [{id:1,first_name:'Old',is_active:true}, {id:2,first_name:'Alex',is_active:true}]
     const show = ids => {
       const meetings = ids.map(instructor => ({instructor,component:'LEC',start_time:'08:00',end_time:'09:00'}))
       const rows = components({curriculum_subjects:[{...item,meetings}]})
       return renderToStaticMarkup(<CurriculumInstructors section={draft} teachers={teachers} rows={rows}/>)
     }
-    expect(show([2])).toContain('Assign Booked to match bookings')
-    expect(show([1])).not.toContain('to match bookings')
-    expect(show([2,1])).toContain('Different instructors are booked')
-    expect(show([2,1])).not.toContain('to match bookings')
+    expect(show([2])).toContain('Assign Alex to match the schedule')
+    expect(show([1])).not.toContain('to match the schedule')
+    expect(show([2,1])).toContain('Some scheduled instructors are missing from this assignment')
+    expect(show([2,1])).not.toContain('to match the schedule')
   })
   it('blocks plotting while a required component has no instructor', () => {
     const html = renderToStaticMarkup(<CurriculumWorkspace section={draft} teachers={[]} classTypes={[shift]}/>)
@@ -145,6 +207,44 @@ describe('Director record actions', () => {
 })
 
 describe('Seven-day timetables', () => {
+  it('offers dragging for remaining time only and keeps the existing plot and edit controls', () => {
+    const section = {...draft,curriculum_subjects:[{...item,lab_instructor:2,meetings:[
+      {id:1,day:'Sunday',component:'LEC',start_time:'07:00',end_time:'09:00'},
+      {id:2,day:'Tuesday',component:'LAB',start_time:'10:00',end_time:'11:15'},
+    ]}]}
+    const render = readonly => renderToStaticMarkup(<PlotSchedule section={section} rows={components(section)}
+      teachers={[]} shift={shift} readonly={readonly}/>)
+    const html = render(false)
+    expect(html.match(/class="plot-subject"/g)).toHaveLength(1)
+    expect(html).toContain('Select CC 111 LAB for scheduling')
+    expect(html).toContain('1h 45m left')
+    expect(html).toContain('>Schedule class</button>')
+    expect(html).toContain('>Schedule</button>')
+    expect(html).toContain('Edit Sun 07:00')
+    expect(html).toContain('data-day="Tuesday" data-start="11:15"')
+    expect(html).not.toContain('data-day="Tuesday" data-start="11:00"')
+    expect(render(true)).not.toMatch(/plot-subject|week-slot|plot-list/)
+  })
+  it('offers active default rooms for drafts and keeps the control after the last meeting', () => {
+    const rooms = [{id:1,name:'Hall',is_active:true},{id:2,name:'Lab',is_active:true},{id:3,name:'Retired',is_active:false}]
+    const render = (default_room, meetings, readonly = false) => {
+      const section = {...draft,default_room,curriculum_subjects:[{...item,copied_lab_hours:0,meetings}]}
+      return renderToStaticMarkup(<PlotSchedule section={section} rows={components(section)}
+        teachers={[]} rooms={rooms} shift={shift} readonly={readonly}/>)
+    }
+    const saved = {id:1,room:1,component:'LEC',day:'Tuesday',start_time:'08:00',end_time:'10:00'}
+    expect(render(null,[])).toContain('Choose per meeting')
+    expect(render(2,[])).not.toContain('Apply to existing meetings')
+    const complete = render(2,[saved])
+    expect(complete).toContain('aria-label="Default room"')
+    expect(complete).toContain('selected="">Lab</option>')
+    expect(complete).not.toMatch(/Retired|Subject to schedule/)
+    expect(complete).toContain('Apply to existing meetings')
+    expect(render(1,[saved])).not.toContain('Apply to existing meetings')
+    expect(render(2,[{...saved,shared_session:45}])).toContain('Review the legacy meeting records')
+    expect(render(3,[saved])).toContain('The saved room is unavailable')
+    expect(render(2,[saved],true)).not.toMatch(/Default room|Apply to existing meetings/)
+  })
   it('keeps empty days for public, instructor and room schedules', () => {
     const report = {assignments:[],meetings:[],blocks:[],breaks:[]}
     const grids = [<ScheduleWeek key="class" data={report}/>,...['teachers','rooms'].map(kind =>
@@ -154,6 +254,27 @@ describe('Seven-day timetables', () => {
       for (const day of days) expect(html).toContain('scope="col">'+day+'</th>')
     }
   })
+  it('distinguishes scheduled time from a subject assignment in the teacher view', () => {
+    const report = {assignments:[{id:2,component:'LEC',section:'A',code:'CC 111',minutes:120,booked_minutes:0}],
+      meetings:[],blocks:[],breaks:[]}
+    const html = renderToStaticMarkup(<ResourceSchedule row={{first_name:'Alex'}} kind="teachers"
+      action="schedule" report={report} shifts={[shift]}/>)
+    expect(html).toContain('2h 0m required · 0h 0m scheduled for this instructor')
+    expect(html).toContain('No classes scheduled this term.')
+    expect(html).not.toMatch(/\bbook(?:ed|ings?)\b/i)
+  })
+  it('shows partially overlapping classes once each and keeps adjacent classes separate', () => {
+    const html = renderToStaticMarkup(<WeekGrid shifts={[shift]} meetings={[
+      {day:'Monday',code:'CC 214',component:'LEC',start:480,end:600,detail:'Room 201'},
+      {day:'Monday',code:'IT 412',component:'LAB',start:540,end:660,detail:'Room 401'},
+      {day:'Monday',code:'IT 310',component:'LEC',start:660,end:720,detail:'Room 402'},
+    ]}/>)
+    for (const room of ['201','401','402']) expect(html.split('Room '+room)).toHaveLength(2)
+    expect(html).toContain('8:00–10:00 AM')
+    expect(html).toContain('9:00–11:00 AM')
+    expect(html).toContain('rowSpan="3"')
+    expect(html).not.toContain('rowSpan="4"')
+  })
   it('merges a Sunday lab, shows the exact interval and blocks breaks on all seven days', () => {
     const html = renderToStaticMarkup(<WeekGrid shifts={[shift]} onPick={() => {}}
       breaks={[{break_name:'Lunch',start_time:'12:00',end_time:'13:00'}]}
@@ -162,7 +283,10 @@ describe('Seven-day timetables', () => {
     expect(html.match(/CC 111 LAB/g)).toHaveLength(1)
     expect(html).toContain('1:15–4:15 PM')
     expect(html).toContain('rowSpan="4"')
-    expect(html).not.toContain('Plot Sunday 2:00 PM')
-    expect(html).not.toContain('Plot Monday 12:00 PM')
+    expect(html).not.toContain('Schedule class on Sunday 2:00 PM')
+    expect(html).not.toContain('Schedule class on Monday 12:00 PM')
+    expect(html).not.toContain('data-start="12:00"')
+    expect(html).not.toContain('data-day="Sunday" data-start="14:00"')
+    expect(html).toContain('data-day="Sunday" data-start="16:15"')
   })
 })

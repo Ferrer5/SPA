@@ -2,53 +2,60 @@ import { useEffect, useRef, useState } from 'react'
 import { ActionMenu, BulkBar } from './ManagementActions'
 import { request } from './actionClient'
 import { directorData } from './managementResponses'
-import { columns, subjectRows, subjectValues } from './subjectFields'
+import { duration } from './curriculumFlow'
+import { catalogColumns as columns, subjectRows, subjectType, subjectValues } from './subjectFields'
 import SubjectDialog from './SubjectDialog'
 import { PageHeading } from './WorkspaceControls'
 import SubjectImport from './SubjectImport'
 import './SubjectCatalog.css'
 
 const empty = {code:'', title:'', lab_units:0, lec_units:0}
-const previewKeys = ['total_units','lab_code','lec_code','lec_hours','lab_hours']
-
 function Summary({ subject, rates }) {
-  const values = subjectValues(subject, rates)
-  const total = rates && (subject.lab_units * rates.lab_minutes_per_unit + subject.lec_units * rates.lec_minutes_per_unit)
+  const {total_units, weekly_minutes} = subjectValues(subject, rates)
   return <dl className="subject-summary" aria-live="polite">
-    {columns.filter(([key]) => previewKeys.includes(key)).map(([key,label]) =>
-      <div key={key}><dt>{label}</dt><dd>{values[key]}</dd></div>)}
-    <div><dt>Weekly hours</dt><dd>{rates ? Number((total / 60).toFixed(6)) : '—'}</dd></div>
+    <div><dt>Total units</dt><dd>{total_units}</dd></div>
+    <div><dt>Weekly hours</dt><dd>{weekly_minutes == null ? '—' : duration(weekly_minutes)}</dd></div>
   </dl>
 }
 
 export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }) {
   const [initial] = useState(() => edit ? Object.fromEntries(Object.keys(empty).map(k=>[k,edit[k]])) : empty)
   const [form,setForm] = useState(initial)
+  const initialType = edit && subjectType(edit) !== 'none' ? subjectType(edit) : 'combined'
+  const [type,setType] = useState(initialType)
+  const units = kind => type === 'combined' || type === kind ? Number(form[kind+'_units']) : 0
+  const values = {...form, lec_units:units('lec'), lab_units:units('lab')}
+  const valid = subjectType(values) === type && [values.lec_units,values.lab_units]
+    .every(n => Number.isInteger(n) && n >= 0 && n <= 2147483647)
   const changed = values => Object.keys(initial).some(key => String(initial[key]) !== String(values[key]))
   const [busy,setBusy] = useState(false)
   const writing = useRef(false)
   const [problem,setProblem] = useState('')
   const change = event => {
-    const next = {...form, [event.target.name]:event.target.value}
+    const {name,value} = event.target
+    const next = name === 'type' ? form : {...form,[name]:value}
+    const mode = name === 'type' ? value : type
+    setType(mode)
     setForm(next)
-    dirtyRef.current = changed(next)
+    dirtyRef.current = changed(next) || mode !== initialType
     setProblem('')
     notify('')
   }
   const reset = () => {
     setForm(empty)
+    setType(initialType)
     dirtyRef.current = false
     setProblem('')
     notify('')
   }
   function cancel() {
-    if (busy || (changed(form) && !window.confirm('Discard unsaved subject changes?'))) return
+    if (busy || (dirtyRef.current && !window.confirm('Discard unsaved subject changes?'))) return
     dirtyRef.current = false
     onCancel()
   }
   const save = async event => {
     event.preventDefault()
-    if (writing.current) return
+    if (writing.current || !valid) return
     if (!form.code.trim() || !form.title.trim()) {
       setProblem('Enter a subject code and descriptive title.')
       return
@@ -58,7 +65,7 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }
     setProblem('')
     try {
       const saved = await request(edit ? 'subjects/'+edit.id+'/' : 'subjects/', edit ? 'PATCH' : 'POST',
-        {...form, code:form.code.trim(), title:form.title.trim(), lab_units:Number(form.lab_units), lec_units:Number(form.lec_units)})
+        {...values, code:form.code.trim(), title:form.title.trim()})
       dirtyRef.current = false
       onSaved(saved)
     } catch (err) { setProblem(err.message) }
@@ -70,21 +77,25 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify }
         <div className="subject-fields">
           <label>Subject code<input data-initial-focus="" name="code" required maxLength={50} placeholder="CC 111" value={form.code} onChange={change}/></label>
           <label>Descriptive title<input name="title" required maxLength={200} placeholder="Introduction to Computing" value={form.title} onChange={change}/></label>
-          {['lab','lec'].map(c => <label key={c}>{c.toUpperCase()} units
-            <input name={c+'_units'} required type="number" min="0" max="2147483647" step="1" value={form[c+'_units']} onChange={change}/>
+          <label>Subject type<select aria-label="Subject type" name="type" value={type} onChange={change}>
+            <option value="lec">Lecture</option><option value="lab">Laboratory</option>
+            <option value="combined">Combined (Lecture and Laboratory)</option>
+          </select></label>
+          {(type === 'combined' ? ['lec','lab'] : [type]).map(c => <label key={c}>
+            {type === 'combined' ? c.toUpperCase()+' units' : 'Units'}
+            <input name={c+'_units'} required type="number" min="1" max="2147483647" step="1" value={form[c+'_units'] || ''} onChange={change}/>
           </label>)}
         </div>
-        <Summary subject={form} rates={rates}/>
-        {form.code && Number(form.lab_units) === 0 && Number(form.lec_units) === 0 &&
-          <p role="status">Both units are zero. This subject has no schedulable hours.</p>}
-        {edit && !changed(form) && <p className="button-note">Change a field to enable Save.</p>}
+        <Summary subject={values} rates={rates}/>
+        {!valid && <p className="button-note">{type === 'combined' ? 'Enter both unit counts or choose Lecture or Laboratory.' : 'Enter a positive number of units.'}</p>}
+        {edit && !changed(values) && <p className="button-note">Change a field to enable Save.</p>}
         {problem && <p role="alert" className="status-message">{problem}</p>}
       </fieldset>
     </form>
     <footer className="subject-controls">
-      {!edit && <button className="quiet" type="button" title="Enter subject details to clear them." disabled={busy || !changed(form)} onClick={reset}>Clear</button>}
+      {!edit && <button className="quiet" type="button" title="Enter subject details to clear them." disabled={busy || (!changed(form) && type === initialType)} onClick={reset}>Clear</button>}
       <button type="button" onClick={cancel} disabled={busy}>Cancel</button>
-      <button className="primary" type="submit" form="subject-record" disabled={busy || Boolean(edit && !changed(form))}>
+      <button className="primary" type="submit" form="subject-record" disabled={busy || !valid || Boolean(edit && !changed(values))}>
         {busy ? 'Saving…' : edit ? 'Save changes' : 'Save subject'}
       </button>
     </footer>
@@ -258,7 +269,7 @@ export default function SubjectCatalog({ subjects, setSubjects, navigate, select
           <tbody>{visible.map(subject => <tr key={subject.id} className={selected.includes(subject.id) ? 'marked' : ''}>
             <th scope="row"><div>{check(subject)}<button type="button" onClick={()=>open('details',subject)}>{subject.code}</button></div>
               {!subject.is_active && <small>Inactive</small>}</th>
-            {columns.slice(1).map(([key,label]) => <td key={key} data-label={label}>{subject[key]}</td>)}
+            {columns.slice(1).map(([key,label]) => <td key={key} data-label={label}>{key === 'weekly_minutes' ? (subject[key] == null ? '—' : duration(subject[key])) : subject[key]}</td>)}
             <td><ActionMenu kind="subjects" row={subject} show={action}/></td>
           </tr>)}</tbody>
         </table>

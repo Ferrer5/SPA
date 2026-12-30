@@ -52,7 +52,7 @@ footer img { width: 92%; max-height: 46pt; object-fit: contain; }
     <tr{% ifchanged m.day %} class="new-day"{% endifchanged %}>
       <th scope="row">{{ m.day }}</th>
       <td>{{ m.start_time|slice:":5" }} &ndash; {{ m.end_time|slice:":5" }}</td>
-      <td><strong>{{ m.code }}</strong><small>{{ m.title }}</small>{% if m.arrangement %}<small>{{ m.arrangement }}</small>{% endif %}</td>
+      <td><strong>{{ m.code }}</strong><small>{{ m.title }}</small></td>
       <td>{{ m.component }}</td><td>{{ m.section }}</td><td>{{ m.room_name }}</td>
     </tr>
   {% endfor %}

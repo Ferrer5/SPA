@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 
 async function run(browser, port, test) {
   const page = await browser.newPage()
-  page.setDefaultTimeout(8000)
+  page.setDefaultTimeout(test === '15' ? 18000 : 8000)
   const button = name => page.getByRole('button', { name, exact: true })
   const field = name => page.getByLabel(name, { exact: true })
   const panel = page.locator('.scheduling-panel')
@@ -20,18 +20,18 @@ async function run(browser, port, test) {
   await field('Password').fill(process.env.SPA_BROWSER_PASSWORD)
   await page.locator('.login-shell form button').click()
   await page.locator('.director-sidebar').waitFor()
+  if (test === '15') return require('./stage_e_browser.cjs')({ page, button, field })
   assert.equal(await page.locator('.director-sidebar .sidebar-item').count(), 6)
   await page.getByRole('button', { name: /2026-2027/ }).click()
   await page.getByRole('button', { name: '1st Semester', pressed: true }).waitFor()
   assert.equal(await page.locator('.sidebar-item[aria-current="page"]').innerText(), 'School Year')
-  const section = page.getByText(test === '15' ? 'Studio A' : 'Editor A', { exact: true })
+  const section = page.getByText('Editor A', { exact: true })
   const card = page.locator('.curriculum-card').filter({ has: section })
   await card.waitFor()
   assert.equal(await card.locator('.schedule-state').count(), 1)
   await card.click()
   await page.locator('.schedule-subject-actions button').first().click()
   await page.locator('.schedule-dialog[open]').waitFor()
-  if (test === '15') return require('./stage_e_browser.cjs')({ page, panel, button, field, saved })
   if (['06', '07', '08'].includes(test)) {
     return require('./stage_d_browser.cjs')({ page, panel, button, field, saved, test, mutations })
   }
@@ -167,7 +167,9 @@ async function run(browser, port, test) {
 }
 
 async function main() {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  const browser = await chromium.launch(process.env.SPA_CHROME_PATH
+    ? { executablePath: process.env.SPA_CHROME_PATH, headless: true }
+    : { channel: 'chrome', headless: true })
   try {
     await run(browser, process.argv[2], process.argv[3])
   } finally {

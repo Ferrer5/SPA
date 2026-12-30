@@ -175,6 +175,9 @@ class Curriculum(models.Model):
     semester = models.ForeignKey(Semester, on_delete=models.PROTECT, related_name='curricula')
     # Existing sections are kept without inventing a program assignment.
     program = models.ForeignKey(Program, on_delete=models.PROTECT, null=True, blank=True, related_name='curricula')
+    # A preference for new meetings, never a reservation or a substitute for Meeting.room.
+    default_room = models.ForeignKey(Room, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='+', editable=False)
     class_type = models.ForeignKey(ClassType, on_delete=models.PROTECT)
     adviser = models.ForeignKey(Teacher, on_delete=models.PROTECT)
     name = models.CharField(max_length=100)
@@ -235,6 +238,16 @@ class CurriculumSubject(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['curriculum', 'subject'], name='unique_curriculum_subject'),
         ]
+
+    def instructors_for(self, component):
+        # The original FK remains the first choice for existing schedules and clients.
+        first = getattr(self, component.lower() + '_instructor')
+        others = [] if getattr(self, 'has_additional', True) is False else [
+            link.teacher for link in self.additional_assignments.all() if link.component == component]
+        return ([first] if first else []) + sorted(others, key=lambda t: t.pk)
+
+    def instructor_ids(self, component):
+        return [t.pk for t in self.instructors_for(component)]
 
     def required_minutes(self, component):
         return minutes_from_hours(self.copied_lec_hours if component == 'LEC' else self.copied_lab_hours)
@@ -331,6 +344,19 @@ class Meeting(MeetingIntervalMixin, models.Model):
             models.CheckConstraint(condition=models.Q(end_time__gt=models.F('start_time')), name='meeting_end_after_start'),
             models.UniqueConstraint(fields=['shared_session', 'curriculum_subject'],
                                     name='unique_session_meeting_subject'),
+        ]
+
+
+class AdditionalInstructor(models.Model):
+    curriculum_subject = models.ForeignKey(CurriculumSubject, on_delete=models.CASCADE,
+                                           related_name='additional_assignments')
+    component = models.CharField(max_length=3, choices=Meeting.COMPONENT_CHOICES)
+    teacher = models.ForeignKey(Teacher, on_delete=models.PROTECT, related_name='additional_assignments')
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['curriculum_subject', 'component', 'teacher'],
+                                    name='unique_additional_instructor'),
         ]
 
 
@@ -587,4 +613,22 @@ class SignatorySnapshot(SignaturePlacement):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=['curriculum', 'role'], name='unique_print_signatory_role'),
+        ]
+
+
+class InstructorOverlap(models.Model):
+    """One director approval for two distinct class meetings. Never grants room access."""
+    first = models.ForeignKey(Meeting, on_delete=models.CASCADE, related_name='overlaps_as_first')
+    second = models.ForeignKey(Meeting, on_delete=models.CASCADE, related_name='overlaps_as_second')
+    scope = models.JSONField(editable=False)
+    director = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, editable=False)
+    approved_at = models.DateTimeField(auto_now_add=True)
+    legacy_session_id = models.PositiveBigIntegerField(null=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(first_id__lt=models.F('second_id')), name='ordered_overlap_pair'),
+            models.UniqueConstraint(fields=['first', 'second'], name='unique_overlap_pair'),
+            models.CheckConstraint(condition=models.Q(director__isnull=False) | models.Q(legacy_session_id__isnull=False),
+                                   name='overlap_authority_required'),
         ]

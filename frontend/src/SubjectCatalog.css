@@ -40,9 +40,9 @@
   gap: 12px;
 }
 .subject-filters { grid-template-columns: 2fr 1fr 1fr; }
-.subject-fields label:nth-child(-n+2) { grid-column: 1 / -1; }
+.subject-fields label:nth-child(-n+3) { grid-column: 1 / -1; }
 .subject-summary {
-  grid-template-columns: repeat(3, minmax(0,1fr));
+  grid-template-columns: repeat(2, minmax(0,1fr));
   border-block: 1px solid var(--line);
   padding: 14px 0;
   margin: 16px 0 0;
@@ -54,7 +54,7 @@
 .subject-scroll { overflow: auto; max-height: 560px; border: 1px solid var(--line); border-radius: 12px; }
 .subject-table {
   width: 100%;
-  min-width: 900px;
+  min-width: 640px;
   table-layout: fixed;
   border-spacing: 0;
   font-size: 14px;
@@ -81,9 +81,9 @@
 .subject-table th[scope=row] > div { display: flex; gap: 6px; align-items: center; color: var(--navy); }
 .subject-table th[scope=row] button { text-align: left; }
 .subject-table small { color: #873f28; }
-.subject-table :where(tr > :first-child) { position: sticky; left: 0; width: 13%; box-shadow: 1px 0 var(--line); text-align: left; }
-.subject-table :where(tr > :nth-child(2)) { text-align: left; width: 19%; }
-.subject-table :where(tr > :nth-child(4), tr > :nth-child(6)) { width: 11%; }
+.subject-table :where(tr > :first-child) { position: sticky; left: 0; width: 22%; box-shadow: 1px 0 var(--line); text-align: left; }
+.subject-table :where(tr > :nth-child(2)) { text-align: left; width: 40%; }
+.subject-table :where(tr > :nth-child(4)) { width: 16%; }
 .subject-table :where(tr > :last-child) { position: sticky; right: 0; box-shadow: -1px 0 var(--line); width: 76px; }
 .catalog-pager { justify-content: flex-end; margin-top: 14px; font-size: 14px; }
 .catalog-pager > span:first-child { margin-right: auto; }
@@ -274,9 +274,6 @@ html:has(.subject-dialog[open]) { overflow: hidden; }
   .catalog .subject-table tbody tr > :is(th,td) { width: auto; padding: 0; border: none; position: static; box-shadow: none; }
   .subject-table tbody tr td:last-child { grid-area: 1 / 2; text-align: right; }
   .subject-table tbody tr td:nth-child(2) { grid-column: 1 / -1; font-size: 16px; font-weight: 600; }
-  .subject-table tbody tr td:nth-child(3) { grid-column: 1 / -1; }
-  .subject-table tbody tr td:nth-child(8) { grid-area: 6 / 2; }
-  .subject-table tbody tr td:nth-child(9) { grid-area: 6 / 1; }
   .subject-table th[scope=row] button { font-size: 16px; overflow-wrap: anywhere; }
 }
 @media (max-width: 650px) {

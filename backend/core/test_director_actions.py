@@ -2,13 +2,16 @@ from datetime import time
 from io import BytesIO
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
 from .models import (
     BreakPeriod, ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Program, RecycledRecord,
-    Room, SchoolYear, Semester, Subject, Teacher, UnavailablePeriod,
+    Room, SchoolYear, Semester, SharedTeachingSession, SharedTeachingSessionParticipant, Subject, Teacher,
+    UnavailablePeriod,
 )
 
 
@@ -172,12 +175,128 @@ class DirectorActionTests(TestCase):
         self.action('teachers', 'unblock', id=self.teacher.pk, term=self.term.pk, block=UnavailablePeriod.objects.get().pk)
         self.assertFalse(UnavailablePeriod.objects.exists())
 
+    def room_action(self, action, expected=200, **changes):
+        state = self.client.get(f'/api/management/curricula/{self.section.pk}/').data
+        values = dict(ids=[self.section.pk], digest=state['schedule_digest'], room=self.other_room.pk)
+        return self.action('curricula', action, expected, **{**values, **changes}).data
+
+    def test_default_room_new_meetings_override_clear_and_copy(self):
+        chosen = self.room_action('default-room')['section']
+        self.assertEqual(chosen['default_room'], self.other_room.pk)
+        self.assertFalse(Meeting.objects.exists())
+        self.action('curricula', 'copy', ids=[self.section.pk], term=self.term.pk, name='Section B')
+        self.assertIsNone(Curriculum.objects.get(name='Section B').default_room_id)
+        result = self.client.post(f'/api/management/curriculum-subjects/{self.item.pk}/meetings/', dict(
+            instructor=self.teacher.pk, component='LEC', day='Monday', start_time='08:00', duration_minutes=30,
+            digest=chosen['schedule_digest']), format='json')
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertEqual(result.data['room'], self.other_room.pk)
+        saved = self.book(day='Tuesday', duration_minutes=30)
+        self.assertEqual(saved['room'], self.room.pk)
+        updated = self.client.patch(f'/api/management/meetings/{saved["id"]}/', {'day': 'Friday'}, format='json')
+        self.assertEqual(updated.data['room'], self.room.pk)
+        self.assertIsNone(self.room_action('default-room', room=None)['section']['default_room'])
+        self.assertCountEqual(Meeting.objects.values_list('room_id', flat=True), [self.other_room.pk, self.room.pk])
+
+    def test_room_batch_is_atomic_and_can_exclude_an_exception(self):
+        first = self.book(duration_minutes=30)['id']
+        second = self.book(day='Tuesday', duration_minutes=30)['id']
+        state = self.room_action('default-room')['section']
+        UnavailablePeriod.objects.create(room=self.other_room, semester=self.term, day='Tuesday',
+                                         start_time=time(8, 15), end_time=time(9))
+        error = self.room_action('apply-room', 409, meetings=[first, second], digest=state['schedule_digest'])
+        self.assertIn('Tuesday', str(error))
+        self.assertEqual(Meeting.objects.filter(room=self.room).count(), 2)
+        self.room_action('apply-room', meetings=[first])
+        self.assertEqual(Meeting.objects.get(pk=first).room, self.other_room)
+        self.assertEqual(Meeting.objects.get(pk=second).room, self.room)
+        self.room_action('apply-room', 409, meetings=[second], digest=state['schedule_digest'])
+
+    def test_room_rename_invalidates_review_even_before_first_move(self):
+        meeting = self.book()['id']
+        state = self.room_action('default-room')['section']
+        self.assertEqual(state['default_room_name'], 'Lab B')
+        self.assertTrue(state['default_room_active'])
+        self.other_room.name = 'Annex'
+        self.other_room.save()
+        self.room_action('apply-room', 409, meetings=[meeting], digest=state['schedule_digest'])
+        self.room_action('default-room', 409, room_name='Lab B')
+        self.assertEqual(Meeting.objects.get(pk=meeting).room, self.room)
+        current = self.room_action('apply-room', meetings=[meeting], room_name='Annex')['section']
+        self.assertEqual(current['default_room_name'], 'Annex')
+        self.assertEqual(Meeting.objects.get(pk=meeting).room, self.other_room)
+
+    def test_room_move_checks_legacy_participants_before_writing(self):
+        meeting = self.book()['id']
+        group = SharedTeachingSession.objects.create(day='Monday', start_time=time(8), end_time=time(9),
+                                                     instructor=self.teacher, room=self.room, component='LEC')
+        SharedTeachingSessionParticipant.objects.create(shared_session=group, curriculum=self.section,
+                                                        curriculum_subject=self.item, component='LEC')
+        self.room_action('default-room')
+        error = self.room_action('apply-room', 409, meetings=[meeting])
+        self.assertIn('legacy', str(error))
+        self.assertEqual(Meeting.objects.get(pk=meeting).room, self.room)
+
+    def test_bulk_room_move_does_not_query_per_meeting(self):
+        self.item.copied_lec_hours = 35
+        self.item.save()
+        for day in ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'):
+            for hour in (7, 8, 9, 10, 11, 13, 14):
+                Meeting.objects.create(curriculum_subject=self.item, day=day, start_time=time(hour),
+                                       end_time=time(hour+1), room=self.room, component='LEC', instructor=self.teacher)
+        ids = list(Meeting.objects.values_list('pk', flat=True))
+        state = self.room_action('default-room')['section']
+        with CaptureQueriesContext(connection) as queries:
+            self.action('curricula', 'apply-room', ids=[self.section.pk], meetings=ids,
+                        room=self.other_room.pk, digest=state['schedule_digest'])
+        self.assertLess(len(queries), 50)
+        self.assertEqual(Meeting.objects.filter(room=self.other_room).count(), 35)
+
+    def test_default_room_conflicts_and_other_sections_cannot_be_moved(self):
+        first = self.book()['id']
+        other = Curriculum.objects.create(semester=self.term, name='Section B', student_count=10,
+                                          class_type=self.day, adviser=self.other)
+        item = CurriculumSubject.objects.create(curriculum=other, subject=self.subject, copied_lec_hours=1,
+                                                lec_instructor=self.other)
+        clash = Meeting.objects.create(curriculum_subject=item, day='Monday', start_time=time(8), end_time=time(9),
+                                       room=self.other_room, component='LEC', instructor=self.other)
+        self.room_action('default-room')
+        error = self.room_action('apply-room', 409, meetings=[first])
+        self.assertIn('Room conflict', str(error))
+        clash.room = self.room
+        clash.day = 'Wednesday'
+        clash.save()
+        self.room_action('apply-room', 409, meetings=[clash.pk])
+        self.room_action('apply-room', 409, meetings=[first, first])
+        self.room_action('apply-room', 400, meetings=[])
+        group = SharedTeachingSession.objects.create(day='Monday', start_time=time(8), end_time=time(9),
+                                                    instructor=self.teacher, room=self.room, component='LEC')
+        Meeting.objects.filter(pk=first).update(shared_session=group)
+        self.room_action('apply-room', 409, meetings=[first])
+        self.assertEqual(Meeting.objects.filter(room=self.room).count(), 2)
+
+    def test_default_room_rejects_inactive_stale_published_and_locked(self):
+        self.room_action('default-room', 409, digest='old')
+        self.other_room.is_active = False
+        self.other_room.save()
+        self.room_action('default-room', 409)
+        self.action('years', 'lock', id=self.year.pk)
+        self.room_action('default-room', 409, room=self.room.pk)
+        self.action('years', 'unlock', id=self.year.pk)
+        self.section.status = 'Published'
+        self.section.save()
+        self.room_action('default-room', 409, room=self.room.pk)
+        self.room_action('apply-room', 409, meetings=[1])
+        self.section.refresh_from_db()
+        self.assertIsNone(self.section.default_room_id)
+
     def test_reassign_conflict_rollback_then_room_transfer(self):
         meeting = self.book()
         self.action('teachers', 'block', id=self.other.pk, term=self.term.pk, day='Monday',
                     start_time='08:15', end_time='08:30')
         self.action('teachers', 'transfer', 409, id=self.teacher.pk, term=self.term.pk,
-                    target=self.other.pk, components=[[self.item.pk, 'LEC']])
+                    target=self.other.pk, components=[[self.item.pk, 'LEC']],
+                    review={f'{self.item.pk}/LEC': self.teacher_view(self.teacher)['assignments'][0]['revision']})
         self.item.refresh_from_db()
         self.assertEqual(self.item.lec_instructor, self.teacher)
         self.action('rooms', 'transfer', id=self.room.pk, term=self.term.pk,
@@ -367,3 +486,139 @@ class DirectorActionTests(TestCase):
         self.assertIn('Day', impact('break-periods', lunch)['message'])
         self.assertTrue(BreakPeriod.objects.filter(pk=lunch.pk).exists())
         self.assertEqual(APIClient().get(url, {'resource': 'programs', 'id': program.pk}).status_code, 403)
+
+    def assign_team(self, ids, status=200, component='lec'):
+        digest = self.client.get(f'/api/management/curricula/{self.section.pk}/').data['schedule_digest']
+        return self.action('curricula', 'instructors', status, ids=[self.section.pk], digest=digest,
+                           assignments={str(self.item.pk): {component: ids}})
+
+    def teacher_view(self, teacher):
+        return self.client.get('/api/management/actions/teachers/', {
+            'term': self.term.pk, 'id': teacher.pk, 'action': 'assign'}).json()
+
+    def test_two_teachers_can_split_but_never_duplicate_a_meeting(self):
+        self.sign()
+        ids = [self.teacher.pk, self.other.pk]
+        row = self.assign_team(ids).data['section']['curriculum_subjects'][0]
+        self.assertEqual(row['lec_instructors'], ids)
+        self.assertEqual(self.teacher_view(self.other)['assignments'][0]['instructors'], ids)
+        self.book(400, instructor=ids)
+        self.book(400, instructor=True)
+        self.book(400, instructor=1.5)
+        self.book(400, instructor=self.teacher.pk, co_instructors=[self.other.pk])
+        self.book(duration_minutes=30)
+        self.book(400, instructor=self.other.pk, duration_minutes=30, room=self.other_room.pk)
+        self.book(instructor=self.other.pk, day='Wednesday', duration_minutes=30)
+        self.book(400, instructor=self.other.pk, day='Thursday', duration_minutes=30)
+        self.assign_team([self.teacher.pk], 409)
+        self.action('teachers', 'deactivate', 409, ids=[self.other.pk])
+        result = self.client.post(f'/api/management/curricula/{self.section.pk}/publish/')
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data['validation']['scheduled_minutes'], 60)
+        self.assertEqual(result.data['validation']['assigned'], 1)
+        self.assertEqual(self.teacher_view(self.teacher)['choices'], [])
+        for teacher in [self.teacher, self.other]:
+            assignment = self.teacher_view(teacher)['assignments'][0]
+            self.assertEqual((assignment['booked_minutes'], assignment['minutes']), (30, 60))
+        public = APIClient().get(f'/api/public/curricula/{self.section.pk}/')
+        self.assertEqual(public.status_code, 200)
+        self.assertNotIn('lec_instructors', public.data['curriculum_subjects'][0])
+        self.assertEqual({m['instructor'] for m in public.data['meetings']}, set(ids))
+        self.client.force_authenticate(None)
+        for teacher, day in zip(ids, ['Monday', 'Wednesday']):
+            data = self.client.get(f'/api/public/teachers/{teacher}/schedule/', {'semester': self.term.pk}).json()
+            self.assertEqual(data['workload_minutes'], 30)
+            self.assertEqual([m['day'] for m in data['meetings']], [day])
+        page = self.client.get(f'/api/public/curricula/{self.section.pk}/print/')
+        for name in ('One Teacher', 'Two Teacher'):
+            self.assertIn(name, page.content.decode())
+
+    def test_assignment_rejects_invalid_team_and_empty_component_on_all_writes(self):
+        self.assign_team([self.teacher.pk, self.teacher.pk], 400)
+        self.assign_team([self.other.pk], 400, component='lab')
+        self.assign_team([999999], 409)
+        self.assertEqual(self.client.patch(f'/api/management/curriculum-subjects/{self.item.pk}/',
+                                          {'lab_instructor': self.other.pk}).status_code, 400)
+        for units in (0, 1):
+            subject = Subject.objects.create(code='OTHER'+str(units), title='Demo', lec_units=units)
+            result = self.client.post(f'/api/management/curricula/{self.section.pk}/subjects/',
+                                      {'subject': subject.pk, 'lab_instructor': self.teacher.pk})
+            self.assertEqual(result.status_code, 400)
+        self.assertEqual(CurriculumSubject.objects.count(), 1)
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.instructor_ids('LEC'), [self.teacher.pk])
+        self.assertEqual(self.item.instructor_ids('LAB'), [])
+
+    def test_teacher_side_add_remove_and_stale_batch(self):
+        self.action('curricula', 'copy', ids=[self.section.pk], term=self.term.pk, name='B')
+        args = dict(id=self.other.pk, term=self.term.pk)
+        choices = self.teacher_view(self.other)['choices']
+        changes = [dict(row, assigned=True) for row in choices]
+        self.assertEqual(len(changes), 2)
+        self.book()
+        self.action('teachers', 'assign', 409, **args, changes=changes)
+        self.assertFalse(self.teacher_view(self.other)['assignments'])
+        changes = [dict(row, assigned=True) for row in self.teacher_view(self.other)['choices']]
+        self.action('teachers', 'assign', **args, changes=changes)
+        self.action('teachers', 'assign', 409, **args, changes=changes)
+        assignments = self.teacher_view(self.other)['assignments']
+        self.assertEqual(len(assignments), 2)
+        self.assertEqual(self.item.instructor_ids('LEC'), [self.teacher.pk, self.other.pk])
+        self.action('teachers', 'deactivate', 409, ids=[self.other.pk])
+        changes = [dict(row, assigned=False) for row in assignments]
+        self.action('teachers', 'assign', **args, changes=changes)
+        self.assertEqual(self.item.instructor_ids('LEC'), [self.teacher.pk])
+        self.assertEqual(self.teacher_view(self.other)['assignments'], [])
+        self.assertTrue(DirectorActivity.objects.filter(action='Instructor assignment',
+                                                        description__contains='Two Teacher').exists())
+
+    def test_team_transfer_requires_current_review_moves_only_one_teachers_bookings(self):
+        self.assign_team([self.teacher.pk, self.other.pk])
+        third = Teacher.objects.create(first_name='Three', last_name='Teacher')
+        args = dict(id=self.teacher.pk, term=self.term.pk, target=third.pk, components=[[self.item.pk, 'LEC']])
+        def revision():
+            return {f'{self.item.pk}/LEC': self.teacher_view(self.teacher)['assignments'][0]['revision']}
+        stale = revision()
+        self.book(duration_minutes=30)
+        self.book(instructor=self.other.pk, duration_minutes=30, day='Sunday')
+        self.action('teachers', 'transfer', 409, **args, review=stale)
+        self.action('teachers', 'transfer', 409, **args)
+        self.action('teachers', 'transfer', **args, review=revision())
+        self.item.refresh_from_db()
+        self.assertEqual(self.item.instructor_ids('LEC'), [third.pk, self.other.pk])
+        self.assertEqual(Meeting.objects.get(day='Monday').instructor, third)
+        self.assertEqual(Meeting.objects.get(day='Sunday').instructor, self.other)
+
+    def test_team_survives_recycle_and_copy_clears_all_assignments(self):
+        self.assign_team([self.teacher.pk, self.other.pk])
+        self.action('curricula', 'copy', ids=[self.section.pk], term=self.term.pk, name='B')
+        self.assertFalse(CurriculumSubject.objects.get(curriculum__name='B').instructor_ids('LEC'))
+        self.action('curricula', 'delete', ids=[self.section.pk])
+        self.action('history', 'recover', id=RecycledRecord.objects.get().pk)
+        item = CurriculumSubject.objects.get(curriculum__name=self.section.name)
+        self.assertEqual(item.instructor_ids('LEC'), [self.teacher.pk, self.other.pk])
+
+    def test_legacy_endpoint_cannot_silently_overwrite_a_team_or_ignore_an_array(self):
+        ids = [self.teacher.pk, self.other.pk]
+        self.assign_team(ids)
+        url = f'/api/management/curriculum-subjects/{self.item.pk}/'
+        self.assertEqual(self.client.patch(url, {'lec_instructors': ids[:1]}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(url, {'lec_instructor': None}, format='json').status_code, 409)
+        self.assertEqual(self.client.get(url).data['lec_instructors'], ids)
+
+    def test_team_membership_is_independent_for_combined_subjects(self):
+        self.item.copied_lab_hours = 3
+        self.item.copied_lab_units = 1
+        self.item.save()
+        third = Teacher.objects.create(first_name='Three', last_name='Teacher')
+        self.assign_team([self.teacher.pk, self.other.pk])
+        self.assign_team([third.pk, self.other.pk], component='lab')
+        self.book(400, instructor=third.pk)
+        self.book(400, component='LAB', instructor=self.teacher.pk)
+        self.book(instructor=self.other.pk)
+        self.book(component='LAB', instructor=third.pk, day='Sunday', duration_minutes=180)
+        data = self.teacher_view(self.other)['assignments']
+        self.assertEqual([(r['component'], r['booked_minutes']) for r in data], [('LEC', 60), ('LAB', 0)])
+        self.assign_team([third.pk], component='lab')
+        self.assertEqual(self.item.instructor_ids('LEC'), [self.teacher.pk, self.other.pk])
+        self.assertEqual(self.teacher_view(self.other)['assignments'][0]['component'], 'LEC')

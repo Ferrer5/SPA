@@ -151,3 +151,7 @@
   .resource-print { padding: .45in; }
   .resource-print .action-line { break-inside: avoid; }
 }
+.assignment-choices { margin: 14px 0; max-height: 36dvh; overflow: auto; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; }
+.assignment-choices small { display: block; margin-top: 4px; color: #456078; }
+.assignment-choices .action-line:has(input:checked) { background: #f2f8ff; }
+.assignment-choices .action-line input[type=checkbox] { width: 18px; min-height: 18px; margin: 0; }

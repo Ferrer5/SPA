@@ -237,21 +237,18 @@ describe('Published schedule details', () => {
     expect(markup.match(/Demo Instructor · Studio A/g)).toHaveLength(2)
   })
 
-  it('keeps a rotating teacher interval together and shows the reported workload once', () => {
+  it('shows both simultaneous classes and counts elapsed teaching time once', () => {
     const data = {
       workload_minutes: 30,
-      meetings: [{
-        ...meeting, arrangement: 'Rotating Instructor', code: 'CS 101',
-        assignments: [
-          { section: 'Section A', code: 'CS 101', room: 'Room 1' },
-          { section: 'Section B', code: 'CS 101', room: 'Room 2' },
-        ],
-      }],
+      meetings: [
+        {...meeting, id:1, section:'Section A', code:'CC 214', room_name:'Room 201'},
+        {...meeting, id:2, section:'Section B', code:'IT 412', room_name:'Room 401'},
+      ],
     }
     const markup = renderToStaticMarkup(<ScheduleWeek data={data} />)
-    expect(markup.match(/07:40 – 08:10/g)).toHaveLength(1)
-    expect(markup).toContain('Section A · CS 101 · Room 1')
-    expect(markup).toContain('Section B · CS 101 · Room 2')
+    expect(markup.match(/07:40 – 08:10/g)).toHaveLength(2)
+    expect(markup.match(/Section A · Room 201/g)).toHaveLength(2)
+    expect(markup.match(/Section B · Room 401/g)).toHaveLength(2)
     expect(markup).toContain('Scheduled teaching time · 0h 30m')
   })
 
