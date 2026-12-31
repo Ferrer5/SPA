@@ -254,7 +254,8 @@ def section_action(action, data, request):
         editable(section.semester.school_year)
         if action == 'unpublish' and section.status == 'Published':
             section.status = 'Draft'
-            section.save(update_fields=['status'])
+            section.published_teacher_names = {}
+            section.save(update_fields=['status', 'published_teacher_names'])
             continue
         draft(section)
         if action in ('details', 'instructors'):
@@ -306,6 +307,7 @@ def resource_scope(kind, pk, term):
 def resource_report(kind, pk, term, *, offer_subjects=False):
     bookings, limits = resource_scope(kind, pk, term)
     assignments, choices = [], []
+    published_names = {}
     if kind == 'teachers':
         subjects = team_rows(term)
         if not offer_subjects:
@@ -317,17 +319,31 @@ def resource_report(kind, pk, term, *, offer_subjects=False):
                     continue
                 entry = team_entry(item, component, pk)
                 if pk in entry['instructors'] or entry['booked']:
+                    if item.curriculum.status == 'Published':
+                        parts = item.curriculum.published_teacher_names.get(str(pk))
+                        if parts:
+                            published_names[item.curriculum_id] = parts
+                            entry['published_name'] = str(Teacher(**parts))
                     assignments.append(entry)
                 if offer_subjects and entry['status'] == 'Draft':
                     choices.append(entry)
     rows = [{
         'id': m.pk, 'day': m.day, 'start': views._time_to_minutes(m.start_time),
-        'end': views._time_to_minutes(m.end_time), 'instructor': str(m.instructor), 'room': str(m.room),
+        'end': views._time_to_minutes(m.end_time), 'room': str(m.room),
+        'instructor': m.curriculum_subject.curriculum.teacher_name(m.instructor),
         'item': m.curriculum_subject_id, 'code': effective_code(m.curriculum_subject), 'component': m.component,
+        'section_id': m.curriculum_subject.curriculum_id,
         'section': m.curriculum_subject.curriculum.name, 'status': m.curriculum_subject.curriculum.status,
         'shared': m.shared_session_id,
     } for m in bookings.select_related('curriculum_subject__curriculum', 'room', 'instructor')]
+    # A report containing drafts uses the current directory heading. A report
+    # of publications only keeps its original heading, even after a rename.
+    heading = None
+    if published_names and all(a['status'] == 'Published' for a in assignments):
+        earliest = min(rows, key=lambda row: row['id'], default=None)
+        heading = published_names.get(earliest['section_id']) if earliest else next(iter(published_names.values()))
     return {
+        'published_teacher': heading,
         'meetings': rows, 'assignments': assignments, 'choices': choices,
         'blocks': [{'id': p.pk, 'day': p.day, 'start': views._time_to_minutes(p.start_time),
                     'end': views._time_to_minutes(p.end_time)} for p in limits],
@@ -419,8 +435,8 @@ def usage(subjects):
     for item in CurriculumSubject.objects.filter(subject__in=subjects).select_related(
             'curriculum__semester__school_year', 'lec_instructor', 'lab_instructor').prefetch_related(
                 'meetings__instructor', 'additional_assignments__teacher'):
-        team = {t.pk: str(t) for c in ('LEC', 'LAB') for t in item.instructors_for(c)}
-        team.update({m.instructor_id: str(m.instructor) for m in item.meetings.all()})
+        team = {t.pk: item.curriculum.teacher_name(t) for c in ('LEC', 'LAB') for t in item.instructors_for(c)}
+        team.update({m.instructor_id: item.curriculum.teacher_name(m.instructor) for m in item.meetings.all()})
         teachers = [name if list(team.values()).count(name) == 1 else f'{name} (T-{pk:03d})'
                     for pk, name in team.items()]
         year = item.curriculum.semester.school_year

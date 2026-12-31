@@ -169,6 +169,18 @@ class Subject(models.Model):
         return f'{self.code} - {self.title}'
 
 
+class TeacherSubject(models.Model):
+    """Reusable suggestions only. Section teams and scheduled meetings have their own records."""
+    teacher = models.ForeignKey(Teacher, on_delete=models.CASCADE, related_name='catalog_links')
+    subject = models.ForeignKey(Subject, on_delete=models.CASCADE, related_name='teacher_links')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['teacher', 'subject'], name='unique_teacher_catalog_subject'),
+        ]
+
+
 class Curriculum(models.Model):
     STATUS_CHOICES = [('Draft', 'Draft'), ('Published', 'Published')]
 
@@ -185,6 +197,7 @@ class Curriculum(models.Model):
     student_count = models.PositiveIntegerField()
     assignment = models.CharField(max_length=200, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='Draft')
+    published_teacher_names = models.JSONField(default=dict, editable=False, blank=True)
     maker = models.ForeignKey(
         'Maker', on_delete=models.PROTECT, null=True, blank=True, related_name='curricula',
     )
@@ -205,6 +218,22 @@ class Curriculum(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['semester', 'name'], name='unique_curriculum_name_per_semester'),
         ]
+
+    def capture_teacher_names(self):
+        ids = {self.adviser_id}
+        for item in self.curriculum_subjects.prefetch_related('additional_assignments', 'meetings'):
+            ids.update((item.lec_instructor_id, item.lab_instructor_id))
+            ids.update(link.teacher_id for link in item.additional_assignments.all())
+            ids.update(meeting.instructor_id for meeting in item.meetings.all())
+        names = Teacher.objects.filter(pk__in=ids).values('pk', 'first_name', 'middle_initial', 'last_name')
+        self.published_teacher_names = {str(row.pop('pk')): row for row in names}
+
+    def teacher_name(self, teacher):
+        if self.status == 'Published':
+            saved = self.published_teacher_names.get(str(teacher.pk))
+            if saved:
+                return ' '.join(saved[field] for field in ('first_name', 'middle_initial', 'last_name') if saved[field])
+        return str(teacher)
 
     def __str__(self):
         return self.name

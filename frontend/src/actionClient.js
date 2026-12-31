@@ -54,7 +54,7 @@ export function optionsFor(kind, row, year) {
   }
   const choices = kind === 'subjects' ? [['details', 'View details'], ['edit', 'Edit subject'], ['usage', 'Usage & instructors'], ['hours', 'Update assigned hours'],
     ['duplicate', 'Duplicate subject']] : [
-    ...(kind === 'teachers' && row.is_active ? [['assign','Assign subjects']] : []),
+    ...(kind === 'teachers' && row.is_active ? [['assign','Manage section assignments']] : []),
     ['schedule', kind === 'teachers' ? 'Teaching load & subjects' : 'Weekly occupancy'],
     ['availability', 'Availability & vacant times'],
     ['transfer', kind === 'teachers' ? 'Reassign classes' : 'Transfer classes'],

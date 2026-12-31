@@ -73,9 +73,11 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
 }
 
 export default function CurriculumWorkspace({ section, entryStep, semesterId, termYear, term, locked, signatoryDefaults,
-  programs, subjects, setSubjects, teachers, rooms:roomOptions, setRooms, classTypes, loadSignatoryDefaults, dirtyRef, savingRef, onSaved,
+  programs, subjects, setSubjects, teachers:liveTeachers, rooms:roomOptions, setRooms, classTypes, loadSignatoryDefaults, dirtyRef, savingRef, onSaved,
   getCsrfToken, feedback, notify, showAction, exit }) {
   const readonly = locked || section?.status === 'Published'
+  const teachers = section?.published_teacher_names
+    ? liveTeachers.map(t => ({...t,...section.published_teacher_names[t.id]})) : liveTeachers
   const rooms = sectionRooms(section, roomOptions)
   const [step,setStep] = useState(() => {
     if (readonly) return 4

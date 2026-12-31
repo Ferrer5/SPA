@@ -15,7 +15,7 @@ const labels = {
   unpublish:'Unpublish', reset:'Reset schedule', validate:'Check completeness & conflicts',
   publish:'Publish', print:'Print preview', activate:'Reactivate', deactivate:'Deactivate',
   export:'Export Excel', duplicate:'Duplicate subject', usage:'View usage', hours:'Update assigned hours',
-  assign:'Assign subjects', availability:'Availability & vacant times', transfer:'Transfer classes', schedule:'Weekly schedule',
+  assign:'Manage section assignments', availability:'Availability & vacant times', transfer:'Transfer classes', schedule:'Weekly schedule',
   history:'Activity & recycle bin',
 }
 

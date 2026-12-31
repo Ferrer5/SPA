@@ -36,7 +36,7 @@ def authorized(a, b, grants):
 def describe(row):
     item = row.curriculum_subject
     return dict(id=row.pk, section=item.curriculum.name, code=effective_code(item), component=row.component,
-                room=row.room.name, room_id=row.room_id, instructor=str(row.instructor), day=row.day,
+                room=row.room.name, room_id=row.room_id, instructor=item.curriculum.teacher_name(row.instructor), day=row.day,
                 start=row.start_time.strftime('%H:%M'), end=row.end_time.strftime('%H:%M'), scope=scope(row))
 
 

@@ -41,6 +41,14 @@ SPA helps the Campus Director prepare and publish accurate class and instructor 
 - Within a term, overlapping meetings always require different rooms and different sections. If an instructor overlaps, show both classes and require explicit director approval before saving. Check unavailable times, class hours, breaks and each component's remaining minutes again on save and publication.
 - Preserve separate section hours and printouts. The instructor timetable shows each class, and elapsed teaching time counts overlapping minutes once. Keep drafts out of public views.
 
+### Reusable teacher subjects on Nad
+
+Use **Teachers → Assign subjects** to save reusable suggestions for any semester. Search the catalog, check several rows and review **Selected** before saving. Distinct subject codes such as CC 112 and CC 112L keep separate selections. A teacher can have many subjects and a subject can have many teachers. Inactive teachers do not appear as suggestions.
+
+In **Curriculums → Instructors**, choose a suggested teacher or any active teacher for each required component. The Director makes the final choice. Adding a suggestion keeps the existing team. **Teachers → ⋯ → Manage section assignments** edits those same draft teams for a specific term. Catalog changes leave existing teams, meetings and overlap approvals intact. Copying a section carries over subject details and hours while clearing the instructors and meetings.
+
+**Upgrade from 0016.** Back up the campus database before applying `0017_teacher_catalog`. The new catalog starts empty. The migration records the instructor and adviser names available at upgrade for existing publications. Earlier spellings cannot be recovered from the directory. New publications retain the names at publication. Unpublishing returns a section to live names. Signed print protections still apply.
+
 **Upgrade from 0015.** Back up the campus database before applying `0016_independent_meetings`. The migration archives old groups and keeps the original meetings, times, instructors, rooms and publication states. Only verified old links carry forward an instructor approval. A previous same-room collision requires a director to move one class to a free room or time before publishing again. Unpublish the affected section first if needed. Restore the backup to revert this data migration. Earlier stage reports describe historical behavior.
 
 ### Baseline workflow

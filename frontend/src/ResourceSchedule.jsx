@@ -1,7 +1,7 @@
 import WeekGrid from './WeekGrid'
 import { useState } from 'react'
 import { days, minutes, timeRange } from './availability'
-import { freeSlots, loadTotals, nameOf, teacherLabel } from './actionClient'
+import { freeSlots, loadTotals, nameOf, teacherLabel, teacherName } from './actionClient'
 
 function duration(n) {
   return Math.floor(n / 60) + 'h ' + n % 60 + 'm'
@@ -12,6 +12,7 @@ export default function ResourceSchedule({ report, action, kind, row, resources,
   const shift = shifts.find(s => String(s.id) === shiftId) || shifts[0]
   const teacher = kind === 'teachers'
   const { assignments, meetings, blocks, readonly } = report
+  const displayTeacher = report.published_teacher ? {...row,...report.published_teacher} : row
   const { units, assigned, scheduled } = loadTotals(report)
   const ordered = [...meetings].sort((a,b) => days.indexOf(a.day) - days.indexOf(b.day) || a.start - b.start)
   const bookings = ordered.map(m => ({...m, detail:m.section+' · '+(teacher ? m.room : m.instructor)}))
@@ -24,14 +25,15 @@ export default function ResourceSchedule({ report, action, kind, row, resources,
     <input name={teacher ? 'components' : 'ids'} type="checkbox" value={teacher ? JSON.stringify([entry.id,entry.component]) : entry.id} />
   return <>
     <div className="resource-print">
-      <h3>{teacher ? teacherLabel(row,resources) : nameOf(row)} · {termName}</h3>
+      <h3>{teacher ? teacherLabel(displayTeacher,resources) : nameOf(row)} · {termName}</h3>
       {teacher && <p>{units} section units · {duration(assigned)} required across sections</p>}
       <p>{duration(scheduled)} scheduled per week. {teacher && 'Overlapping time counts once.'}</p>
       {teacher && <>
         <h3>Assigned subjects</h3>
         {!assignments.length && <p>No assignments in this term.</p>}
         {assignments.map(m => <label className="action-line" key={m.id + m.component}>{select(m,true)}
-          <span>{m.section} · {m.code} {m.component} · {m.units} units · {duration(m.minutes)} required · {duration(m.booked_minutes ?? 0)} scheduled for this instructor · {m.status}{m.instructors?.length > 1 && ' · Team'}</span>
+          <span>{m.section} · {m.code} {m.component}
+            {m.published_name && m.published_name !== teacherName(displayTeacher) && ' · '+m.published_name} · {m.units} units · {duration(m.minutes)} required · {duration(m.booked_minutes ?? 0)} scheduled for this instructor · {m.status}{m.instructors?.length > 1 && ' · Team'}</span>
         </label>)}
       </>}
       <h3>Weekly schedule</h3>

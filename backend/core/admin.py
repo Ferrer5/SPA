@@ -143,11 +143,15 @@ class CampusConfigurationAdmin(SchedulingReadOnlyAdmin):
 
 @admin.register(Curriculum)
 class CurriculumAdmin(SchedulingReadOnlyAdmin):
-    list_display = ('section', 'semester', 'class_type', 'status', 'adviser', 'student_count')
+    list_display = ('section', 'semester', 'class_type', 'status', 'adviser_name', 'student_count')
     list_select_related = ('semester__school_year', 'class_type', 'adviser')
     search_fields = ('name', 'major', 'program__program_title', 'program__program_code', 'adviser__first_name', 'adviser__last_name')
     list_filter = ('semester__school_year', 'semester__term', 'class_type', 'status')
     ordering = ('-semester__school_year__name', 'semester__term', 'name')
+
+    @admin.display(description='Adviser')
+    def adviser_name(self, obj):
+        return obj.teacher_name(obj.adviser)
 
     @admin.display(ordering='name')
     def section(self, obj):
@@ -175,11 +179,11 @@ class CurriculumSubjectAdmin(SchedulingReadOnlyAdmin):
 
     @admin.display(description='LEC instructors')
     def lecture_team(self, obj):
-        return ', '.join(map(str, obj.instructors_for('LEC'))) or None
+        return ', '.join(map(obj.curriculum.teacher_name, obj.instructors_for('LEC'))) or None
 
     @admin.display(description='LAB instructors')
     def laboratory_team(self, obj):
-        return ', '.join(map(str, obj.instructors_for('LAB'))) or None
+        return ', '.join(map(obj.curriculum.teacher_name, obj.instructors_for('LAB'))) or None
 
     @admin.display(description='LEC hours', ordering='copied_lec_hours')
     def lecture(self, obj):
@@ -199,12 +203,16 @@ class BookingAdmin(SchedulingReadOnlyAdmin):
 
 @admin.register(Meeting)
 class MeetingAdmin(BookingAdmin):
-    list_display = ('subject', 'section', 'instructor', 'room', 'component', 'day', 'start_time', 'end_time')
+    list_display = ('subject', 'section', 'instructor_name', 'room', 'component', 'day', 'start_time', 'end_time')
     list_select_related = ('curriculum_subject__curriculum', 'curriculum_subject__subject', 'room', 'instructor')
     search_fields = ('curriculum_subject__copied_subject_code', 'curriculum_subject__copied_subject_title',
                      'curriculum_subject__curriculum__name', 'instructor__first_name', 'instructor__last_name', 'room__name')
     list_filter = ('day', 'component', 'curriculum_subject__curriculum__semester__school_year',
                    'curriculum_subject__curriculum__semester__term', 'shared_session__session_type')
+
+    @admin.display(description='Instructor')
+    def instructor_name(self, obj):
+        return obj.curriculum_subject.curriculum.teacher_name(obj.instructor)
 
     @admin.display(ordering='curriculum_subject__copied_subject_code')
     def subject(self, obj):

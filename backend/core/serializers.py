@@ -105,6 +105,28 @@ class TeacherSerializer(serializers.ModelSerializer):
         }
 
 
+class DirectorTeacherSerializer(TeacherSerializer):
+    # Keep subject suggestions private, even when a teacher has a public timetable.
+    catalog_subject_ids = serializers.SerializerMethodField()
+
+    class Meta(TeacherSerializer.Meta):
+        fields = TeacherSerializer.Meta.fields + ['catalog_subject_ids']
+
+    def get_catalog_subject_ids(self, teacher):
+        return sorted(link.subject_id for link in teacher.catalog_links.all())
+
+
+class CatalogSelectionSerializer(serializers.Serializer):
+    previous_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63 - 1))
+    subject_ids = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=2**63 - 1))
+
+    def validate(self, attrs):
+        for key, ids in attrs.items():
+            if len(ids) != len(set(ids)):
+                raise serializers.ValidationError({key: 'Choose each subject only once.'})
+        return attrs
+
+
 class RoomSerializer(serializers.ModelSerializer):
     class Meta:
         model = Room
@@ -411,7 +433,12 @@ class MeetingSerializer(serializers.ModelSerializer):
 
 
 class ChecklistMeetingSerializer(MeetingSerializer):
-    instructor_name = serializers.StringRelatedField(source='instructor')
+    instructor_name = serializers.SerializerMethodField()
+
+    def get_instructor_name(self, meeting):
+        section = self.context.get('section') or meeting.curriculum_subject.curriculum
+        return section.teacher_name(meeting.instructor)
+
     room_name = serializers.StringRelatedField(source='room')
 
     class Meta(MeetingSerializer.Meta):

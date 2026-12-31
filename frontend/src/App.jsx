@@ -465,6 +465,7 @@ function App() {
 
           {(view === 'teachers' || view === 'rooms') && <ResourceDirectory key={view} kind={view}
             rows={view === 'teachers' ? managementTeachers : rooms}
+            {...{subjects,setSubjects,setTeachers:setManagementTeachers,dirtyRef:dirty,savingRef:saving,notify:setStatusMessage}}
             {...{navigate,feedback,edit,check,showAction,selected,setSelected}}/>}
 
           {view === 'subjects' && (

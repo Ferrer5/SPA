@@ -48,7 +48,7 @@ from .models import (
     SharedTeachingSessionParticipant,
     Meeting,
     Subject,
-    Teacher,
+    Teacher, TeacherSubject,
 )
 from .serializers import (
     ChecklistMeetingSerializer, effective_code, preparation_count,
@@ -66,7 +66,7 @@ from .serializers import (
     MeetingSerializer,
     SchoolYearSerializer,
     SemesterSerializer,
-    TeacherSerializer,
+    TeacherSerializer, DirectorTeacherSerializer, CatalogSelectionSerializer,
 )
 
 
@@ -226,12 +226,26 @@ def public_curriculum_list(request):
     return Response(PublicCurriculumSerializer(curricula, many=True).data)
 
 
+def _published_teacher(teacher, names):
+    # Use a display-only instance. Never rename the directory record.
+    parts = names.get(str(teacher.pk))
+    return Teacher(pk=teacher.pk, is_active=teacher.is_active, **parts) if parts else teacher
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def public_teacher_list(request):
-    teachers = Teacher.objects.filter(is_active=True).order_by('last_name', 'first_name')
     filters = _semester_filter(request)
-    teachers = teachers.filter(meeting__in=_published_meetings(filters)).distinct()
+    # A teacher can appear under different names across publications. Use the
+    # first meeting in this scope for both the picker and the schedule heading.
+    first = {}
+    for teacher_id, section_id in _published_meetings(filters).order_by('pk').values_list(
+            'instructor_id', 'curriculum_subject__curriculum_id'):
+        first.setdefault(teacher_id, section_id)
+    names = dict(Curriculum.objects.filter(pk__in=set(first.values())).values_list('pk', 'published_teacher_names'))
+    active = Teacher.objects.filter(is_active=True, pk__in=first)
+    teachers = [_published_teacher(t, names[first[t.pk]]) for t in active if first[t.pk] in names]
+    teachers.sort(key=lambda t: (t.last_name.casefold(), t.first_name.casefold(), t.pk))
     return Response(TeacherSerializer(teachers, many=True).data)
 
 
@@ -263,7 +277,7 @@ def public_curriculum_detail(request, curriculum_id):
             'room',
             'shared_session',
         ).order_by('day', 'start_time'),
-        many=True,
+        many=True, context={'section': curriculum},
     ).data
     data['school_year'] = curriculum.semester.school_year.name
     data['term'] = curriculum.semester.term
@@ -271,7 +285,7 @@ def public_curriculum_detail(request, curriculum_id):
     data['class_type_name'] = curriculum.class_type.name
     data['shift'] = ClassTypeSerializer(curriculum.class_type).data
     data['breaks'] = BreakPeriodSerializer(BreakPeriod.objects.filter(class_type=curriculum.class_type), many=True).data
-    data['adviser_name'] = str(curriculum.adviser)
+    data['adviser_name'] = curriculum.teacher_name(curriculum.adviser)
     return Response(data)
 
 
@@ -299,7 +313,8 @@ def _teacher_rows(request, teacher_id, *, printing=False):
                    room_name=meeting.room.name, semester=item.curriculum.semester_id,
                    minutes=_time_to_minutes(meeting.end_time) - _time_to_minutes(meeting.start_time))
         result.append(row)
-    return teacher, result, rows[0].curriculum_subject.curriculum.semester if rows else None
+    section = min(rows, key=lambda m: m.pk).curriculum_subject.curriculum
+    return _published_teacher(teacher, section.published_teacher_names), result, section.semester
 
 
 @api_view(['GET'])
@@ -373,14 +388,42 @@ def _crud_item(request, model, serializer, item_id=None):
 @permission_classes([IsCampusDirector])
 @managed_write
 def teacher_list_create(request):
-    return _crud_item(request, Teacher, TeacherSerializer)
+    if request.method == 'GET':
+        teachers = Teacher.objects.prefetch_related('catalog_links').order_by('pk')
+        return Response(DirectorTeacherSerializer(teachers, many=True).data)
+    return _crud_item(request, Teacher, DirectorTeacherSerializer)
 
 
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
 @permission_classes([IsCampusDirector])
 @managed_write
 def teacher_detail(request, item_id):
-    return _crud_item(request, Teacher, TeacherSerializer, item_id)
+    return _crud_item(request, Teacher, DirectorTeacherSerializer, item_id)
+
+
+@api_view(['PUT'])
+@permission_classes([IsCampusDirector])
+@managed_write
+def teacher_catalog(request, item_id):
+    selection = CatalogSelectionSerializer(data=request.data)
+    selection.is_valid(raise_exception=True)
+    teacher = get_object_or_404(Teacher.objects.select_for_update(), pk=item_id)
+    if not teacher.is_active:
+        raise Conflict('This teacher is inactive. Refresh the Teachers page.')
+    current = set(teacher.catalog_links.select_for_update().values_list('subject_id', flat=True))
+    if current != set(selection.validated_data['previous_ids']):
+        raise Conflict('Another edit changed these subjects. Reload the list before saving.')
+    wanted = set(selection.validated_data['subject_ids'])
+    added, removed = wanted - current, current - wanted
+    active = Subject.objects.select_for_update().filter(pk__in=added, is_active=True)
+    if added and set(active.values_list('pk', flat=True)) != added:
+        raise Conflict('A selected subject is unavailable. Reload the list and try again.')
+    if removed:
+        teacher.catalog_links.filter(subject_id__in=removed).delete()
+    TeacherSubject.objects.bulk_create([
+        TeacherSubject(teacher=teacher, subject_id=pk) for pk in sorted(added)
+    ])
+    return Response(DirectorTeacherSerializer(teacher).data)
 
 
 @api_view(['GET', 'POST'])
@@ -689,8 +732,9 @@ def publish_section(request, section, state):
         section, request.user, authorize, state['signature_images'], state.get('print_digest', ''))
     if used:
         record(request, 'Authorized signed copy', f'{section.name} (#{section.pk}) · {used}')
+    section.capture_teacher_names()
     section.status = 'Published'
-    section.save(update_fields=['status'])
+    section.save(update_fields=['status', 'published_teacher_names'])
 
 
 def _legacy_curriculum_print_html(curriculum):
@@ -770,7 +814,7 @@ def _legacy_curriculum_print_html(curriculum):
                         span = max(1, (meeting_end - meeting_start + 59) // 60)
                         code = escape(meeting.curriculum_subject.copied_subject_code)
                         title = escape(meeting.curriculum_subject.copied_subject_title)
-                        instructor = escape(str(meeting.instructor))
+                        instructor = escape(curriculum.teacher_name(meeting.instructor))
                         component = escape(meeting.component)
                         schedule_rows.append(
                             f'<td class="meeting" rowspan="{span}">'
@@ -884,7 +928,7 @@ def _legacy_curriculum_print_html(curriculum):
       <span><strong>Term:</strong> {escape(curriculum.semester.term)} Semester {escape(curriculum.semester.school_year.name)}</span>
       <span><strong>No. of Students:</strong> {curriculum.student_count}</span>
       <span><strong>No. of Preparations:</strong> {preparations}</span>
-      <span><strong>Adviser:</strong> {escape(str(curriculum.adviser))}</span>
+      <span><strong>Adviser:</strong> {escape(curriculum.teacher_name(curriculum.adviser))}</span>
       <span><strong>Total Units:</strong> {total_units}</span>
       <span><strong>Hours/week:</strong> {format_hours(total_hours)}</span>
     </section>
@@ -958,7 +1002,7 @@ def _curriculum_print_data(curriculum):
         'assignment': curriculum.assignment,
         'programTitle': curriculum.program.program_title if curriculum.program_id else '',
         'students': curriculum.student_count,
-        'adviser': str(curriculum.adviser),
+        'adviser': curriculum.teacher_name(curriculum.adviser),
         'subjects': subjects,
         'meetings': [
             {
@@ -967,7 +1011,7 @@ def _curriculum_print_data(curriculum):
                 'end': meeting.end_time.strftime('%H:%M'),
                 'code': meeting.curriculum_subject.copied_subject_code,
                 'component': meeting.component,
-                'instructor': str(meeting.instructor),
+                'instructor': curriculum.teacher_name(meeting.instructor),
                 'room': str(meeting.room),
             }
             for meeting in meetings
@@ -1448,7 +1492,9 @@ def _director_curriculum_data(curriculum, *, sections=None):
     # when no meeting has used this room yet.
     data['default_room_name'] = section.default_room.name if section.default_room else None
     data['default_room_active'] = bool(section.default_room and section.default_room.is_active)
-    data['adviser_name'] = str(section.adviser)
+    data['adviser_name'] = section.teacher_name(section.adviser)
+    if section.status == 'Published':
+        data['published_teacher_names'] = section.published_teacher_names
     data['school_year_name'] = section.semester.school_year.name
     data['semester_term'] = section.semester.term
     data['semester_label'] = section.semester.get_term_display()
@@ -1459,7 +1505,7 @@ def _director_curriculum_data(curriculum, *, sections=None):
     for item, row in zip(section.curriculum_subjects.all(), data['curriculum_subjects']):
         ordered = sorted(item.meetings.all(), key=lambda m: (days.get(m.day, 7), m.start_time, m.pk))
         row.update(schedule_state=item.schedule_state, schedule_error=item.schedule_error,
-                   meetings=ChecklistMeetingSerializer(ordered, many=True).data)
+                   meetings=ChecklistMeetingSerializer(ordered, many=True, context={'section': section}).data)
         for saved, meeting in zip(row['meetings'], ordered):
             saved['instructor_overlaps'] = [overlaps.describe(peer) for peer in meeting.approved_peers]
     data['validation'] = validation(section)
@@ -1640,7 +1686,7 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, pending=No
     if conflict:
         item = conflict.curriculum_subject
         return None, (
-            f'{reason}: {conflict.instructor}, {conflict.room}, {item.curriculum.name}, '
+            f'{reason}: {item.curriculum.teacher_name(conflict.instructor)}, {conflict.room}, {item.curriculum.name}, '
             f'{item.copied_subject_code} ({conflict.component}), {conflict.day} '
             f'{conflict.start_time:%H:%M}–{conflict.end_time:%H:%M}.'
         )
@@ -1694,7 +1740,7 @@ def meeting_availability(request, curriculum_subject_id):
         bookings.append({
             'curriculum_subject': subject.pk,
             'approved': bool(editing and overlaps.authorized(editing, meeting, grants)),
-            'id': meeting.pk, 'instructor': meeting.instructor_id, 'teacher': str(meeting.instructor),
+            'id': meeting.pk, 'instructor': meeting.instructor_id, 'teacher': subject.curriculum.teacher_name(meeting.instructor),
             'room': meeting.room_id, 'room_name': meeting.room.name,
             'section': subject.curriculum_id, 'section_name': subject.curriculum.name,
             'status': subject.curriculum.status, 'code': subject.copied_subject_code,

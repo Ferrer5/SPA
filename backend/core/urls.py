@@ -26,6 +26,7 @@ urlpatterns = [
     path('public/teachers/', views.public_teacher_list, name='public-teacher-list'),
     path('public/teachers/<int:teacher_id>/schedule/', views.public_teacher_schedule, name='public-teacher-schedule'),
     path('management/teachers/', views.teacher_list_create, name='teacher-list-create'),
+    path('management/teachers/<int:item_id>/subjects/', views.teacher_catalog, name='teacher-catalog'),
     path('management/teachers/<int:item_id>/', views.teacher_detail, name='teacher-detail'),
     path('management/rooms/', views.room_list_create, name='room-list-create'),
     path('management/rooms/<int:item_id>/', views.room_detail, name='room-detail'),

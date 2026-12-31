@@ -53,14 +53,35 @@ export default function CurriculumInstructors({teachers, rows, assign, readonly}
   const [checked,setChecked] = useState([])
   const [missing,setMissing] = useState(false)
   const eligible = teachers.filter(t => t.is_active && teacherLabel(t,teachers).toLowerCase().includes(search.trim().toLowerCase()))
+  const suggested = new Map()
+  for (const teacher of eligible) {
+    for (const id of teacher.catalog_subject_ids || []) {
+      if (!suggested.has(id)) suggested.set(id,[])
+      suggested.get(id).push(teacher)
+    }
+  }
   const count = rows.filter(r => r.instructor).length
   const visible = missing ? rows.filter(r => !r.instructor) : rows
   const free = visible.filter(r => !r.meetings.length && !r.instructors.includes(Number(target)))
   const selection = free.filter(r => checked.includes(r.key)).map(r => r.key)
   const all = free.length > 0 && free.length === selection.length
+  function suggestions(row) {
+    const linked = suggested.get(row.item.subject) || []
+    const choices = linked.filter(t => !row.instructors.includes(t.id))
+    if (!linked.length) return <small>{search.trim() ? 'No match' : 'None'}</small>
+    if (!choices.length) return <span>✓ {linked.length === 1 ? 'Added' : 'All added'}</span>
+    return choices.map(t => {
+      const name = teacherLabel(t,teachers)
+      return <button type="button" key={t.id} aria-label={'Assign '+name+' to '+row.item.subject_code+' '+row.component}
+        onClick={() => {
+          setChecked(old => old.filter(key => key !== row.key))
+          assign([row.key],ids => ids.includes(t.id) ? ids : [...ids,t.id])
+        }}>+ {name}</button>
+    })
+  }
   return <>
     <div className="flow-heading"><h2>Assign instructors</h2><strong aria-live="polite">{count} of {rows.length} assigned</strong></div>
-    <p>Assign one or more instructors to each component. Choose one instructor per meeting in Schedule.</p>
+    {!readonly && <p>Choose one or more instructors per component. Each meeting has one instructor.</p>}
     {!readonly && <div className="flow-tools">
       <input aria-label="Search instructors" placeholder="Search instructors" type="search" value={search}
         onChange={e => {setSearch(e.target.value); setTarget('')}}/>
@@ -73,23 +94,31 @@ export default function CurriculumInstructors({teachers, rows, assign, readonly}
       <label><input type="checkbox" checked={missing} onChange={e => {setMissing(e.target.checked); setChecked([])}}/> Unassigned only</label>
     </div>}
     {search && !eligible.length && <p>No matching instructors. Clear the search to see all active instructors.</p>}
-    {!readonly && <p className="flow-help">Bulk assignment keeps existing instructors. To remove an instructor with scheduled classes, edit their meetings or use Teachers → Reassign classes.</p>}
-    <div className="flow-table"><table><thead><tr>
+    {!readonly && <p className="flow-help">Suggestions come from Teachers → Assign subjects. Any active instructor can teach. Suggestions and bulk actions keep existing assignments.</p>}
+    <div className="flow-table instructor-table"><table><thead><tr>
       {!readonly && <th><input type="checkbox" aria-label="Select available components" disabled={!free.length} checked={all}
         onChange={() => setChecked(all ? [] : free.map(r => r.key))}/></th>}
-      <th>Subject</th><th>Component</th><th>Weekly hours</th><th>Instructors</th>
-    </tr></thead><tbody>{visible.map(r => <tr key={r.key}>
+      <th>Subject</th><th>Component</th><th>Weekly hours</th>
+      {!readonly && <th>Suggested teachers</th>}<th>Assigned to this section</th>
+    </tr></thead><tbody>{visible.map((r,i) => <tr key={r.key}>
       {!readonly && <td><input type="checkbox" aria-label={'Select '+r.item.subject_code+' '+r.component}
         checked={selection.includes(r.key)} disabled={!free.includes(r)}
         onChange={e => setChecked(e.target.checked ? [...selection,r.key] : selection.filter(k => k !== r.key))}/></td>}
-      <td><strong>{r.item.subject_code}</strong><small>{r.item.subject_title}</small></td>
+      {visible[i-1]?.item !== r.item ?
+        <td className="component-subject" rowSpan={visible[i+1]?.item === r.item ? 2 : 1}>
+          <strong>{r.item.subject_code}</strong><small>{r.item.subject_title}</small>
+        </td> : <td className="mobile-subject"><strong>{r.item.subject_code}</strong><small>{r.item.subject_title}</small></td>}
       <td><span className={'component '+r.component}>{r.component}</span></td>
       <td>{duration(r.required)}</td>
+      {!readonly && <td className="teacher-suggestions">{suggestions(r)}</td>}
       <td><Team {...{teachers,eligible,readonly}} row={r} change={ids => {
         setChecked(old => old.filter(key => key !== r.key))
         assign([r.key],ids)
       }}/></td>
     </tr>)}</tbody></table></div>
+    {!readonly && rows.some(r => r.meetings.length > 0) && <p className="flow-help">
+      To remove a scheduled instructor, edit their meetings or use Teachers → Reassign classes.
+    </p>}
     {!visible.length && <p>{rows.length ? 'All components are assigned.' : 'Select subjects with weekly hours first.'}</p>}
   </>
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import TeacherCatalog, { AssignedSubjects } from './TeacherCatalog'
 import { ActionMenu, BulkBar } from './ManagementActions'
 import { EmptyRecords, Overview } from './DirectorWorkspace'
 import { nameOf, teacherLabel } from './actionClient'
@@ -37,15 +38,21 @@ export function YearsDirectory({ schoolYears, semesters, teachers, rooms, subjec
   </section>
 }
 
-export function ResourceDirectory({ kind, rows, navigate, feedback, edit, check, showAction, selected, setSelected }) {
+export function ResourceDirectory({ kind, rows, navigate, feedback, edit, check, showAction, selected, setSelected,
+  subjects = [], setSubjects, setTeachers, notify, dirtyRef, savingRef }) {
+  const [catalogId,setCatalogId] = useState(null)
   const [search,setSearch] = useState('')
   const [status,setStatus] = useState('all')
+  const isTeacher = kind === 'teachers'
+  if (catalogId) return <TeacherCatalog teacherId={catalogId} close={() => setCatalogId(null)}
+    {...{setSubjects,setTeachers,notify,dirtyRef,savingRef}}/>
+  const byId = new Map(subjects.map(s => [s.id,s]))
   const title = kind === 'teachers' ? 'Teachers' : 'Rooms'
   const singular = kind === 'teachers' ? 'teacher' : 'room'
   const visible = rows.filter(r => nameOf(r).toLowerCase().includes(search.trim().toLowerCase()) &&
     (status === 'all' || (status === 'active') === r.is_active))
   const change = setter => e => {setSelected([]);setter(e.target.value)}
-  return <section className="director-main directory">
+  return <section className={'director-main directory'+(isTeacher ? ' teacher-directory' : '')}>
     <PageHeading {...{title,navigate}}>
       <button type="button" className="primary" onClick={() => edit(kind)}>Add {singular}</button>
     </PageHeading>
@@ -59,10 +66,17 @@ export function ResourceDirectory({ kind, rows, navigate, feedback, edit, check,
       </div>
       <BulkBar {...{kind,rows:visible,selected,setSelected,show:showAction}}/>
       {!visible.length ? <EmptyRecords>No {kind} match these filters.</EmptyRecords> :
-        <RecordsTable rows={visible} label={title} check={check} columns={[title.slice(0,-1)+' name','Status']}
-          cells={row => [kind === 'teachers' ? teacherLabel(row,rows) : nameOf(row),<span key="state" className={'state-tag'+(row.is_active ? ' good' : '')}>
+        <RecordsTable rows={visible} label={title} check={check} columns={isTeacher ? ['Teacher name','Assigned subjects','Status'] : ['Room name','Status']}
+          cells={row => [isTeacher ? teacherLabel(row,rows) : nameOf(row),
+            ...(isTeacher ? [<AssignedSubjects key="codes" teacher={row} byId={byId}/>] : []),
+            <span key="state" className={'state-tag'+(row.is_active ? ' good' : '')}>
             {row.is_active ? 'Active' : 'Inactive'}</span>]}
           actions={row => <>
+            {isTeacher && row.is_active && <button type="button" className="assign-catalog" onClick={() => {
+              notify('')
+              setSelected([])
+              setCatalogId(row.id)
+            }}>Assign subjects</button>}
             {row.is_active && <button type="button" onClick={() => edit(kind,row)}>Edit</button>}
             <ActionMenu {...{kind,row,show:showAction}} name={kind === 'teachers' ? teacherLabel(row,rows) : undefined}/>
           </>}/>}

@@ -79,6 +79,22 @@ class InstructorOverlapTests(TestCase):
     def detail(self, item):
         return self.client.get(self.path(item)).json()
 
+    def test_catalog_changes_cannot_grant_or_revoke_overlap_approval(self):
+        path = f'/api/management/teachers/{self.teacher.pk}/subjects/'
+        ids = [self.a.subject_id, self.b.subject_id]
+        saved = self.client.put(path, dict(previous_ids=[], subject_ids=ids), format='json')
+        self.assertEqual(saved.status_code, 200, saved.data)
+        self.assertIn('Teacher conflict', self.create(self.b, 400))
+        self.assertIn('Room conflict', self.create(self.b, 400, room=self.rooms[0].pk))
+        self.authorize(self.b)
+        before = self.detail(self.b)
+        self.assertTrue(before['publish_ready'])
+        removed = self.client.put(path, dict(previous_ids=ids, subject_ids=[]), format='json')
+        self.assertEqual(removed.status_code, 200, removed.data)
+        self.assertEqual(self.detail(self.b), before)
+        self.assertEqual(InstructorOverlap.objects.get().director_id, self.director.pk)
+        self.assertEqual(set(Meeting.objects.values_list('room_id', flat=True)), {r.pk for r in self.rooms[:2]})
+
     def test_director_reviews_both_meetings_before_save(self):
         url = f'/api/management/curriculum-subjects/{self.b.pk}/overlap-preview/'
         guest = APIClient()
