@@ -4,7 +4,7 @@ import { teacherLabel, request } from './actionClient'
 import AvailabilityGrid, { ConflictNotice } from './AvailabilityGrid'
 import { DirectorLoading } from './DirectorWorkspace'
 import InstructorOverlap from './InstructorOverlap'
-import { classifyConflicts, minimumMinutes } from './meetingConflicts'
+import { classifyConflicts, minimumMinutes, suggestedDuration } from './meetingConflicts'
 import { clock, days, findConflicts, minutes, useAvailability } from './availability'
 
 function duration(meeting) {
@@ -40,19 +40,20 @@ function newMeeting(subject, rows, dayStart, initial) {
   }
 }
 
-export default function MeetingEditor({ subject, dayStart = '07:00', teachers, rooms, getCsrfToken, onRefresh, onClearStatus, initial, onBusy, onChange }) {
+export default function MeetingEditor({ subject, dayStart = '07:00', teachers, rooms, getCsrfToken, onRefresh, onClearStatus, initial, digest, onBusy, onChange }) {
   const listUrl = `/api/management/curriculum-subjects/${subject.id}/meetings/`
   const [rows, setRows] = useState([])
   const [original, setOriginal] = useState(null)
-  const [form, setForm] = useState(null)
+  const [inputs, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const sending = useRef(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [manualLength,setManualLength] = useState(false)
   const [approval,setApproval] = useState(null)
   const heading = useRef(null)
   const editing = Boolean(original)
-  const availability = useAvailability(subject.id, form, original)
+  const availability = useAvailability(subject.id, inputs, original)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -70,8 +71,9 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
           }
           setOriginal(row || null)
           setForm(row ? {
-            instructor:row.instructor, room:row.room, component:row.component, day:row.day,
-            start_time:row.start_time.slice(0,5), duration_minutes:duration(row),
+            instructor:row.instructor, room:row.room, component:row.component,
+            day:initial?.start_time ? initial.day : row.day,
+            start_time:initial?.start_time || row.start_time.slice(0,5), duration_minutes:duration(row),
           } : newMeeting(subject, data, dayStart, initial))
         }
       } catch {
@@ -82,8 +84,11 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
     return () => controller.abort()
   }, [listUrl, subject, dayStart, initial])
 
-  if (!form) return error ? <p role="alert">{error}</p> : <DirectorLoading fields>Loading meetings…</DirectorLoading>
+  if (!inputs) return error ? <p role="alert">{error}</p> : <DirectorLoading fields>Loading meetings…</DirectorLoading>
 
+  const suggestion = !editing && !manualLength ?
+    suggestedDuration(availability.data, inputs, balance(subject,rows,inputs.component)) : null
+  const form = suggestion == null ? inputs : {...inputs,duration_minutes:suggestion}
   const team = teamFor(subject,form.component.toLowerCase())
   const eligible = teachers.filter(t => t.is_active && team.includes(t.id))
   const available = component => balance(subject, rows, component, original?.id)
@@ -96,7 +101,9 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
   const outside = availability.data && validLength &&
     (start < availability.data.start || start + length > availability.data.end)
   const exceeds = validLength && length > available(form.component)
-  const canSave = !outside && !exceeds && !busy && availability.data && !blocking.length && !blocked &&
+  const remainder = available(form.component) - length
+  const shortBalance = validLength && remainder > 0 && remainder < minimumMinutes
+  const canSave = !shortBalance && !outside && !exceeds && !busy && availability.data && !blocking.length && !blocked &&
     form.instructor && eligible.some(t => t.id === Number(form.instructor)) && form.room && form.start_time && validLength
   const end = validLength ? clock(minutes(form.start_time) + length) : '—'
   const after = component => available(component) - (validLength && component === form.component ? length : 0)
@@ -110,8 +117,10 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
 
   function change(field, value) {
     clearMessages()
-    const next = { ...form, [field]: value }
+    if (field === 'duration_minutes') setManualLength(true)
+    const next = { ...inputs, [field]: value }
     if (!editing && field === 'component') {
+      setManualLength(false)
       next.duration_minutes = Math.max(0, available(value)) || ''
       next.instructor = defaultInstructor(subject,value)
     }
@@ -132,6 +141,7 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
   function cancel() {
     clearMessages()
     setOriginal(null)
+    setManualLength(false)
     setForm(newMeeting(subject, rows, dayStart))
   }
 
@@ -153,7 +163,7 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
     try {
       if (!removing && review.length && !approval) {
         const result = await request('curriculum-subjects/'+subject.id+'/overlap-preview/', 'POST',
-          {...form, duration_minutes:length, meeting:original?.id, digest:initial?.digest})
+          {...form, duration_minutes:length, meeting:original?.id, digest:initial?.digest ?? digest})
         if (!result?.review?.existing?.length || !result.confirmation) throw new Error('Refresh availability and try again.')
         setApproval(result)
         return
@@ -163,8 +173,8 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
       const response = await fetch(editing ? `/api/management/meetings/${original.id}/` : listUrl, {
         method, credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-        body: JSON.stringify(removing ? {digest:initial?.digest} :
-          {...form, duration_minutes:length, digest:initial?.digest, overlap_confirmation:approval?.confirmation}),
+        body: JSON.stringify(removing ? {digest:initial?.digest ?? digest} :
+          {...form, duration_minutes:length, digest:initial?.digest ?? digest, overlap_confirmation:approval?.confirmation}),
       })
       setApproval(null)
       availability.refresh()
@@ -255,6 +265,7 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
         {approval ? <InstructorOverlap proposal={approval.review} busy={busy} cancel={() => setApproval(null)}/> :
         <div className="meeting-actions">
           {outside && <p role="alert">Choose a time within the class hours.</p>}
+          {shortBalance && <p role="alert">This leaves {remainder} minutes. Use all remaining time or leave at least {minimumMinutes} minutes for another meeting.</p>}
           {exceeds && <p role="alert">Only {hours(available(form.component))} remains for this component.</p>}
           {blocked && <p role="alert">The selected time overlaps {blocked.name}. Choose a different time or duration.</p>}
           {!busy && !form.room && <p className="button-note">Choose an available room before saving.</p>}
@@ -271,7 +282,7 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
           onPick={(day, start_time) => {
             clearMessages()
             onChange?.()
-            setForm({ ...form, day, start_time })
+            setForm({ ...inputs, day, start_time })
           }} />
       )}
       {!initial && <><h3>Saved meetings</h3>

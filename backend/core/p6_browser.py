@@ -13,6 +13,7 @@ from django.urls import include, path
 from django.views.static import serve
 from rest_framework.test import APIClient
 
+from .test_support import publish_reviewed, reviewed
 from .models import ClassType, Curriculum, Meeting, Room, SchoolYear, Semester, Subject, Teacher
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,13 +50,19 @@ class BrowserGate(LiveServerTestCase):
         for i, units in enumerate([3, 3, 3, 3, 3, 2, 2, 1]):
             subject = Subject.objects.create(code=f'SPA{i+1}', title=f'Sample course {i+1}',
                                              lec_units=units, lab_units=int(i < 5))
-            item = self.post(f"/api/management/curricula/{schedule['id']}/subjects/", {'subject': subject.pk})
+            assignment = {'subject': subject.pk, 'lec_instructor': teacher.pk}
+            if subject.lab_units:
+                assignment['lab_instructor'] = teacher.pk
+            item = self.post(f"/api/management/curricula/{schedule['id']}/subjects/",
+                             reviewed(self.api, schedule['id'], assignment))
             for component, start in ([('LEC', '07:00'), ('LAB', '13:00')] if i < 5 else [('LEC', '16:00')]):
                 self.post(f"/api/management/curriculum-subjects/{item['id']}/meetings/", {
+                    **reviewed(self.api, schedule['id']),
                     'instructor': teacher.pk, 'room': room.pk, 'component': component,
                     'day': days[i % 5], 'start_time': start, 'duration_minutes': 60 * units,
                 })
-        self.post(f"/api/management/curricula/{schedule['id']}/publish/", {})
+        published = publish_reviewed(self.api, schedule['id'])
+        self.assertEqual(published.status_code, 200, published.data)
         Subject.objects.create(code='UI101', title='Browser subject', lec_units=1)
         self.assertEqual(Meeting.objects.count(), 13)
 

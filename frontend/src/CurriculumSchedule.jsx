@@ -247,7 +247,7 @@ export default function CurriculumSchedule({
               <ScheduleDialog trigger={trigger} busy={busy} onClose={closeSchedule}
                 subtitle={[curriculum.name, [item.subject_code, item.subject_title].filter(Boolean).join(' '),
                   unitLabel(item)].join(' · ')}>
-                <MeetingEditor editorRef={editor} onClose={closeSchedule} subject={item} semester={curriculum.semester} dayStart={dayStart}
+                <MeetingEditor digest={curriculum.schedule_digest} editorRef={editor} onClose={closeSchedule} subject={item} semester={curriculum.semester} dayStart={dayStart}
                   teachers={teachers} rooms={rooms} getCsrfToken={getCsrfToken} onClearStatus={onClearStatus}
                   onSaving={setSaving} onUncertain={() => setStale(true)} onRefresh={() => refresh('meeting')} />
               </ScheduleDialog>

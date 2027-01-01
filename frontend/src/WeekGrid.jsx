@@ -1,4 +1,5 @@
 import { clock, days, minutes, timeLabel, timeRange } from './availability'
+import PlotSubject from './PlotSubject'
 import './WeekGrid.css'
 
 // Overlapping meetings share a table cell, with one card per meeting.
@@ -29,7 +30,7 @@ function layout(events, shifts) {
   return rows
 }
 
-export default function WeekGrid({ meetings, shifts = [], breaks = [], blocks = [], onPick, onEdit, gridRef }) {
+export default function WeekGrid({ meetings, shifts = [], breaks = [], blocks = [], onPick, onEdit, onMove, gridRef }) {
   const events = [
     ...meetings.map(m => ({...m, start:m.start ?? minutes(m.start_time), end:m.end ?? minutes(m.end_time)})),
     ...breaks.map(b => ({label:b.break_name, start:minutes(b.start_time), end:minutes(b.end_time)})),
@@ -44,15 +45,18 @@ export default function WeekGrid({ meetings, shifts = [], breaks = [], blocks = 
         {rows.map(({start,end,cells}) => <tr key={start}>
           <th scope="row">{timeLabel(start)}<small>{timeLabel(end)}</small></th>
           {cells.map(({day,span,active}) => <td key={day} rowSpan={span}>
-            {!active.length && onPick && shifts.some(s => start >= minutes(s.starts_at) && end <= minutes(s.ends_at)) &&
-              <button type="button" className="week-slot" aria-label={'Schedule class on '+day+' '+timeLabel(start)}
+            {!active.length && (onPick || onMove) && shifts.some(s => start >= minutes(s.starts_at) && end <= minutes(s.ends_at)) &&
+              (onPick ? <button type="button" className="week-slot" aria-label={'Schedule class on '+day+' '+timeLabel(start)}
                 data-day={day} data-start={clock(start)}
-                onClick={() => onPick(day,clock(start))}>+</button>}
+                onClick={() => onPick(day,clock(start))}>+</button> :
+              <span aria-hidden="true" className="week-slot" data-day={day} data-start={clock(start)}/>)}
             {active.map((event,i) => {
               if (event.label) return <div className="week-break" key={i}>{event.label}</div>
               const info = <><strong>{event.code} {event.component}</strong>
                 <small>{timeRange(event.start,event.end)}</small>
                 {event.detail && <small>{event.detail}</small>}</>
+              if (onMove && !event.shared_session) return <PlotSubject key={event.id} row={event}
+                grid={gridRef} onChoose={onEdit} onPlot={onMove}>{info}</PlotSubject>
               const style = 'week-booking '+event.component
               return onEdit ? <button key={i} type="button" className={style}
                 aria-label={'Edit '+event.code+' '+event.component+' '+day+' '+timeLabel(event.start)}

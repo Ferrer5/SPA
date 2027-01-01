@@ -5,6 +5,8 @@ from django.core.cache import cache
 from django.test import override_settings, skipUnlessDBFeature, TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
+
+from .test_support import publish_reviewed, reviewed
 from io import BytesIO
 from openpyxl import Workbook, load_workbook
 from concurrent.futures import ThreadPoolExecutor
@@ -624,7 +626,7 @@ class P3CurriculumTests(TestCase):
         self.assertEqual(reused.data['maker'], old.maker_id)
         self.assertEqual(Maker.objects.get(status='latest').pk, old.maker_id)
         self.assertEqual(Maker.objects.count(), 2)
-        self.client.patch(f'/api/management/curricula/{old.pk}/', {'maker_full_name': 'Replacement'})
+        self.client.patch(f'/api/management/curricula/{old.pk}/', reviewed(self.client, old.pk, {'maker_full_name': 'Replacement'}))
         old.refresh_from_db()
         self.assertEqual(old.maker_full_name, 'Test Maker')
         page = self.client.get(f'/api/management/curricula/{old.pk}/print/')
@@ -683,7 +685,7 @@ class P3CurriculumTests(TestCase):
             subjects.append(subject)
             response = self.client.post(
                 f'/api/management/curricula/{curriculum_id}/subjects/',
-                {'subject': subject.id},
+                reviewed(self.client, curriculum_id, {'subject': subject.id}),
             )
             self.assertEqual(response.status_code, 201)
         detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
@@ -699,7 +701,7 @@ class P3CurriculumTests(TestCase):
         curriculum_id = created.data['id']
         added = self.client.post(
             f'/api/management/curricula/{curriculum_id}/subjects/',
-            {'subject': subject.id},
+            reviewed(self.client, curriculum_id, {'subject': subject.id}),
         )
         self.assertEqual(added.status_code, 201)
         subject.title = 'Changed Master Title'
@@ -717,13 +719,13 @@ class P3CurriculumTests(TestCase):
         curriculum_id = created.data['id']
         subject1 = Subject.objects.create(code='PREP 1', title='Prep 1', lec_units=1, lab_units=0)
         subject2 = Subject.objects.create(code='PREP 2', title='Prep 2', lec_units=1, lab_units=0)
-        first = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', {'subject': subject1.id})
-        second = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', {'subject': subject2.id})
+        first = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', reviewed(self.client, curriculum_id, {'subject': subject1.id}))
+        second = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', reviewed(self.client, curriculum_id, {'subject': subject2.id}))
         self.assertEqual(first.status_code, 201)
         self.assertEqual(second.status_code, 201)
         detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
         self.assertEqual(detail.data['preparations'], 2)
-        removed = self.client.delete(f"/api/management/curriculum-subjects/{first.data['id']}/")
+        removed = self.client.delete(f"/api/management/curriculum-subjects/{first.data['id']}/", reviewed(self.client, curriculum_id), format='json')
         self.assertEqual(removed.status_code, 204)
         detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
         self.assertEqual(detail.data['preparations'], 1)
@@ -769,7 +771,7 @@ class P4SchedulingTests(TestCase):
     def post_meeting(self, data):
         return self.client.post(
             f'/api/management/curriculum-subjects/{self.curriculum_subject.id}/meetings/',
-            data,
+            reviewed(self.client, self.curriculum.pk, data),
         )
 
     def test_lunch_create(self):
@@ -793,20 +795,20 @@ class P4SchedulingTests(TestCase):
         meeting = Meeting.objects.get()
         url = f'/api/management/meetings/{meeting.pk}/'
         for change in ({'duration_minutes': 61}, {'start_time': '12:59'}):
-            response = self.client.patch(url, change)
+            response = self.client.patch(url, reviewed(self.client, self.curriculum.pk, change))
             self.assertEqual(response.status_code, 400)
             self.assertIn('12:00-13:00', response.data['detail'])
             meeting.refresh_from_db()
             self.assertEqual(str(meeting.start_time), '11:00:00')
             self.assertEqual(str(meeting.end_time), '12:00:00')
         for start in ('13:00', '11:00'):
-            self.assertEqual(self.client.patch(url, {'start_time': start}).status_code, 200)
+            self.assertEqual(self.client.patch(url, reviewed(self.client, self.curriculum.pk, {'start_time': start})).status_code, 200)
 
     def test_overlap_approval_cannot_override_lunch(self):
         data = dict(instructor=self.teacher.id, room=self.room.id, component='LAB', day='Saturday',
                     start_time='11:59', duration_minutes=30)
         url = f'/api/management/curriculum-subjects/{self.curriculum_subject.pk}/overlap-preview/'
-        response = self.client.post(url, data, format='json')
+        response = self.client.post(url, reviewed(self.client, self.curriculum.pk, data), format='json')
         self.assertEqual(response.status_code, 400)
         self.assertIn('12:00-13:00', response.data['detail'])
         self.assertFalse(Meeting.objects.exists())
@@ -834,15 +836,17 @@ class P4SchedulingTests(TestCase):
         for component, day, limit in [('LEC', 'Monday', 120), ('LAB', 'Tuesday', 180)]:
             data = dict(instructor=self.teacher.id, room=self.room.id, day=day,
                         start_time='07:00', component=component, duration_minutes=limit - 29)
+            self.assertEqual(self.post_meeting(data).status_code, 400)
+            data['duration_minutes'] = limit - 30
             first = self.post_meeting(data)
             self.assertEqual(first.status_code, 201, first.data)
-            data.update(start_time='13:00', duration_minutes=30)
+            data.update(start_time='13:00', duration_minutes=31)
             excess = self.post_meeting(data)
             self.assertEqual(excess.status_code, 400)
             self.assertIn('remaining ' + component, excess.data['detail'])
             url = f"/api/management/meetings/{first.data['id']}/"
-            self.assertEqual(self.client.patch(url, {'duration_minutes': limit}).status_code, 200)
-            excess = self.client.patch(url, {'duration_minutes': limit + 1})
+            self.assertEqual(self.client.patch(url, reviewed(self.client, self.curriculum.pk, {'duration_minutes': limit})).status_code, 200)
+            excess = self.client.patch(url, reviewed(self.client, self.curriculum.pk, {'duration_minutes': limit + 1}))
             self.assertEqual(excess.status_code, 400)
             self.assertIn('remaining ' + component, excess.data['detail'])
             self.assertEqual(Meeting.objects.get(pk=first.data['id']).end_time.hour, 7 + limit // 60)
@@ -1056,11 +1060,11 @@ class P5PublishingAndPublicTests(TestCase):
         }
         return self.client.post(
             f'/api/management/curriculum-subjects/{self.curriculum_subject.pk}/meetings/',
-            {**payload, **overrides}, format='json',
+            reviewed(self.client, self.curriculum.pk, {**payload, **overrides}), format='json',
         )
 
     def _publish(self):
-        return self.client.post(f'/api/management/curricula/{self.curriculum.pk}/publish/')
+        return publish_reviewed(self.client, self.curriculum.pk)
 
     def _unpublish(self):
         response = self.client.post('/api/management/actions/curricula/', {
@@ -1071,7 +1075,7 @@ class P5PublishingAndPublicTests(TestCase):
         path = f'/api/management/curriculum-subjects/{self.curriculum_subject.pk}/'
         for field in ('subject', 'copied_lec_hours', 'copied_lab_hours', 'copied_lec_units', 'copied_lab_units'):
             with self.subTest(field=field):
-                response = self.client.patch(path, {field: 2, 'lec_instructor': self.adviser.pk}, format='json')
+                response = self.client.patch(path, reviewed(self.client, self.curriculum.pk, {field: 2, 'lec_instructor': self.adviser.pk}), format='json')
                 self.assertEqual(response.status_code, 400)
         self.curriculum_subject.refresh_from_db()
         self.assertEqual(self.curriculum_subject.copied_lec_hours, 1)
@@ -1084,7 +1088,7 @@ class P5PublishingAndPublicTests(TestCase):
         self.assertEqual(self.client.patch(path, {'lec_instructor': self.instructor.pk, 'digest': digest()}).status_code, 200)
         self.assertEqual(self._book().status_code, 201)
         for instructor in (self.adviser.pk, None):
-            self.assertEqual(self.client.patch(path, {'lec_instructor': instructor}, format='json').status_code, 409)
+            self.assertEqual(self.client.patch(path, reviewed(self.client, self.curriculum.pk, {'lec_instructor': instructor}), format='json').status_code, 409)
         self.assertEqual(self._publish().status_code, 200)
         self.assertEqual(self.client.patch(path, {'lec_instructor': self.adviser.pk}).status_code, 409)
         self.curriculum.refresh_from_db()
@@ -1104,11 +1108,13 @@ class P5PublishingAndPublicTests(TestCase):
         self.assertEqual(self.curriculum.name, 'P5-Curriculum')
         self.assertEqual(self.curriculum.class_type, self.class_type)
         self.assertEqual(self.curriculum.status, 'Published')
+        self.assertEqual(self.client.patch(shift, {'ends_at': '08:00'}).status_code, 400)
+        self.class_type.break_periods.all().delete()
         self.assertEqual(self.client.patch(shift, {'ends_at': '08:00'}).status_code, 200)
         self._unpublish()
-        self.assertEqual(self.client.patch(section, {'class_type': night.pk}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(section, reviewed(self.client, self.curriculum.pk, {'class_type': night.pk}), format='json').status_code, 400)
         morning = ClassType.objects.create(name='Morning', starts_at='07:00', ends_at='08:00')
-        self.assertEqual(self.client.patch(section, {'class_type': morning.pk}).status_code, 200)
+        self.assertEqual(self.client.patch(section, reviewed(self.client, self.curriculum.pk, {'class_type': morning.pk})).status_code, 200)
 
     def test_day_and_duration_validation_on_create_and_edit(self):
         invalid = [
@@ -1121,10 +1127,14 @@ class P5PublishingAndPublicTests(TestCase):
         meeting = Meeting.objects.get()
         path = f'/api/management/meetings/{meeting.pk}/'
         for change in invalid:
-            self.assertEqual(self.client.patch(path, change, format='json').status_code, 400)
+            self.assertEqual(self.client.patch(path, reviewed(self.client, self.curriculum.pk, change), format='json').status_code, 400)
         meeting.refresh_from_db()
         self.assertEqual((meeting.day, str(meeting.end_time)), ('Sunday', '07:30:00'))
-        self.assertEqual(self.client.patch(path, {'duration_minutes': '31'}).status_code, 200)
+        self.assertEqual(self.client.patch(path, reviewed(self.client, self.curriculum.pk, {'duration_minutes': '31'})).status_code, 400)
+        self.curriculum_subject.copied_lec_hours = 2
+        self.curriculum_subject.save()
+        self.assertEqual(self.client.patch(path, reviewed(self.client, self.curriculum.pk,
+                                                        {'duration_minutes': '31'})).status_code, 200)
         meeting.refresh_from_db()
         self.assertEqual(str(meeting.end_time), '07:31:00')
 
@@ -1151,7 +1161,7 @@ class P5PublishingAndPublicTests(TestCase):
             self.assertEqual(guest.get(f'{path}{self.adviser.pk}/schedule/', params).status_code, 404)
 
     def test_incomplete_curriculum_cannot_be_published(self):
-        response = self.client.post(f'/api/management/curricula/{self.curriculum.id}/publish/')
+        response = publish_reviewed(self.client, self.curriculum.pk)
         self.assertEqual(response.status_code, 400)
         self.curriculum.refresh_from_db()
         self.assertEqual(self.curriculum.status, 'Draft')
@@ -1166,7 +1176,7 @@ class P5PublishingAndPublicTests(TestCase):
             start_time='07:00',
             end_time='08:00',
         )
-        published = self.client.post(f'/api/management/curricula/{self.curriculum.id}/publish/')
+        published = publish_reviewed(self.client, self.curriculum.pk)
         self.assertEqual(published.status_code, 200)
         self.curriculum.refresh_from_db()
         self.assertEqual(self.curriculum.status, 'Published')
@@ -1180,7 +1190,7 @@ class P5PublishingAndPublicTests(TestCase):
         meeting.refresh_from_db()
         self.assertEqual(meeting.day, 'Monday')
         self._unpublish()
-        removed = self.client.delete(url)
+        removed = self.client.delete(url, reviewed(self.client, self.curriculum.pk), format='json')
         self.assertEqual(removed.status_code, 204)
         self.curriculum.refresh_from_db()
         self.assertEqual(self.curriculum.status, 'Draft')
@@ -1190,17 +1200,17 @@ class P5PublishingAndPublicTests(TestCase):
         other = Subject.objects.create(code='EXTRA', title='Practice', lab_units=1)
         inactive = Teacher.objects.create(first_name='Unavailable', last_name='Teacher', is_active=False)
         for teacher in (inactive.pk, 'invalid'):
-            response = self.client.post(url, {'subject':other.pk, 'lab_instructor':teacher}, format='json')
+            response = self.client.post(url, reviewed(self.client, self.curriculum.pk, {'subject':other.pk, 'lab_instructor':teacher}), format='json')
             self.assertEqual(response.status_code, 400)
-        response = self.client.post(url, {'subject': other.pk}, format='json')
+        response = self.client.post(url, reviewed(self.client, self.curriculum.pk, {'subject': other.pk}), format='json')
         self.assertEqual(response.status_code, 201)
         path = f"/api/management/curriculum-subjects/{response.data['id']}/"
         data = dict(day='Monday', start_time='08:00', duration_minutes=60, component='LAB',
                     instructor=self.instructor.pk, room=self.room.pk)
-        self.assertEqual(self.client.post(path+'meetings/', data, format='json').status_code, 400)
-        self.assertEqual(self.client.patch(path, {'lab_instructor': inactive.pk}).status_code, 400)
-        self.assertEqual(self.client.patch(path, {'lab_instructor': self.instructor.pk}).status_code, 200)
-        self.assertEqual(self.client.post(path+'meetings/', data, format='json').status_code, 201)
+        self.assertEqual(self.client.post(path+'meetings/', reviewed(self.client, self.curriculum.pk, data), format='json').status_code, 400)
+        self.assertEqual(self.client.patch(path, reviewed(self.client, self.curriculum.pk, {'lab_instructor': inactive.pk})).status_code, 400)
+        self.assertEqual(self.client.patch(path, reviewed(self.client, self.curriculum.pk, {'lab_instructor': self.instructor.pk})).status_code, 200)
+        self.assertEqual(self.client.post(path+'meetings/', reviewed(self.client, self.curriculum.pk, data), format='json').status_code, 201)
 
     def test_instructor_checks_block_mismatches_in_legacy_data_and_writes(self):
         url = f'/api/management/curricula/{self.curriculum.pk}/'
@@ -1208,7 +1218,7 @@ class P5PublishingAndPublicTests(TestCase):
         self.assertEqual(self._book().status_code, 201)
         meeting = Meeting.objects.get()
         self.assertEqual(self.client.patch(f'/api/management/meetings/{meeting.pk}/',
-                                           {'instructor': self.adviser.pk}).status_code, 400)
+                                           reviewed(self.client, self.curriculum.pk, {'instructor': self.adviser.pk})).status_code, 400)
         Meeting.objects.update(instructor=self.adviser)
         state = self.client.get(url).data
         self.assertEqual(state['validation']['checks']['instructors']['state'], 'attention')
@@ -1363,7 +1373,7 @@ class P5PDFAcceptanceTests(TestCase):
             component='LAB', day='Wednesday', start_time=start_range,
             end_time=start_range.replace(hour=start_range.hour + 3),
         )
-        published = self.client.post(f'/api/management/curricula/{curriculum.pk}/publish/')
+        published = publish_reviewed(self.client, curriculum.pk)
         self.assertEqual(published.status_code, 200, published.data)
         return curriculum
 
@@ -1447,6 +1457,9 @@ class SCH03ConcurrencyTests(TransactionTestCase):
             copied_subject_code='SCH03-101',
             copied_subject_title='Concurrency Subject',
         )
+        reviewer = APIClient()
+        reviewer.force_authenticate(director)
+        version = reviewed(reviewer, curriculum.pk)['digest']
         barrier = Barrier(2)
 
         def save_meeting():
@@ -1458,7 +1471,7 @@ class SCH03ConcurrencyTests(TransactionTestCase):
                 response = client.post(
                     f'/api/management/curriculum-subjects/{curriculum_subject.id}/meetings/',
                     {
-                        'instructor': instructor.id,
+                        'digest': version, 'instructor': instructor.id,
                         'room': room.id,
                         'component': 'LEC',
                         'day': 'Monday',
@@ -1474,7 +1487,7 @@ class SCH03ConcurrencyTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as executor:
             statuses = list(executor.map(lambda _: save_meeting(), range(2)))
 
-        self.assertEqual(sorted(statuses), [201, 400])
+        self.assertEqual(sorted(statuses), [201, 409])
         self.assertEqual(Meeting.objects.filter(
             curriculum_subject=curriculum_subject,
             instructor=instructor,

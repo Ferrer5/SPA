@@ -25,6 +25,28 @@ describe('Director Subjects', () => {
     })
   })
 
+  it('renders each Director record once, including matching codes and a two-component subject', () => {
+    const subjects = [
+      {id:1,code:'CC111',title:'Computing (Lecture)',lec_units:2,lab_units:0,is_active:true},
+      {id:2,code:'CC111L',title:'Computing (Lab)',lec_units:0,lab_units:1,is_active:true},
+      {id:3,code:'CC112',title:'Programming',lec_units:2,lab_units:1,is_active:true},
+    ]
+    const html = renderToStaticMarkup(<SubjectCatalog subjects={subjects} selected={[2]}
+      check={s => <input type="checkbox" value={s.id}/>}/>)
+    const rows = html.split('<tbody>')[1].split('</tbody>')[0].match(/<tr.*?<\/tr>/g)
+    expect(rows).toHaveLength(3)
+    for (const subject of subjects) {
+      const row = rows.find(r => r.includes('>'+subject.code+'</button>'))
+      expect(row).toContain(subject.title)
+      expect(row).toContain('value="'+subject.id+'"')
+      expect(row.includes('class="marked"')).toBe(subject.id === 2)
+    }
+    const filtered = (query, kind) => subjectRows(subjects,rates,query,'active',kind,{key:'code',direction:1})
+    expect(filtered('Computing','all').map(s => s.weekly_minutes)).toEqual([120,180])
+    expect(filtered('cc111l','lab').map(s => s.id)).toEqual([2])
+    expect(filtered('','combined')).toMatchObject([{id:3,total_units:3,weekly_minutes:300}])
+  })
+
   it('filters by component and status and orders by calculated values', () => {
     const mixed = { ...sample, id: 2, code: 'CompTech 111', lab_units: 4, lec_units: 3, is_active: false }
     const lecture = { ...sample, id: 3, code: 'CC 112', lab_units: 0, lec_units: 2 }

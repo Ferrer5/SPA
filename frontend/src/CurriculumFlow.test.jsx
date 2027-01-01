@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { components, firstIncomplete, progress, readyToPublish, roles, subjectOptions } from './curriculumFlow'
+import { suggestedDuration } from './meetingConflicts'
 import { days } from './availability'
 import { matchesRoomChange, reviewedMeetingIds, roomReviewRows, sectionRooms } from './roomReview'
 import RecordEditor from './RecordEditor'
@@ -288,5 +289,44 @@ describe('Seven-day timetables', () => {
     expect(html).not.toContain('data-start="12:00"')
     expect(html).not.toContain('data-day="Sunday" data-start="14:00"')
     expect(html).toContain('data-day="Sunday" data-start="16:15"')
+  })
+})
+
+describe('Draft scheduling safeguards', () => {
+  it('sends an invalid instructor team back to assignments even with saved IDs', () => {
+    const section = {...draft, curriculum_subjects:[{...item,lab_instructor:2}],
+      validation:{checks:{instructors:{state:'attention'}}}}
+    expect(firstIncomplete(section)).toBe(2)
+  })
+
+  it('keeps an overage visible in the list without meeting details', () => {
+    const [lecture] = components({curriculum_subjects:[{...item,meetings:undefined,
+      scheduled_minutes:{LEC:135,LAB:0},lec_remaining:0}]})
+    expect(lecture.left).toBe(-15)
+    expect(lecture.booked).toBe(135)
+  })
+
+  it('suggests a valid split up to the next meeting, break or closing time', () => {
+    const data = {start:420,end:1140,breaks:[{start:720,end:780}],
+      bookings:[{day:'Monday',start:600,end:660}]}
+    const suggest = (day,start_time,left) => suggestedDuration(data,{day,start_time},left)
+    expect(suggest('Monday','09:00',120)).toBe(60)
+    expect(suggest('Tuesday','09:00',120)).toBe(120)
+    expect(suggest('Monday','11:00',75)).toBe(45)
+    expect(suggest('Monday','11:30',59)).toBeNull()
+    expect(suggest('Monday','12:00',60)).toBeNull()
+    expect(suggest('Monday','18:30',60)).toBe(30)
+    expect(suggest('Monday','18:40',60)).toBeNull()
+  })
+
+  it('keeps empty slots usable for moving a fully scheduled class without offering a new class', () => {
+    const meetings = [{id:8,code:'CC111',component:'LEC',day:'Monday',start:480,end:540}]
+    const html = renderToStaticMarkup(<WeekGrid meetings={meetings} shifts={[shift]} onMove={()=>{}} onEdit={()=>{}}/>)
+    expect(html).toContain('week-booking movable')
+    expect(html).toContain('data-day="Tuesday" data-start="09:00"')
+    expect(html).not.toContain('Schedule class on')
+    const readOnly = renderToStaticMarkup(<WeekGrid meetings={meetings} shifts={[shift]}/>)
+    expect(readOnly).not.toContain('week-slot')
+    expect(readOnly).not.toContain('movable')
   })
 })

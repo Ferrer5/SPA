@@ -69,6 +69,8 @@ class SignatureTests(TestCase):
         return f'/api/management/curricula/{section.pk}/'
 
     def publish(self, path, status=200, authorize=True, **headers):
+        if not authorize and status == 200:
+            headers.setdefault('HTTP_IF_MATCH', self.version(path))
         result = self.client.post(path+'publish/', {'authorize_signatures': authorize}, format='json', **headers)
         self.assertEqual(result.status_code, status, result.data)
 
@@ -143,6 +145,24 @@ class SignatureTests(TestCase):
         self.assertEqual(images['available'], [])
         self.assertNotContains(self.client.get(path+'print/?preview=1'), 'data-authorized="yes"')
 
+    def test_migration_preserves_authorized_copies(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+        from django.apps import apps
+        from django.db import connection
+
+        self.prepare()
+        path = self.section()
+        self.publish(path, HTTP_IF_MATCH=self.version(path))
+        url = path+'print/?signed=1'
+        signed = print_data(self.client.get(url))
+        migrate = import_module('core.migrations.0018_published_context')
+        migrate.freeze_existing(apps, SimpleNamespace(connection=connection))
+        context = Curriculum.objects.get().published_context
+        self.assertTrue(context['signed'])
+        self.assertNotIn('rooms', context)
+        self.assertEqual(print_data(self.client.get(url)), signed)
+
     def test_protect_printed_references_until_explicit_unpublish(self):
         self.prepare()
         program = Program.objects.create(program_code='QA', program_title='Test program')
@@ -179,6 +199,8 @@ class SignatureTests(TestCase):
         self.assertEqual(result.status_code, 201, result.data)
         self.assertEqual(self.client.patch(f"{base}{result.data['id']}/", {'class_type': self.day.pk}).status_code, 409)
         self.assertEqual(self.client.patch(f'{base}{break_period.pk}/', {'break_name':'Tea'}).status_code, 200)
+        public = self.client.get(path.replace('/management/', '/public/')).data
+        self.assertIn('Pause', [row['break_name'] for row in public['breaks']])
         self.assertEqual(self.client.patch(f'/api/management/teachers/{self.teacher.pk}/',
                                            {'last_name': self.teacher.last_name}).status_code, 200)
         self.client.force_login(self.director)

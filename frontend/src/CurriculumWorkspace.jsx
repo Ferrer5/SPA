@@ -2,11 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { request, teacherLabel } from './actionClient'
 import { directorData } from './managementResponses'
 import { matchesRoomChange, sectionRooms } from './roomReview'
-import { components, firstIncomplete, hasSignatures, readyToPublish, roles, signed, steps, syncSubjects } from './curriculumFlow'
+import { components, firstIncomplete, hasSignatures, readyToPublish, roles, signed, steps, saveDraft } from './curriculumFlow'
 import SubjectPicker from './SubjectPicker'
 import CurriculumInstructors from './CurriculumInstructors'
 import ScheduleReview from './ScheduleReview'
 import PlotSchedule from './PlotSchedule'
+
+async function loadRules(signal) {
+  const [rates,breaks,shifts] = await Promise.all(
+    ['scheduling-settings','break-periods','class-types'].map(path => directorData(path,signal)))
+  return {rates,breaks,shifts}
+}
 
 function Details({ section, programs, teachers, classTypes, defaults, form, onChange, readonly }) {
   const assigned = signed(defaults)
@@ -18,7 +24,9 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
     return saved ?? ''
   }
   const [programId, setProgramId] = useState(value('program'))
-  const selected = programs.find(p => String(p.id) === String(programId))
+  const options = section?.status === 'Published' && section.program ?
+    [{id:section.program, program_code:section.program_code, program_title:section.program_title}] : programs
+  const selected = options.find(p => String(p.id) === String(programId))
   return <>
     <h2>Curriculum details</h2>
     <form ref={form} onChange={onChange} onInvalid={e => { if (e.target.closest('details')) e.target.closest('details').open = true }} onSubmit={e => e.preventDefault()}>
@@ -28,7 +36,7 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
           <span className="program-selection">
             <select aria-label="Program" name="program" value={programId} onChange={e => setProgramId(e.target.value)}>
               <option value="">Unassigned</option>
-              {programs.map(p => <option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}
+              {options.map(p => <option key={p.id} value={p.id}>{p.program_code} — {p.program_title}</option>)}
             </select>
             <span aria-hidden="true">{selected ? selected.program_code+' — '+selected.program_title : 'Unassigned'}</span>
           </span>
@@ -73,7 +81,7 @@ function Details({ section, programs, teachers, classTypes, defaults, form, onCh
 }
 
 export default function CurriculumWorkspace({ section, entryStep, semesterId, termYear, term, locked, signatoryDefaults,
-  programs, subjects, setSubjects, teachers:liveTeachers, rooms:roomOptions, setRooms, classTypes, loadSignatoryDefaults, dirtyRef, savingRef, onSaved,
+  programs, subjects, setSubjects, teachers:liveTeachers, rooms:roomOptions, setRooms, classTypes:initialTypes, loadSignatoryDefaults, dirtyRef, savingRef, onSaved,
   getCsrfToken, feedback, notify, showAction, exit }) {
   const readonly = locked || section?.status === 'Published'
   const teachers = section?.published_teacher_names
@@ -101,18 +109,20 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
   const rows = components(section,edits)
   const assigned = rows.length > 0 && rows.every(r => r.instructor)
   const publishable = !!section && readyToPublish(section)
-  const shift = classTypes.find(s => s.id === section?.class_type)
+  const classTypes = config?.shifts ?? initialTypes
+  const shift = section?.published_rules?.shift ?? classTypes.find(s => s.id === section?.class_type)
   const [signatureReview,setSignatureReview] = useState(null)
   const signedCopy = !!section && hasSignatures(section) && signatureReview === section.schedule_digest
   const chooseCopy = checked => setSignatureReview(checked ? section.schedule_digest : null)
   const action = key => showAction('curricula',key,[section],key === 'publish' && signedCopy)
   useEffect(() => {
+    if (step !== 1 && step !== 3) return
     const controller = new AbortController()
-    Promise.all(['scheduling-settings','break-periods'].map(path => directorData(path,controller.signal)))
-      .then(([rates,breaks]) => {if (!controller.signal.aborted) setConfig({rates,breaks})})
+    loadRules(controller.signal)
+      .then(rules => {if (!controller.signal.aborted) setConfig(rules)})
       .catch(() => {if (!controller.signal.aborted) setConfig(false)})
     return () => controller.abort()
-  },[retry])
+  },[retry,step])
   useEffect(() => {
     heading.current.focus({preventScroll:true})
     heading.current.closest('.director-main')?.scrollTo(0,0)
@@ -195,7 +205,12 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
     if (busy) return false
     lock(true)
     try {
-      onSaved(await request('curricula/'+section.id+'/'))
+      const [latest,rules,options] = await Promise.all([
+        directorData('curricula/'+section.id), loadRules(), directorData('rooms'),
+      ])
+      setRooms(options)
+      setConfig(rules)
+      onSaved(latest)
       if (message) notify(message,true)
       return true
     } catch (error) {
@@ -204,46 +219,35 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
     } finally {lock(false)}
   }
 
-  // Back is navigation only. Save draft also commits pending edits retained
-  // from a later step. After each write, use the returned version for the next.
+  // One Save draft click commits all pending steps, including edits retained by Back.
   async function persist(all) {
-    let current = section
-    async function update(action,values) {
-      const response = await request('actions/curricula/','POST',{
-        action,ids:[current.id],digest:current.schedule_digest,...values,
-      })
-      return response.section
+    const details = needDetails ? Object.fromEntries(new FormData(form.current)) : undefined
+    if (details) details.program ||= null
+    const selection = pendingSubjects && (all || step === 1) ? picked : undefined
+    const submitTeams = pendingTeachers && (all || step === 2)
+    const assignments = {}
+    if (submitTeams) {
+      for (const row of rows) {
+        if (!Object.hasOwn(edits,row.key) || (selection && !selection.includes(row.item.subject))) continue
+        assignments[row.item.id] ||= {}
+        assignments[row.item.id][row.kind] = row.instructors
+      }
     }
-    if (needDetails) {
-      const fields = Object.fromEntries(new FormData(form.current))
-      fields.program ||= null
-      current = section ? await update('details',fields) :
-        await request('semesters/'+semesterId+'/curricula/','POST',fields)
-      onSaved(current)
+    const current = section ?
+      await saveDraft(section, details, selection, Object.keys(assignments).length ? assignments : undefined) :
+      await request('semesters/'+semesterId+'/curricula/','POST',details)
+    if (!current) return null
+    onSaved(current)
+    if (details) {
       setDetailsChanged(false)
       loadSignatoryDefaults().catch(() => notify('Draft saved. Reopen the workspace to refresh signatory defaults.'))
     }
-    if (pendingSubjects && (all || step === 1)) {
-      current = await syncSubjects(current,picked)
-      if (!current) return null
-      onSaved(current)
+    if (selection) {
       setPicks(null)
       const kept = new Set(components(current).map(r => r.key))
       setEdits(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => kept.has(key))))
     }
-    if (pendingTeachers && (all || step === 2)) {
-      const assignments = {}
-      for (const row of components(current,edits)) {
-        if (!Object.hasOwn(edits,row.key)) continue
-        assignments[row.item.id] ||= {}
-        assignments[row.item.id][row.kind] = row.instructors
-      }
-      if (Object.keys(assignments).length) {
-        current = await update('instructors',{assignments})
-        onSaved(current)
-      }
-      setEdits({})
-    }
+    if (submitTeams) setEdits({})
     return current
   }
 
@@ -339,6 +343,8 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
       {(step === 1 || step === 3) && !config && (config === false ?
         <p role="alert">Settings unavailable. <button onClick={() => {setConfig(null);setRetry(retry+1)}}>Retry</button></p> :
         <p role="status">Loading campus settings…</p>)}
+      {step === 1 && config && !readonly && <button className="flow-link" type="button"
+        onClick={() => setRetry(n => n+1)}>Refresh campus settings</button>}
       {step === 1 && config && <SubjectPicker {...{section,subjects,setSubjects,picked,readonly,notify,dirtyRef}}
         rates={config.rates} pending={changed} change={ids => {
           setPicks(ids.length !== section.curriculum_subjects.length ||
@@ -364,7 +370,7 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
         <button className="flow-link" onClick={() => go(picked.length ? 2 : 1)}>Review assignments</button>
       </p>}
       {step === 3 && config && shift && !roomUnverified && <PlotSchedule {...{section,rows,shift,teachers,rooms,dirtyRef,savingRef,notify,refresh,getCsrfToken,saveRoom,recheckRooms,busy}}
-        readonly={readonly || !assigned} breaks={config.breaks.filter(b => b.class_type === section.class_type)}/>}
+        readonly={readonly || !assigned} breaks={section.published_rules?.breaks ?? config.breaks.filter(b => b.class_type === section.class_type)}/>}
       {step === 4 && <ScheduleReview {...{section,go,action,refresh,busy,publishable,readonly,signedCopy,chooseCopy}}/>}
     </fieldset>
     <footer className={step === 4 ? "flow-footer review-footer" : "flow-footer"}>

@@ -21,3 +21,18 @@ export function classifyConflicts(conflicts, section, form, original) {
   }
   return {blocking,review,approved}
 }
+
+// Return a whole-minute suggestion only when both pieces can be scheduled.
+export function suggestedDuration(data, form, remaining) {
+  const start = minutes(form.start_time)
+  if (!data || !Number.isInteger(start) || start < data.start) return null
+  let stop = data.end
+  for (const row of [...(data.breaks || []), ...data.bookings]) {
+    if ((row.day && row.day !== form.day) || row.end <= start) continue
+    stop = Math.min(stop, row.start)
+  }
+  const gap = stop - start
+  if (remaining <= gap && remaining >= minimumMinutes) return remaining
+  const length = Math.min(gap, remaining - minimumMinutes)
+  return length >= minimumMinutes ? length : null
+}

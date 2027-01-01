@@ -198,6 +198,8 @@ class Curriculum(models.Model):
     assignment = models.CharField(max_length=200, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='Draft')
     published_teacher_names = models.JSONField(default=dict, editable=False, blank=True)
+    published_context = models.JSONField(default=dict, editable=False, blank=True)
+
     maker = models.ForeignKey(
         'Maker', on_delete=models.PROTECT, null=True, blank=True, related_name='curricula',
     )
@@ -218,6 +220,9 @@ class Curriculum(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['semester', 'name'], name='unique_curriculum_name_per_semester'),
         ]
+
+    def room_name(self, room):
+        return self.published_context.get('rooms', {}).get(str(room.pk), room.name)
 
     def capture_teacher_names(self):
         ids = {self.adviser_id}

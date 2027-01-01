@@ -102,7 +102,7 @@ export default function CurriculumSubjects({ curriculum, subjects, guard, getCsr
         method: 'PUT', credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify({
-          subject_ids: [...selectedIds],
+          digest: curriculum.schedule_digest, subject_ids: [...selectedIds],
           assignments: assignments.map(item => [Number(item.id), Number(item.subject)]),
           confirmation,
         }),

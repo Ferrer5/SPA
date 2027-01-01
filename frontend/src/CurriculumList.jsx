@@ -17,7 +17,7 @@ export default function CurriculumList({ schoolYears, semesters, semesterId, ter
     setSelected([])
     setFilters({...filters,[field]:e.target.value})
   }
-  const programOf = row => programs.find(p => p.id === row.program)?.program_code || 'Unassigned'
+  const programOf = row => row.program_code || programs.find(p => p.id === row.program)?.program_code || 'Unassigned'
   const rows = (curriculums || []).filter(row =>
     (!filters.status || row.status === filters.status) &&
     (!filters.program || String(row.program ?? 'none') === filters.program) &&

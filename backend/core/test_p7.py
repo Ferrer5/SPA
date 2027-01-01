@@ -4,6 +4,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from .test_support import reviewed
+
 from .models import (ClassType, Curriculum, CurriculumSubject, Meeting, Program, Room,
                      SchoolYear, Semester, Subject, Teacher)
 
@@ -54,7 +56,7 @@ class SemesterAcceptanceTests(TestCase):
                              ('class_type', night.pk), ('student_count', -1), ('student_count', 3.5),
                              ('major', 'M' * 201), ('assignment', 'A' * 201),
                              ('adviser', self.other.pk)]:
-            response = client.patch(path, {field: value}, format='json')
+            response = client.patch(path, reviewed(client, self.public.pk, {field: value}), format='json')
             self.assertEqual(response.status_code, 400, response.data)
             self.assertIn(field, response.data)
         self.teacher.is_active = False
@@ -65,7 +67,7 @@ class SemesterAcceptanceTests(TestCase):
         self.public.save()
         data = dict(name='Updated', student_count=55, major='Design', assignment='Hall',
                     adviser=self.teacher.pk, maker_full_name='Replacement', status='Published')
-        response = client.patch(path, data, format='json')
+        response = client.patch(path, reviewed(client, self.public.pk, data), format='json')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['maker_full_name'], 'Original')
         self.assertEqual(response.data['status'], 'Draft')
@@ -74,14 +76,14 @@ class SemesterAcceptanceTests(TestCase):
             self.assertEqual(response.data[key], data[key])
         self.public.refresh_from_db()
         self.assertEqual((self.public.major, self.public.assignment), ('Design', 'Hall'))
-        cleared = client.patch(path, {'major': '', 'assignment': ''}, format='json')
+        cleared = client.patch(path, reviewed(client, self.public.pk, {'major': '', 'assignment': ''}), format='json')
         self.assertEqual(cleared.status_code, 200)
         self.public.refresh_from_db()
         self.assertEqual((self.public.major, self.public.assignment), ('', ''))
         self.assertEqual(list(Meeting.objects.values()), original)
         self.other.is_active = True
         self.other.save()
-        self.assertEqual(client.patch(path, {'adviser': self.other.pk}, format='json').data['adviser'],
+        self.assertEqual(client.patch(path, reviewed(client, self.public.pk, {'adviser': self.other.pk}), format='json').data['adviser'],
                          self.other.pk)
 
     def test_major_and_assignment_on_public_schedules_and_copies(self):
@@ -120,7 +122,7 @@ class SemesterAcceptanceTests(TestCase):
         Meeting.objects.filter(curriculum_subject__curriculum=section).update(
             start_time=time(19), end_time=time(20))
         path = f'/api/management/curricula/{section.pk}/'
-        self.assertIn('class_type', client.patch(path, {'class_type': self.day.pk}, format='json').data)
+        self.assertIn('class_type', client.patch(path, reviewed(client, section.pk, {'class_type': self.day.pk}), format='json').data)
         section.refresh_from_db()
         self.assertEqual(section.class_type.name, 'Night')
 

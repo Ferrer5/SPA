@@ -16,9 +16,10 @@ from . import views
 from .director import Conflict, draft, editable, protect_bookings, record
 from .models import (
     BreakPeriod, Curriculum, CurriculumSubject, DirectorActivity,
-    Meeting, Program, RecycledRecord, Room, SchedulingSettings, SchoolYear,
+    Meeting, MIN_MEETING_MINUTES, Program, RecycledRecord, Room, SchedulingSettings, SchoolYear,
     Semester, SharedTeachingSessionParticipant, Subject, Teacher, UnavailablePeriod,
 )
+from .signature_images import digest
 from .serializers import CurriculumCreateSerializer, CurriculumSerializer, SchoolYearSerializer, effective_code
 from .signatories import ROLES, select_signatories
 from .subject_files import subject_workbook
@@ -255,10 +256,31 @@ def section_action(action, data, request):
         if action == 'unpublish' and section.status == 'Published':
             section.status = 'Draft'
             section.published_teacher_names = {}
-            section.save(update_fields=['status', 'published_teacher_names'])
+            section.published_context = {}
+            section.save(update_fields=['status', 'published_teacher_names', 'published_context'])
             continue
         draft(section)
-        if action in ('details', 'instructors'):
+        if action == 'save-draft':
+            # Selection, details and retained instructor edits share the outer director transaction.
+            selection = data.get('selection')
+            if selection is not None:
+                if not isinstance(selection, dict):
+                    raise ValidationError({'detail': 'Invalid subject selection.'})
+                response = views.sync_selection(request, section.pk, {
+                    **selection, 'digest': data.get('digest'),
+                }, combined=True)
+                if response is not None:
+                    return response
+            else:
+                views.check_draft_version(section, data.get('digest'))
+            if 'details' in data:
+                serializer = CurriculumCreateSerializer(section, data=data['details'])
+                serializer.is_valid(raise_exception=True)
+                serializer.save(**select_signatories(serializer.validated_data))
+            if 'assignments' in data:
+                save_instructors(section, data, request)
+            continue
+        if action in ('details', 'instructors', 'edit', 'signatories', 'delete'):
             views.check_draft_version(section, data.get('digest'))
         if action in ('default-room', 'apply-room'):
             return section_room(section, action, data)
@@ -304,6 +326,12 @@ def resource_scope(kind, pk, term):
     return bookings, UnavailablePeriod.objects.filter(semester=term, **{lookup: pk})
 
 
+def room_revision(meeting):
+    item = meeting.curriculum_subject
+    return digest([meeting.pk, views.overlaps.scope(meeting), meeting.room_id, meeting.room.name,
+                   item.curriculum.name, effective_code(item), str(meeting.instructor), meeting.shared_session_id])
+
+
 def resource_report(kind, pk, term, *, offer_subjects=False):
     bookings, limits = resource_scope(kind, pk, term)
     assignments, choices = [], []
@@ -329,12 +357,13 @@ def resource_report(kind, pk, term, *, offer_subjects=False):
                     choices.append(entry)
     rows = [{
         'id': m.pk, 'day': m.day, 'start': views._time_to_minutes(m.start_time),
-        'end': views._time_to_minutes(m.end_time), 'room': str(m.room),
+        'end': views._time_to_minutes(m.end_time), 'room': m.curriculum_subject.curriculum.room_name(m.room),
         'instructor': m.curriculum_subject.curriculum.teacher_name(m.instructor),
         'item': m.curriculum_subject_id, 'code': effective_code(m.curriculum_subject), 'component': m.component,
         'section_id': m.curriculum_subject.curriculum_id,
         'section': m.curriculum_subject.curriculum.name, 'status': m.curriculum_subject.curriculum.status,
         'shared': m.shared_session_id,
+        'revision': room_revision(m) if kind == 'rooms' else None,
     } for m in bookings.select_related('curriculum_subject__curriculum', 'room', 'instructor')]
     # A report containing drafts uses the current directory heading. A report
     # of publications only keeps its original heading, even after a rename.
@@ -411,8 +440,14 @@ def resource_change(kind, action, data, request):
             for meeting in item.meetings.filter(component=component, instructor=source):
                 transfer_meeting(meeting, 'instructor', target)
     else:
-        for meeting in selected(bookings, data.get('ids')):
+        review = data.get('review')
+        if not isinstance(review, dict) or data.get('target_name') != target.name:
+            raise Conflict('Refresh and review the selected rooms before transferring.')
+        for meeting in selected(bookings.select_for_update().select_related(
+                'curriculum_subject__curriculum', 'room', 'instructor'), data.get('ids')):
             draft(meeting.curriculum_subject.curriculum)
+            if review.get(str(meeting.pk)) != room_revision(meeting):
+                raise Conflict('A reviewed meeting changed. Reopen the transfer. No meetings were moved.')
             transfer_meeting(meeting, 'room', target)
     return f'Transferred classes from {source} to {target} in {term}.'
 
@@ -461,7 +496,11 @@ def refresh_hours(data):
         if not isinstance(review, dict) or review.get(str(item.pk)) != proposed:
             raise Conflict('The unit conversion changed. Review the hours again.')
         for kind, minutes in zip(('LEC', 'LAB'), proposed):
-            if views._scheduled_minutes(item, kind) > minutes:
+            balance = minutes - views._scheduled_minutes(item, kind)
+            if 0 < balance < MIN_MEETING_MINUTES:
+                raise Conflict(f'{item.curriculum.name} would have only {balance} {kind} minutes left. '
+                               'Adjust its meetings first.')
+            if balance < 0:
                 raise Conflict(f'{item.curriculum.name} already has more {kind} minutes. Adjust its meetings first.')
             setattr(item, 'copied_' + kind.lower() + '_hours', Decimal(minutes) / 60)
         item.save(update_fields=['copied_lec_hours', 'copied_lab_hours'])
@@ -473,7 +512,7 @@ def curriculum_export(row):
     components = [(item, kind) for item in items for kind in ('LEC', 'LAB') if item.required_minutes(kind)]
     return {
         'year': row.semester.school_year.name, 'term': row.semester.get_term_display(), 'name': row.name,
-        'program': row.program.program_code if row.program else '', 'class_type': row.class_type.name,
+        'program': row.published_context.get('program_code', row.program.program_code if row.program else ''), 'class_type': row.class_type.name,
         'students': row.student_count, 'subjects': len(items),
         'assigned': sum(bool(getattr(item, kind.lower() + '_instructor_id')) for item, kind in components),
         'components': len(components),
@@ -595,12 +634,14 @@ def actions(request, kind):
             get_user_model().objects.select_for_update().get(pk=request.user.pk)
             result = perform(kind, action, request.data, request)
             if isinstance(result, HttpResponse):
+                if result.status_code >= 400:
+                    transaction.set_rollback(True)
                 return result
             ids = request.data.get('ids') if action in ('activate', 'deactivate') else None
             description = result + (' IDs ' + ', '.join(map(str, ids)) if ids else '')
             record(request, kind + ' · ' + action, description)
             payload = {'detail': result}
-            if kind == 'curricula' and action in ('details', 'instructors', 'default-room', 'apply-room'):
+            if kind == 'curricula' and action in ('save-draft', 'details', 'instructors', 'default-room', 'apply-room'):
                 section = Curriculum.objects.get(pk=request.data['ids'][0])
                 payload['section'] = views._director_curriculum_data(section)
             return Response(payload)

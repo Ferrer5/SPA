@@ -186,6 +186,9 @@ class ClassTypeSerializer(serializers.ModelSerializer):
             curriculum_subject__curriculum__class_type=self.instance,
         ).exclude(start_time__gte=start, end_time__lte=end).exists():
             raise serializers.ValidationError({'ends_at': 'These hours would exclude existing meetings.'})
+        if self.instance and BreakPeriod.objects.filter(class_type=self.instance).exclude(
+                start_time__gte=start, end_time__lte=end).exists():
+            raise serializers.ValidationError({'ends_at': 'Move or remove breaks outside the proposed hours first.'})
         return attrs
 
 
@@ -220,6 +223,13 @@ class SchoolSettingsSerializer(serializers.ModelSerializer):
 
 
 class CurriculumProgramSerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        for key in ('program_code', 'program_title'):
+            if key in instance.published_context:
+                data[key] = instance.published_context[key]
+        return data
+
     program_code = serializers.CharField(source='program.program_code', read_only=True, default='')
     program_title = serializers.CharField(source='program.program_title', read_only=True, default='')
 
@@ -284,6 +294,18 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
     def get_copied_lab_hours(self, obj):
         return hours_from_minutes(obj.required_minutes('LAB'))
 
+    scheduled_minutes = serializers.SerializerMethodField()
+
+    def get_scheduled_minutes(self, obj):
+        if hasattr(obj, 'balances'):
+            return {key: obj.required_minutes(key) - left for key, left in obj.balances.items()}
+        totals = {'LEC': 0, 'LAB': 0}
+        for m in obj.meetings.all():
+            if m.component in totals:
+                totals[m.component] += ((m.end_time.hour - m.start_time.hour) * 60
+                                        + m.end_time.minute - m.start_time.minute)
+        return totals
+
     lec_remaining = serializers.SerializerMethodField()
     lab_remaining = serializers.SerializerMethodField()
 
@@ -302,16 +324,12 @@ class CurriculumSubjectSerializer(serializers.ModelSerializer):
             'copied_lab_units',
             'copied_lec_hours',
             'copied_lab_hours',
-            'lec_remaining',
+            'scheduled_minutes', 'lec_remaining',
             'lab_remaining',
         ]
 
-    @staticmethod
-    def _remaining_hours(obj, component, required_minutes):
-        scheduled = sum(
-            (m.end_time.hour - m.start_time.hour) * 60 + m.end_time.minute - m.start_time.minute
-            for m in obj.meetings.all() if m.component == component
-        )
+    def _remaining_hours(self, obj, component, required_minutes):
+        scheduled = self.get_scheduled_minutes(obj)[component]
         return hours_from_minutes(max(required_minutes - scheduled, 0))
 
     def get_lec_remaining(self, obj):
@@ -439,7 +457,11 @@ class ChecklistMeetingSerializer(MeetingSerializer):
         section = self.context.get('section') or meeting.curriculum_subject.curriculum
         return section.teacher_name(meeting.instructor)
 
-    room_name = serializers.StringRelatedField(source='room')
+    room_name = serializers.SerializerMethodField()
+
+    def get_room_name(self, meeting):
+        section = self.context.get('section') or meeting.curriculum_subject.curriculum
+        return section.room_name(meeting.room)
 
     class Meta(MeetingSerializer.Meta):
         fields = MeetingSerializer.Meta.fields + ['instructor_name', 'room_name']

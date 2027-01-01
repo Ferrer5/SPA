@@ -132,7 +132,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   const resource = ['teachers','rooms'].includes(kind) && ['assign','availability','transfer','schedule','print'].includes(action)
   const [term,setTerm] = useState(String(semesterId || terms[0]?.id || ''))
   const url = 'actions/' + kind + '/'
-  const detail = kind === 'curricula' && ['publish','validate','reset'].includes(action)
+  const detail = kind === 'curricula' && ['publish','validate','reset','signatories','delete','edit'].includes(action)
   const query = resource || (kind === 'years' && ['delete','rename'].includes(action)) || ['history','summary','usage','hours'].includes(action)
   const needsData = detail || query
   // History and the year list refresh separately. Wait for both before displaying the result.
@@ -199,7 +199,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     const fields = new FormData(event.currentTarget)
     const values = Object.fromEntries(fields)
     if (kind === 'years' && action === 'copy') values.sections = fields.has('sections')
-    if (action === 'reset') values.digest = sections[0].schedule_digest
+    if (detail && ['reset','signatories','delete','edit'].includes(action)) values.digest = sections[0].schedule_digest
     if (action === 'publish') {
       if (signedCopy && !fields.has('consent')) return
       values.authorize_signatures = signedCopy
@@ -222,7 +222,13 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
         values.components = keys.map(k => JSON.parse(k))
         values.review = Object.fromEntries(report.assignments.map(r => [assignmentKey(r),r.revision]))
       }
-      else values.ids = keys.map(Number)
+      else {
+        values.ids = keys.map(Number)
+        if (action === 'transfer') {
+          values.review = Object.fromEntries(report.meetings.map(m => [m.id,m.revision]))
+          values.target_name = rooms.find(r => r.id === Number(values.target))?.name
+        }
+      }
       if (action === 'hours') {
         values.subject_ids = rows.map(subject => subject.id)
         values.review = Object.fromEntries(report.map(r => [r.id,r.proposed]))
@@ -237,8 +243,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     const source = rows.find(r => r.id === s.id)
     return source?.schedule_digest && source.schedule_digest !== s.schedule_digest
   })
-  const booked = kind === 'curricula' && action === 'delete' && row.curriculum_subjects.some(s =>
-    ['lec','lab'].some(k => Number(s[k+'_remaining']) < Number(s['copied_'+k+'_hours'])))
+  const booked = kind === 'curricula' && action === 'delete' && sections?.[0]?.curriculum_subjects.some(s => s.meetings.length)
   const blocked = stale || booked || (action === 'assign' && !Object.keys(changes).length) || (kind === 'years' && action === 'delete' && Boolean(report?.sections || report?.restrictions)) ||
     (action === 'rename' && Boolean(report?.published)) ||
     (action === 'publish' && !sections?.every(c => readyToPublish(c) && c.status === 'Draft')) ||

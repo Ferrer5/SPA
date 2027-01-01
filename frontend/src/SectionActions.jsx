@@ -88,7 +88,10 @@ export default function SectionActions({ action, rows, terms, programs, teachers
         <strong>{item.subject_code}</strong> · {item.schedule_error || scheduleLabels[item.schedule_state] || 'Schedule status unavailable'}
         {['lec','lab'].filter(c => item['copied_'+c+'_hours'] > 0).map(c => {
           const assigned = item[c+'_instructor']
-          return <p key={c}>{c.toUpperCase()} · {Math.round(item[c+'_remaining'] * 60)} minutes left{!assigned && ' · Missing instructor'}</p>
+          const booked = item.scheduled_minutes?.[c.toUpperCase()]
+          const left = booked == null ? Math.round(item[c+'_remaining'] * 60) :
+            Math.round(item['copied_'+c+'_hours'] * 60) - booked
+          return <p key={c}>{c.toUpperCase()} · {Math.abs(left)} minutes {left < 0 ? 'over' : 'left'}{!assigned && ' · Missing instructor'}</p>
         })}
       </div>)}
     </div>)}

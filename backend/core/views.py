@@ -25,6 +25,7 @@ from django.shortcuts import get_object_or_404, render
 from rest_framework.exceptions import NotFound, ValidationError
 
 from .review import validation
+from .publication import publication_values_v1
 from . import overlaps, signature_images
 from .print_assets import asset_uri, print_assets
 from .director import (
@@ -221,8 +222,12 @@ def public_curriculum_list(request):
     )
     curricula = curricula.filter(**_semester_filter(request))
     if search:
-        curricula = curricula.filter(Q(name__icontains=search) | Q(program__program_code__icontains=search)
-                                     | Q(program__program_title__icontains=search) | Q(major__icontains=search))
+        live = Q(published_context__program_code__isnull=True)
+        curricula = curricula.filter(Q(name__icontains=search) | Q(major__icontains=search)
+                                     | Q(published_context__program_code__icontains=search)
+                                     | Q(published_context__program_title__icontains=search)
+                                     | (live & (Q(program__program_code__icontains=search)
+                                                | Q(program__program_title__icontains=search))))
     return Response(PublicCurriculumSerializer(curricula, many=True).data)
 
 
@@ -283,8 +288,12 @@ def public_curriculum_detail(request, curriculum_id):
     data['term'] = curriculum.semester.term
     data['term_label'] = curriculum.semester.get_term_display()
     data['class_type_name'] = curriculum.class_type.name
-    data['shift'] = ClassTypeSerializer(curriculum.class_type).data
-    data['breaks'] = BreakPeriodSerializer(BreakPeriod.objects.filter(class_type=curriculum.class_type), many=True).data
+    if 'shift' in curriculum.published_context:
+        data['shift'] = curriculum.published_context['shift']
+        data['breaks'] = curriculum.published_context['breaks']
+    else:
+        data['shift'] = ClassTypeSerializer(curriculum.class_type).data
+        data['breaks'] = BreakPeriodSerializer(curriculum.class_type.break_periods.all(), many=True).data
     data['adviser_name'] = curriculum.teacher_name(curriculum.adviser)
     return Response(data)
 
@@ -310,11 +319,11 @@ def _teacher_rows(request, teacher_id, *, printing=False):
         item = meeting.curriculum_subject
         row = dict(MeetingSerializer(meeting).data)
         row.update(section=item.curriculum.name, code=effective_code(item), title=item.copied_subject_title,
-                   room_name=meeting.room.name, semester=item.curriculum.semester_id,
+                   room_name=item.curriculum.room_name(meeting.room), semester=item.curriculum.semester_id,
                    minutes=_time_to_minutes(meeting.end_time) - _time_to_minutes(meeting.start_time))
         result.append(row)
     section = min(rows, key=lambda m: m.pk).curriculum_subject.curriculum
-    return _published_teacher(teacher, section.published_teacher_names), result, section.semester
+    return _published_teacher(teacher, section.published_teacher_names), result, section
 
 
 @api_view(['GET'])
@@ -328,15 +337,16 @@ def public_teacher_schedule(request, teacher_id):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def public_teacher_print(request, teacher_id):
-    teacher, meetings, term = _teacher_rows(request, teacher_id, printing=True)
+    # Use the same publication as the teacher heading when a term spans directory edits.
+    teacher, meetings, section = _teacher_rows(request, teacher_id, printing=True)
     settings = SchoolSettings.load()
     return render(request, 'core/teacher_schedule.html', {
         'teacher': teacher,
-        'term': term,
+        'term': section.semester,
         'meetings': meetings,
         'school_name': CTU_SCHOOL_NAME.upper(),
-        'campus': settings.campus_name,
-        'school_address': settings.school_address,
+        'campus': section.published_context.get('campus', settings.campus_name),
+        'school_address': section.published_context.get('location', settings.school_address),
         **print_assets(),
     })
 
@@ -682,6 +692,7 @@ def curriculum_detail(request, curriculum_id):
             curriculum = get_object_or_404(Curriculum.objects.select_for_update(), pk=curriculum_id)
             if 'semester' in request.data and str(request.data['semester']) != str(curriculum.semester_id):
                 return Response({'semester': ['A curriculum cannot change semesters.']}, status=400)
+            check_draft_version(curriculum, request.data.get('digest'))
             serializer = CurriculumSerializer(curriculum, data=request.data, partial=request.method == 'PATCH')
             serializer.is_valid(raise_exception=True)
             saved = serializer.save()
@@ -717,8 +728,8 @@ def curriculum_publish(request, curriculum_id):
             expected = request.headers.get('If-Match')
             if expected is not None and expected != '"' + current['schedule_digest'] + '"':
                 return Response({'detail': 'The schedule changed. Review it again before publishing.'}, status=412)
-            if request.data.get('authorize_signatures') and expected is None:
-                raise Conflict('Review the saved schedule before authorizing signature images.')
+            if expected is None:
+                raise Conflict('Review the current schedule before publishing and supply its If-Match header.')
             publish_section(request, curriculum, current)
     except Curriculum.DoesNotExist:
         return Response({'detail': 'Curriculum not found.'}, status=404)
@@ -733,8 +744,13 @@ def publish_section(request, section, state):
     if used:
         record(request, 'Authorized signed copy', f'{section.name} (#{section.pk}) · {used}')
     section.capture_teacher_names()
+    # Signed schedules already have protected references and a verified print digest.
+    section.published_context = publication_values_v1(
+        section, SchoolSettings.load(),
+        Meeting.objects.filter(curriculum_subject__curriculum=section).select_related('room'),
+        section.class_type.break_periods.all(), signed=bool(used))
     section.status = 'Published'
-    section.save(update_fields=['status', 'published_teacher_names'])
+    section.save(update_fields=['status', 'published_teacher_names', 'published_context'])
 
 
 def _legacy_curriculum_print_html(curriculum):
@@ -985,6 +1001,7 @@ def _curriculum_print_data(curriculum):
             'units': units,
         })
 
+    context = curriculum.published_context
     dto = {
         'schoolName': CTU_SCHOOL_NAME.upper(),
         'campus': settings.campus_name,
@@ -1012,7 +1029,7 @@ def _curriculum_print_data(curriculum):
                 'code': meeting.curriculum_subject.copied_subject_code,
                 'component': meeting.component,
                 'instructor': curriculum.teacher_name(meeting.instructor),
-                'room': str(meeting.room),
+                'room': curriculum.room_name(meeting.room),
             }
             for meeting in meetings
         ],
@@ -1022,6 +1039,12 @@ def _curriculum_print_data(curriculum):
         'preparations': preparations,
         'assets': print_assets(),
     }
+    if 'shift' in context and not context.get('signed'):
+        shift = context['shift']
+        dto.update(campus=context['campus'], location=context['location'], programTitle=context['program_title'],
+                   startsAt=_time_to_minutes(shift['starts_at'][:5]), endsAt=_time_to_minutes(shift['ends_at'][:5]),
+                   breakPeriods=[{'start': _time_to_minutes(p['start_time'][:5]),
+                                  'end': _time_to_minutes(p['end_time'][:5])} for p in context['breaks']])
     return dto
 
 
@@ -1180,7 +1203,10 @@ def check_draft_version(section, digest):
 @permission_classes([IsCampusDirector])
 @managed_write
 def curriculum_subject_sync(request, curriculum_id):
-    data = request.data
+    return sync_selection(request, curriculum_id, request.data)
+
+
+def sync_selection(request, curriculum_id, data, *, combined=False):
     if not isinstance(data, dict):
         return Response({'detail': 'Expected a subject selection.'}, status=400)
     ids = data.get('subject_ids')
@@ -1198,8 +1224,7 @@ def curriculum_subject_sync(request, curriculum_id):
     try:
         with transaction.atomic():
             curriculum = get_object_or_404(Curriculum.objects.select_for_update(), pk=curriculum_id)
-            if 'digest' in data:
-                check_draft_version(curriculum, data['digest'])
+            check_draft_version(curriculum, data.get('digest'))
             items = list(CurriculumSubject.objects.select_for_update().select_related('subject').filter(
                 curriculum=curriculum).order_by('pk'))
             baseline = [[item.pk, item.subject_id] for item in items]
@@ -1220,6 +1245,8 @@ def curriculum_subject_sync(request, curriculum_id):
                     CurriculumSubject.objects.filter(pk__in=[item.pk for item in removed]).delete()
                 for subject in additions:
                     _assign_subject(curriculum, subject)
+            if combined:
+                return None
             result = _director_curriculum_data(curriculum)
     except IntegrityError:
         return Response({'detail': 'The selection could not be saved. Reopen the curriculum and retry.'}, status=409)
@@ -1241,6 +1268,7 @@ def curriculum_subject_list_create(request, curriculum_id):
         return Response(CurriculumSubjectSerializer(subjects, many=True).data)
     with transaction.atomic():
         curriculum = Curriculum.objects.select_for_update().get(pk=curriculum_id)
+        check_draft_version(curriculum, request.data.get('digest'))
         try:
             subject = Subject.objects.select_for_update().get(pk=request.data.get('subject'), is_active=True)
         except (Subject.DoesNotExist, ValueError, TypeError):
@@ -1264,6 +1292,7 @@ def curriculum_subject_detail(request, item_id):
         return Response({'detail': 'Curriculum subject not found.'}, status=404)
     if request.method == 'GET':
         return Response(CurriculumSubjectSerializer(item).data)
+    check_draft_version(item.curriculum, request.data.get('digest'))
     changes_snapshot = any(key in request.data for key in CurriculumSubjectSerializer.Meta.read_only_fields)
     if SharedTeachingSessionParticipant.objects.exclude(shared_session__authorization_status='Archived').filter(curriculum_subject=item).exists() or item.meetings.filter(shared_session__isnull=False).exists():
         if request.method == 'DELETE' or changes_snapshot:
@@ -1291,8 +1320,6 @@ def curriculum_subject_detail(request, item_id):
                 raise ValidationError({'detail': f'{component} has no required hours.'})
             if item.additional_assignments.filter(component=component).exists():
                 raise Conflict('Manage the instructor team in the Instructors step.')
-            if getattr(item, field + '_id') and teacher != getattr(item, field):
-                check_draft_version(item.curriculum, request.data.get('digest'))
             check_booked_instructor(item, component, teacher)
     saved = serializer.save()
     return Response(CurriculumSubjectSerializer(saved).data)
@@ -1490,11 +1517,13 @@ def _director_curriculum_data(curriculum, *, sections=None):
     data['default_room'] = section.default_room_id
     # The name and active state are part of what the director reviewed, even
     # when no meeting has used this room yet.
-    data['default_room_name'] = section.default_room.name if section.default_room else None
+    data['default_room_name'] = section.room_name(section.default_room) if section.default_room else None
     data['default_room_active'] = bool(section.default_room and section.default_room.is_active)
     data['adviser_name'] = section.teacher_name(section.adviser)
     if section.status == 'Published':
         data['published_teacher_names'] = section.published_teacher_names
+        if 'shift' in section.published_context:
+            data['published_rules'] = {key: section.published_context[key] for key in ('shift', 'breaks')}
     data['school_year_name'] = section.semester.school_year.name
     data['semester_term'] = section.semester.term
     data['semester_label'] = section.semester.get_term_display()
@@ -1518,7 +1547,7 @@ def _director_curriculum_data(curriculum, *, sections=None):
             signature_images.verified_document(section, _curriculum_print_data(section))
         except Conflict:
             images.update(available=[], invalid=True)
-    elif len(images['available']) == 3:
+    elif section.status == 'Draft' and (data['publish_ready'] or len(images['available']) == 3):
         data['print_digest'] = signature_images.digest(_curriculum_print_data(section))
     # Bind the preview and conditional publication to the same saved checklist.
     data['schedule_digest'] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -1591,8 +1620,6 @@ def _meeting_conflict(meeting_data, exclude_id=None, pending=None):
 
 
 def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, pending=None):
-    if 'digest' in data:
-        check_draft_version(curriculum_subject.curriculum, data['digest'])
     room_id = data.get('room', meeting.room_id if meeting else curriculum_subject.curriculum.default_room_id)
     instructor_id = data.get(
         'instructor',
@@ -1665,6 +1692,10 @@ def _parse_meeting_payload(data, curriculum_subject, meeting=None, *, pending=No
     )
     if scheduled + duration_minutes > remaining:
         return None, f'Meeting exceeds remaining {component} hours.'
+    leftover = remaining - scheduled - duration_minutes
+    if 0 < leftover < MIN_MEETING_MINUTES:
+        return None, (f'This leaves {leftover} minutes of {component}. Use all remaining time '
+                      f'or leave at least {MIN_MEETING_MINUTES} minutes for another meeting.')
     meeting_data = Meeting(
         pk=meeting.pk if meeting else None,
         curriculum_subject=curriculum_subject,
@@ -1797,8 +1828,7 @@ def meeting_detail(request, meeting_id):
             if _requires_group_edit(meeting):
                 return Response({'detail': 'Review legacy meeting links before changing this record.'}, status=409)
             curriculum = meeting.curriculum_subject.curriculum
-            if 'digest' in request.data:
-                check_draft_version(curriculum, request.data['digest'])
+            check_draft_version(curriculum, request.data.get('digest'))
             meeting.delete()
         return Response(status=204)
     with transaction.atomic():
@@ -1814,6 +1844,7 @@ def meeting_detail(request, meeting_id):
 
 
 def _save_meeting(request, item, original=None, *, preview=False):
+    check_draft_version(item.curriculum, request.data.get('digest'))
     token = request.data.get('overlap_confirmation')
     pending = [] if preview or token else None
     candidate, error = _parse_meeting_payload(request.data, item, original, pending=pending)

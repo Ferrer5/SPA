@@ -91,7 +91,7 @@ export default function CurriculumDetails({
     if (!form.current.elements.student_count.validity.valid) issues.student_count = 'Enter a whole number of zero or more.'
     if (Object.keys(issues).length) return report(issues)
 
-    const payload = { ...values, student_count: Number(values.student_count) }
+    const payload = { ...values, digest:curriculum?.schedule_digest, student_count: Number(values.student_count) }
     if (curriculum) snapshots.forEach(key => delete payload[key])
     const path = curriculum ? 'curricula/' + curriculum.id : 'semesters/' + semesterId + '/curricula'
     submitting.current = true

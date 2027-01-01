@@ -67,11 +67,17 @@ class CampusConfigurationTests(TestCase):
     def path(self, resource):
         return '/api/management/' + resource + '/'
 
+    def payload(self, resource, data):
+        if resource.startswith(('curricula/', 'curriculum-subjects/')):
+            path = self.path(f'curricula/{self.section.pk}')
+            return {'digest': self.client.get(path).data['schedule_digest'], **data}
+        return data
+
     def post(self, resource, data):
-        return self.client.post(self.path(resource), data, format='json')
+        return self.client.post(self.path(resource), self.payload(resource, data), format='json')
 
     def patch(self, resource, data):
-        return self.client.patch(self.path(resource), data, format='json')
+        return self.client.patch(self.path(resource), self.payload(resource, data), format='json')
 
     def print_data(self):
         response = self.client.get(self.path(f'curricula/{self.section.pk}/print'))

@@ -7,7 +7,7 @@ import { duration } from './curriculumFlow'
 // Include the cell padding, but never reach through sticky headers or dialogs.
 function slotAt(grid, x, y) {
   const cell = document.elementFromPoint(x,y)?.closest('td')
-  return cell && grid.contains(cell) ? cell.querySelector('.week-slot:enabled') : null
+  return cell && grid.contains(cell) ? cell.querySelector('.week-slot:not(:disabled)') : null
 }
 
 function scrollAtEdge(grid, x, y, edge) {
@@ -26,7 +26,7 @@ function scrollAtEdge(grid, x, y, edge) {
   return edge
 }
 
-export default function PlotSubject({row,grid,onChoose,onPlot}) {
+export default function PlotSubject({row,grid,onChoose,onPlot,children}) {
   const [preview,setPreview] = useState(null)
   const cancel = useRef(null)
   const dragged = useRef(false)
@@ -67,7 +67,7 @@ export default function PlotSubject({row,grid,onChoose,onPlot}) {
       if (Math.hypot(x-clientX,y-clientY) < 6) return
       dragged.current = true
       // A long subject list can put the entire week above the viewport.
-      table.scrollIntoView({block:'nearest',behavior:'instant'})
+      if (!children) table.scrollIntoView({block:'nearest',behavior:'instant'})
       window.addEventListener('scroll',queuePaint,{...options,capture:true})
       paint()
     }
@@ -101,20 +101,23 @@ export default function PlotSubject({row,grid,onChoose,onPlot}) {
   }
 
   return <>
-    <button type="button" className="plot-subject" aria-label={'Select '+row.item.subject_code+' '+row.component+' for scheduling'}
-      title="Drag to an empty slot or select this subject to schedule it" data-dragging={!!preview}
+    <button type="button" className={children ? 'week-booking movable '+row.component : 'plot-subject'}
+      aria-label={children ? 'Edit '+row.code+' '+row.component+' '+row.day+' '+timeLabel(row.start) :
+        'Select '+row.item.subject_code+' '+row.component+' for scheduling'}
+      title={children ? 'Drag to move or select to edit' : 'Drag to an empty slot or select this subject to schedule it'}
+      data-dragging={!!preview}
       onPointerDown={start} onClick={event => {
         // Pointer capture sends a click to the handle even after a drop.
         if (!event.detail || !dragged.current) onChoose(row)
       }}>
-      <svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true" fill="currentColor">
+      {children || <><svg width="12" height="20" viewBox="0 0 12 20" aria-hidden="true" fill="currentColor">
         <path d="M1 2h3v3H1zM8 2h3v3H8zM1 8h3v3H1zM8 8h3v3H8zM1 14h3v3H1zM8 14h3v3H8z"/>
       </svg>
-      {row.item.subject_code} <span className={'component '+row.component}>{row.component}</span>
+      {row.item.subject_code} <span className={'component '+row.component}>{row.component}</span></>}
     </button>
     {preview && createPortal(<div className="plot-preview" aria-hidden="true"
       style={{'--pointer-x':preview.x+'px',top:preview.y}} data-below={preview.y < 96}>
-      <strong>{row.item.subject_code} · {row.component} · {duration(row.left)} left</strong>
+      <strong>{row.item.subject_code} · {row.component} · {children ? duration(row.end-row.start) : duration(row.left)+' left'}</strong>
       {preview.label}
     </div>,document.body)}
   </>

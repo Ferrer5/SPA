@@ -25,6 +25,7 @@ export default function PlotSchedule({ section, rows, shift, breaks, teachers, r
   })))
   const open = (row,day,start_time,meetingId) => {
     notify('')
+    if (meetingId && start_time) dirtyRef.current = true
     setEditor({subject:row.item, initial:{component:row.component,day,start_time,meetingId,
       defaultRoom:defaultRoom?.id,digest:section.schedule_digest}})
   }
@@ -46,6 +47,8 @@ export default function PlotSchedule({ section, rows, shift, breaks, teachers, r
   return <>
     <div className="flow-heading"><h2>Weekly timetable</h2>
       <strong>{duration(booked)} of {duration(required)} scheduled</strong>
+      {!readonly && <button className="flow-link" type="button" disabled={savingRoom}
+        onClick={() => refresh('Schedule and campus settings refreshed.')}>Refresh schedule</button>}
     </div>
     <p>{shift.name} · {shift.starts_at.slice(0,5)}–{shift.ends_at.slice(0,5)}
       {!readonly && selected && ' · Choose an empty slot to schedule a class or select a meeting to edit it.'}</p>
@@ -60,7 +63,9 @@ export default function PlotSchedule({ section, rows, shift, breaks, teachers, r
     </div>}
     <WeekGrid gridRef={grid} meetings={meetings} shifts={[shift]} breaks={breaks}
       onPick={!readonly && selected ? (day,start) => open(selected,day,start) : null}
+      onMove={!readonly ? (m,day,start) => open(m,day,start,m.id) : null}
       onEdit={!readonly ? m => open(m,m.day,null,m.id) : null}/>
+    {!readonly && !!meetings.length && <p className="flow-help">Drag a meeting to an empty slot, then review and save the move. Select it to edit by keyboard.</p>}
     {!readonly && selected && <p className="flow-help">Drag a subject onto an empty time slot, or select its code and choose a slot.</p>}
     {!readonly && <div className="flow-table plot-list"><table aria-label="Subjects and meeting hours"><thead><tr>
       <th>Subject and instructor</th><th>Scheduled</th><th>Required</th><th>Remaining</th><th>Actions</th>

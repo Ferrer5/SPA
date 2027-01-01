@@ -165,7 +165,10 @@
 .plot-list td small { margin-top: 4px; }
 .plot-list .plot-subject:is(:hover,:focus-visible,[data-dragging=true]) { background: #eff7ff; border-color: #3473a9; }
 .plot-list .plot-subject[data-dragging=true] { cursor: grabbing; }
-.flow .weekly button.week-slot[data-drop] {
+.flow .weekly .movable { cursor: grab; touch-action: none; user-select: none; }
+.flow .weekly .movable[data-dragging=true] { cursor: grabbing; }
+.flow .weekly span.week-slot { display: block; min-height: 43px; height: 100%; }
+.flow .weekly .week-slot[data-drop] {
   background: #d9f1ff; color: #124974; outline: 3px solid #1765a0; outline-offset: -2px;
 }
 .plot-preview {

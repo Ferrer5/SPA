@@ -12,6 +12,8 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
+from .test_support import publish_reviewed, reviewed
+
 from .models import (
     BreakPeriod, ClassType, Curriculum, CurriculumSubject, DirectorActivity, InstructorOverlap,
     Meeting, Room, SchoolYear, Semester, SharedTeachingSession, SharedTeachingSessionParticipant,
@@ -52,7 +54,7 @@ class InstructorOverlapTests(TestCase):
 
     def submit(self, item, operation, status, **changes):
         url = f'/api/management/curriculum-subjects/{item.pk}/{operation}/'
-        response = self.client.post(url, self.body(item, **changes), format='json')
+        response = self.client.post(url, reviewed(self.client, item.curriculum_id, self.body(item, **changes)), format='json')
         self.assertEqual(response.status_code, status, response.data)
         return response.data
 
@@ -70,7 +72,7 @@ class InstructorOverlapTests(TestCase):
         return self.create(item, overlap_confirmation=token, **changes)
 
     def edit(self, meeting, status=200, **changes):
-        response = self.client.patch(f'/api/management/meetings/{meeting.pk}/', changes, format='json')
+        response = self.client.patch(f'/api/management/meetings/{meeting.pk}/', reviewed(self.client, meeting.curriculum_subject.curriculum_id, changes), format='json')
         self.assertEqual(response.status_code, status, response.data)
 
     def path(self, item):
@@ -175,7 +177,7 @@ class InstructorOverlapTests(TestCase):
         self.edit(second, day='Sunday')
         self.assertFalse(InstructorOverlap.objects.exists())
         self.edit(second, 400, day='Monday')
-        self.assertEqual(self.client.delete(f'/api/management/meetings/{second.pk}/').status_code, 204)
+        self.assertEqual(self.client.delete(f'/api/management/meetings/{second.pk}/', reviewed(self.client, second.curriculum_subject.curriculum_id), format='json').status_code, 204)
         self.assertEqual(Meeting.objects.get(), self.first)
         self.first.refresh_from_db()
         self.assertEqual((self.first.room, str(self.first.start_time)), (self.rooms[0], '08:00:00'))
@@ -188,7 +190,7 @@ class InstructorOverlapTests(TestCase):
         self.assertEqual(len(self.preview(c)['review']['existing']), 2)
         third = self.authorize(c)
         self.assertEqual(InstructorOverlap.objects.count(), 3)
-        self.assertEqual(self.client.delete(f'/api/management/meetings/{second.pk}/').status_code, 204)
+        self.assertEqual(self.client.delete(f'/api/management/meetings/{second.pk}/', reviewed(self.client, second.curriculum_subject.curriculum_id), format='json').status_code, 204)
         self.assertEqual(InstructorOverlap.objects.get().second, third)
         self.assertTrue(self.detail(c)['publish_ready'])
         self.assertTrue(self.detail(self.a)['publish_ready'])
@@ -217,7 +219,7 @@ class InstructorOverlapTests(TestCase):
         self.authorize(self.b)
         for item in (self.a, self.b):
             self.assertEqual(self.detail(item)['validation']['scheduled_minutes'], 120)
-            self.assertEqual(self.client.post(self.path(item) + 'publish/').status_code, 200)
+            self.assertEqual(publish_reviewed(self.client, item.curriculum_id).status_code, 200)
         public = self.public.get(self.base + 'schedule/' + self.query).json()
         self.assertEqual(public['workload_minutes'], 120)
         self.assertEqual(len(public['meetings']), 2)
@@ -245,14 +247,14 @@ class InstructorOverlapTests(TestCase):
 
     def test_published_sections_and_printouts_remain_independent(self):
         path = self.path(self.a)
-        self.assertEqual(self.client.post(path + 'publish/').status_code, 200)
+        self.assertEqual(publish_reviewed(self.client, self.a.curriculum_id).status_code, 200)
         second = self.authorize(self.b, start_time='09:00')
         self.edit(self.first, 409, day='Sunday')
         self.edit(second, room=self.rooms[2].pk)
         public = self.public.get(self.base + 'schedule/' + self.query).json()
         self.assertEqual([row['section'] for row in public['meetings']], ['BSIT - 2A'])
         self.assertNotContains(self.public.get(self.base + 'print/' + self.query), 'BSIT - 4A')
-        self.assertEqual(self.client.post(self.path(self.b) + 'publish/').status_code, 200)
+        self.assertEqual(publish_reviewed(self.client, self.b.curriculum_id).status_code, 200)
         public = self.public.get(self.base + 'schedule/' + self.query).json()
         self.assertEqual(public['workload_minutes'], 180)
         self.assertEqual([(r['code'], r['room_name'], r['minutes']) for r in public['meetings']],
