@@ -79,8 +79,8 @@ function renderProgram(d) {
   const issues = [];
   const all = (d.meetings || []).map(m => validateMeeting(m,start,end));
   setText('school-name', d.schoolName ?? 'CEBU TECHNOLOGICAL UNIVERSITY');
-  setText('campus-heading',d.campus ?? 'ARGAO CAMPUS- GINATILAN EXTENSION');
-  setText('campus-location',d.location ?? 'Ginatilan, Cebu');
+  setText('campus-heading',d.campus ?? '');
+  setText('campus-location',d.location ?? '');
   setText('program-type', type+' PROGRAM');
   setText('semester-label',d.semester+' '+d.schoolYear);
   setText('curriculum',d.curriculum);

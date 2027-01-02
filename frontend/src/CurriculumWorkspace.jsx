@@ -99,6 +99,11 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
   const [config,setConfig] = useState(null)
   const [retry,setRetry] = useState(0)
   const [picks,setPicks] = useState(null)
+  // Keep the rates the Director saw when selecting, even across Back and Retry.
+  const [pickedRates,setPickedRates] = useState(null)
+  const selectionRates = pickedRates ?? config?.rates
+  const ratesChanged = pickedRates && config && ['lec_minutes_per_unit','lab_minutes_per_unit']
+    .some(key => pickedRates[key] !== config.rates[key])
   const [edits,setEdits] = useState({})
   const [detailsChanged,setDetailsChanged] = useState(false)
   const [busy,setBusy] = useState(false)
@@ -234,7 +239,14 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
       }
     }
     const current = section ?
-      await saveDraft(section, details, selection, Object.keys(assignments).length ? assignments : undefined) :
+      await saveDraft(section, details, selection, Object.keys(assignments).length ? assignments : undefined, {
+        subjects, rates:selectionRates,
+        accept:({subjects:updated,...rates}) => {
+          setSubjects(old => old.map(s => updated[s.id] ? {...s,...updated[s.id]} : s))
+          setPickedRates(rates)
+          setConfig(old => old && {...old,rates:{...old.rates,...rates}})
+        },
+      }) :
       await request('semesters/'+semesterId+'/curricula/','POST',details)
     if (!current) return null
     onSaved(current)
@@ -244,6 +256,7 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
     }
     if (selection) {
       setPicks(null)
+      setPickedRates(null)
       const kept = new Set(components(current).map(r => r.key))
       setEdits(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => kept.has(key))))
     }
@@ -328,6 +341,10 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
       </button>)}
     </nav>
     {feedback}
+    {section?.recovered_subjects?.length > 0 && <p role="alert" className="review-changes">
+      Check these older subject labels against the original records. Missing details cannot be verified. Signed printouts retain their original values.
+      {' '}{section.recovered_subjects.join(', ')}
+    </p>}
     {readonly && <p>{locked ? 'This year is read-only.' : 'Unpublish this schedule to make changes.'}</p>}
     {section?.validation?.checks?.room_conflicts?.state === 'attention' &&
       <p role="alert">Room conflict. {locked ? 'This year is read-only.' :
@@ -345,10 +362,15 @@ export default function CurriculumWorkspace({ section, entryStep, semesterId, te
         <p role="status">Loading campus settings…</p>)}
       {step === 1 && config && !readonly && <button className="flow-link" type="button"
         onClick={() => setRetry(n => n+1)}>Refresh campus settings</button>}
+      {step === 1 && ratesChanged && <p role="alert" className="review-changes">
+        Unit conversion changed. Your selection still shows the previous rates. Review the new totals when saving.
+      </p>}
       {step === 1 && config && <SubjectPicker {...{section,subjects,setSubjects,picked,readonly,notify,dirtyRef}}
-        rates={config.rates} pending={changed} change={ids => {
-          setPicks(ids.length !== section.curriculum_subjects.length ||
-            section.curriculum_subjects.some(i => !ids.includes(i.subject)) ? ids : null)
+        rates={selectionRates} pending={changed} change={ids => {
+          const saved = new Set(section.curriculum_subjects.map(i => i.subject))
+          const adding = ids.some(id => !saved.has(id))
+          setPickedRates(adding ? selectionRates : null)
+          setPicks(adding || ids.length !== saved.size ? ids : null)
           notify('')
         }}/>}
       {step === 1 && !readonly && !picked.length && <p role="status">{pendingSubjects ?

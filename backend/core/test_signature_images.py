@@ -8,6 +8,8 @@ from django.test import TestCase
 from PIL import Image
 from rest_framework.test import APIClient
 
+from .test_support import ReviewedClient, reviewed
+
 from .models import (BreakPeriod, ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Official, Program,
                      Room, SchoolYear, Semester, SignatureAsset, SignatoryAssignment, SignatorySnapshot,
                      Subject, Teacher)
@@ -33,7 +35,7 @@ class SignatureTests(TestCase):
 
     def setUp(self):
         self.director = get_user_model().objects.create_user('director', is_staff=True, is_superuser=True)
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.client.force_authenticate(self.director)
         self.year = SchoolYear.objects.create(name='2026-2027')
         self.term = Semester.objects.create(school_year=self.year, term='1')
@@ -209,7 +211,7 @@ class SignatureTests(TestCase):
         self.assertContains(admin, 'signed schedule')
         self.assertEqual(print_data(self.client.get(signed)), original)
         section = Curriculum.objects.get()
-        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[section.pk]),
+        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[section.pk], **reviewed(self.client, section.pk)),
                                           format='json').status_code, 200)
         self.assertEqual(self.client.patch(f'/api/management/teachers/{self.teacher.pk}/',
                                            {'last_name': 'Renamed'}).status_code, 200)
@@ -225,7 +227,7 @@ class SignatureTests(TestCase):
         subject_url = f'/api/management/subjects/{self.subject.pk}/'
         self.assertEqual(self.client.patch(subject_url, {'code': 'RENAME'}).status_code, 409)
         self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 200)
-        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[Curriculum.objects.get().pk]),
+        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[Curriculum.objects.get().pk], **reviewed(self.client, Curriculum.objects.get().pk)),
                                           format='json').status_code, 200)
         CurriculumSubject.objects.update(copied_subject_code=self.subject.code)
         self.publish(path, HTTP_IF_MATCH=self.version(path))
@@ -324,7 +326,7 @@ class SignatureTests(TestCase):
         path = self.section()
         self.publish(path, HTTP_IF_MATCH=self.version(path))
         pk = Curriculum.objects.get().pk
-        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[pk]), format='json').status_code, 200)
+        self.assertEqual(self.client.post(self.actions, dict(action='unpublish', ids=[pk], **reviewed(self.client, pk)), format='json').status_code, 200)
         self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 409)
         self.publish(path, authorize=False)
         self.assertEqual(self.client.get(path+'print/?signed=1').status_code, 409)

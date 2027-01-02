@@ -132,7 +132,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
   const resource = ['teachers','rooms'].includes(kind) && ['assign','availability','transfer','schedule','print'].includes(action)
   const [term,setTerm] = useState(String(semesterId || terms[0]?.id || ''))
   const url = 'actions/' + kind + '/'
-  const detail = kind === 'curricula' && ['publish','validate','reset','signatories','delete','edit'].includes(action)
+  const detail = kind === 'curricula' && ['publish','unpublish','validate','reset','signatories','delete','edit'].includes(action)
   const query = resource || (kind === 'years' && ['delete','rename'].includes(action)) || ['history','summary','usage','hours'].includes(action)
   const needsData = detail || query
   // History and the year list refresh separately. Wait for both before displaying the result.
@@ -199,7 +199,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     const fields = new FormData(event.currentTarget)
     const values = Object.fromEntries(fields)
     if (kind === 'years' && action === 'copy') values.sections = fields.has('sections')
-    if (detail && ['reset','signatories','delete','edit'].includes(action)) values.digest = sections[0].schedule_digest
+    if (detail && ['unpublish','reset','signatories','delete','edit'].includes(action)) values.digest = sections[0].schedule_digest
     if (action === 'publish') {
       if (signedCopy && !fields.has('consent')) return
       values.authorize_signatures = signedCopy
@@ -239,12 +239,12 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
     }
     apply(values)
   }
-  const stale = action === 'publish' && sections?.some(s => {
+  const stale = ['publish','unpublish'].includes(action) && sections?.some(s => {
     const source = rows.find(r => r.id === s.id)
     return source?.schedule_digest && source.schedule_digest !== s.schedule_digest
   })
   const booked = kind === 'curricula' && action === 'delete' && sections?.[0]?.curriculum_subjects.some(s => s.meetings.length)
-  const blocked = stale || booked || (action === 'assign' && !Object.keys(changes).length) || (kind === 'years' && action === 'delete' && Boolean(report?.sections || report?.restrictions)) ||
+  const blocked = stale || (action === 'unpublish' && sections?.[0]?.status !== 'Published') || booked || (action === 'assign' && !Object.keys(changes).length) || (kind === 'years' && action === 'delete' && Boolean(report?.sections || report?.restrictions)) ||
     (action === 'rename' && Boolean(report?.published)) ||
     (action === 'publish' && !sections?.every(c => readyToPublish(c) && c.status === 'Draft')) ||
     (action === 'hours' && !report?.some(r => r.editable))
@@ -277,7 +277,7 @@ export default function ManagementActions({ task, close, onSaved, openTerm, refr
       !error && <p role="status">{restoring ? 'Restoring record…' : 'Loading records…'}</p> : save ?
         <form onSubmit={submit} onChange={() => {if (action !== 'assign') dirty.current=true}}>
           <fieldset disabled={busy} className="action-body">{content}</fieldset>
-          {stale && <p role="alert">The schedule changed. Close this window and recheck before publishing.</p>}
+          {stale && <p role="alert">The schedule changed. Close this window and recheck before continuing.</p>}
           {!stale && action === 'publish' && blocked && <p className="attention-note">Only drafts with all nine checks complete can be published.</p>}
           {booked && <p className="attention-note">Remove or reset this draft’s meetings before deleting it.</p>}
           {action === 'hours' && blocked && <p className="attention-note">There are no editable draft assignments.</p>}

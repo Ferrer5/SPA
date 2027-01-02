@@ -43,6 +43,7 @@ describe('Director Subjects', () => {
     }
     const filtered = (query, kind) => subjectRows(subjects,rates,query,'active',kind,{key:'code',direction:1})
     expect(filtered('Computing','all').map(s => s.weekly_minutes)).toEqual([120,180])
+    expect(filtered('cc111l','all').map(s => s.id)).toEqual([2])
     expect(filtered('cc111l','lab').map(s => s.id)).toEqual([2])
     expect(filtered('','combined')).toMatchObject([{id:3,total_units:3,weekly_minutes:300}])
   })
@@ -53,7 +54,7 @@ describe('Director Subjects', () => {
     const rows = (query, status, kind) => subjectRows([sample, mixed, lecture], rates, query, status, kind,
       {key:'lab_hours', direction:-1}).map(s => s.code)
     expect(rows('', 'all', 'all')).toEqual(['CompTech 111', 'CC 112L', 'CC 112'])
-    expect(rows('112llab', 'active', 'lab')).toEqual(['CC 112L'])
+    expect(rows('112llab', 'active', 'lab')).toEqual([])
     expect(rows('', 'inactive', 'combined')).toEqual(['CompTech 111'])
     expect(rows('CC', 'active', 'lec')).toEqual(['CC 112'])
   })

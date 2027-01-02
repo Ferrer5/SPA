@@ -157,7 +157,7 @@ export default function SubjectImport({ dirtyRef, getCsrfToken, onImported, onCa
             </select>
           </label>}
           {busy === 'analyze' && <p role="status">Checking file…</p>}
-          {info?.standard && <p className="import-ready" role="status">All 10 columns match the template.</p>}
+          {info?.standard && <p className="import-ready" role="status">Template matched{info.headers.length === 11 ? ' · Status included' : ' · 10 columns'}.</p>}
           {custom && <div className="custom-import">
             <p>The columns differ from the template. Change the file or match the columns below.</p>
             <label className="custom-toggle"><input type="checkbox" checked={mapColumns} onChange={e => {
@@ -166,7 +166,7 @@ export default function SubjectImport({ dirtyRef, getCsrfToken, onImported, onCa
             }}/>Use custom mapping</label>
             {mapColumns && <>
               <div className="mapping-grid">
-                {Object.entries(fields).map(([key,label]) => <label key={key}>{label}
+                {Object.entries({...fields,status:'Status (optional)'}).map(([key,label]) => <label key={key}>{label}
                   <select aria-label={label} value={mapping[key] ?? ''} onChange={e => {
                     setMapping({...mapping, [key]:e.target.value})
                     setProblem('')
@@ -187,7 +187,7 @@ export default function SubjectImport({ dirtyRef, getCsrfToken, onImported, onCa
         </fieldset>
         <aside className="template-help">
           <a href="/api/management/import/subjectcodes/template/" download>Download standard XLSX template</a>
-          <p>Fill in subject code, title, LAB units and LEC units. Use 0 for an unused component. The template calculates the rest.</p>
+          <p>Fill in subject code, title, LAB units and LEC units. Use 0 for an unused component. Optional STATUS accepts Active or Inactive. A blank or missing status defaults to Active.</p>
         </aside>
       </div>
       <footer className="subject-controls">

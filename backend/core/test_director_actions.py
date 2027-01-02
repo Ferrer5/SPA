@@ -8,10 +8,10 @@ from django.test.utils import CaptureQueriesContext
 from openpyxl import load_workbook
 from rest_framework.test import APIClient
 
-from .test_support import publish_reviewed, reviewed
+from .test_support import ReviewedClient, publish_reviewed, reviewed
 
 from .models import (
-    BreakPeriod, ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Program, RecycledRecord,
+    BreakPeriod, ClassType, Curriculum, CurriculumSubject, DirectorActivity, Meeting, Program, RecycledRecord, SchedulingSettings,
     Room, SchoolSettings, SchoolYear, Semester, SharedTeachingSession, SharedTeachingSessionParticipant, Subject, Teacher,
     UnavailablePeriod,
 )
@@ -36,11 +36,11 @@ class DirectorActionTests(TestCase):
             copied_lec_hours=1, copied_lec_units=1, lec_instructor=cls.teacher)
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.client.force_authenticate(self.director)
 
     def action(self, kind, action, expected=200, **data):
-        if kind == 'curricula' and action in ('signatories', 'delete'):
+        if kind == 'curricula' and action in ('signatories', 'delete', 'unpublish'):
             data = reviewed(self.client, data['ids'][0], data)
         result = self.client.post(f'/api/management/actions/{kind}/', {'action': action, **data}, format='json')
         self.assertEqual(result.status_code, expected, getattr(result, 'data', None))
@@ -548,7 +548,7 @@ class DirectorActionTests(TestCase):
         for units in (0, 1):
             subject = Subject.objects.create(code='OTHER'+str(units), title='Demo', lec_units=units)
             result = self.client.post(f'/api/management/curricula/{self.section.pk}/subjects/',
-                                      reviewed(self.client, self.section.pk, {'subject': subject.pk, 'lab_instructor': self.teacher.pk}))
+                                      reviewed(self.client, self.section.pk, {'subject': subject.pk, 'lab_instructor': self.teacher.pk}), format='json')
             self.assertEqual(result.status_code, 400)
         self.assertEqual(CurriculumSubject.objects.count(), 1)
         self.item.refresh_from_db()
@@ -783,3 +783,93 @@ class DirectorActionTests(TestCase):
         published = publish_reviewed(self.client, self.section.pk)
         self.assertEqual(published.status_code, 200, published.data)
         check_print(f'/api/public/curricula/{self.section.pk}/print/')
+
+    def test_unpublish_requires_the_exact_publication_even_on_identical_republish(self):
+        self.sign()
+        self.book()
+        pk = self.section.pk
+        path = '/api/management/actions/curricula/'
+        payload = {'action': 'unpublish', 'ids': [pk]}
+        self.assertEqual(publish_reviewed(self.client, pk).status_code, 200)
+        self.assertEqual(self.client.post(path, payload, format='json').status_code, 409)
+        old = reviewed(self.client, pk, payload)
+        self.assertEqual(self.client.post(path, old, format='json').status_code, 200)
+        self.assertEqual(publish_reviewed(self.client, pk).status_code, 200)
+        self.assertEqual(self.client.post(path, old, format='json').status_code, 409)
+        self.assertEqual(self.client.get(f'/api/public/curricula/{pk}/').status_code, 200)
+        self.assertEqual(Meeting.objects.count(), 1)
+
+    def test_unreviewed_room_rename_cannot_change_a_new_meeting(self):
+        request = reviewed(self.client, self.section.pk, dict(
+            instructor=self.teacher.pk, room=self.other_room.pk, component='LEC',
+            day='Monday', start_time='08:00', duration_minutes=60))
+        Room.objects.filter(pk=self.other_room.pk).update(name='New lab')
+        path = f'/api/management/curriculum-subjects/{self.item.pk}/meetings/'
+        self.assertEqual(self.client.post(path, request, format='json').status_code, 409)
+        del request['room_name']
+        self.assertEqual(self.client.post(path, request, format='json').status_code, 409)
+        self.assertFalse(Meeting.objects.exists())
+        request['room_name'] = 'New lab'
+        self.assertEqual(self.client.post(path, request, format='json').status_code, 201)
+
+    def test_new_subject_edits_and_rate_changes_each_require_fresh_consent(self):
+        lab = Subject.objects.create(code='CC111L', title='Lab', lab_units=1)
+        path = '/api/management/actions/curricula/'
+        payload = reviewed(self.client, self.section.pk, dict(
+            action='save-draft', ids=[self.section.pk], selection={
+                'subject_ids': [self.subject.pk, lab.pk], 'assignments': [[self.item.pk, self.subject.pk]]}))
+        Subject.objects.filter(pk=lab.pk).update(code='CC222L', lab_units=3)
+        for change in ('catalog', 'rate'):
+            if change == 'rate':
+                SchedulingSettings.objects.update_or_create(pk=1, defaults={'lab_minutes_per_unit': 120})
+            response = self.client.post(path, payload, format='json')
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(CurriculumSubject.objects.count(), 1)
+            payload['selection']['review'] = response.data['selection_review']
+        self.assertEqual(self.client.post(path, payload, format='json').status_code, 200)
+        added = CurriculumSubject.objects.get(subject=lab)
+        self.assertEqual((added.copied_subject_code, added.copied_lab_hours), ('CC222L', 6))
+
+    def test_stale_record_payloads_never_overwrite_new_values(self):
+        raw = APIClient()
+        raw.force_authenticate(self.director)
+        program = Program.objects.create(program_code='BSIT', program_title='Computing')
+        cases = [
+            (f'subjects/{self.subject.pk}', 'lec_units', 3),
+            (f'teachers/{self.teacher.pk}', 'first_name', 'Changed'),
+            (f'rooms/{self.room.pk}', 'name', 'Updated room'),
+            (f'programs/{program.pk}', 'program_title', 'Information Technology'),
+            (f'semesters/{self.term.pk}', 'name', 'First term'),
+            (f'class-types/{self.day.pk}', 'starts_at', '06:30:00'),
+            ('settings', 'school_address', 'Updated address'),
+            ('scheduling-settings', 'lec_minutes_per_unit', 90),
+        ]
+        for part, field, value in cases:
+            with self.subTest(part=part):
+                path = '/api/management/' + part + '/'
+                before = raw.get(path).json()
+                self.assertEqual(raw.patch(path, {field:value}, format='json').status_code, 409)
+                saved = raw.patch(path, {field:value, 'previous':before}, format='json')
+                self.assertEqual(saved.status_code, 200, saved.data)
+                stale = raw.patch(path, {field:before[field], 'previous':before}, format='json')
+                self.assertEqual(stale.status_code, 409)
+                self.assertEqual(stale.data['current'][field], value)
+                self.assertIn(field, stale.data['changed'])
+                self.assertEqual(raw.get(path).data[field], value)
+
+    def test_migration_freezes_missing_labels_and_leaves_drafts_alone(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+        from django.apps import apps
+
+        self.book()
+        CurriculumSubject.objects.update(copied_subject_code='', copied_subject_title='')
+        migration = import_module('core.migrations.0019_freeze_subject_labels')
+        migration.recover_labels(apps, SimpleNamespace(connection=connection))
+        self.assertEqual(CurriculumSubject.objects.get().copied_subject_code, '')
+        Curriculum.objects.update(status='Published')
+        migration.recover_labels(apps, SimpleNamespace(connection=connection))
+        Subject.objects.update(code='NEW', title='Changed')
+        item = CurriculumSubject.objects.get()
+        self.assertEqual((item.copied_subject_code, item.copied_subject_title), ('TEST', 'Demo'))
+        self.assertEqual(Curriculum.objects.get().published_context['recovered_subjects'], ['TEST'])

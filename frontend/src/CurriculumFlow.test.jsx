@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { components, firstIncomplete, progress, readyToPublish, roles, subjectOptions } from './curriculumFlow'
+import { changedRequirements, codeCollisions, reviewedSubjects, components, firstIncomplete, progress, readyToPublish, roles, subjectOptions } from './curriculumFlow'
 import { suggestedDuration } from './meetingConflicts'
 import { days } from './availability'
 import { matchesRoomChange, reviewedMeetingIds, roomReviewRows, sectionRooms } from './roomReview'
@@ -328,5 +328,30 @@ describe('Draft scheduling safeguards', () => {
     const readOnly = renderToStaticMarkup(<WeekGrid meetings={meetings} shifts={[shift]}/>)
     expect(readOnly).not.toContain('week-slot')
     expect(readOnly).not.toContain('movable')
+  })
+})
+
+describe('Subject selection reviews', () => {
+  const rates = {lec_minutes_per_unit:60, lab_minutes_per_unit:180}
+  const lab = {id:10, code:'CC 111L', title:'Computing practical', lab_units:1, lec_units:0, is_active:true}
+  const selected = [item.subject,lab.id]
+  const before = reviewedSubjects(draft, selected, [lab], rates)
+
+  it('reviews only additions and keeps previously copied hours independent', () => {
+    expect(Object.keys(before.subjects)).toEqual(['10'])
+    expect(changedRequirements(before,before)).toEqual([])
+    const after = reviewedSubjects(draft,selected,[{...lab,code:'CC 222L',lab_units:3}],rates)
+    expect(changedRequirements(before,after)[0]).toMatch(/CC 111L.*3h\nCurrent.*CC 222L.*9h/)
+    expect(changedRequirements(before,{...before,lab_minutes_per_unit:120})[0]).toContain('1 × 120 min · 2h')
+    expect(() => reviewedSubjects(draft,selected,[],rates)).toThrow(/Reopen Subjects/)
+  })
+
+  it('surfaces reused codes with both titles and never combines two records', () => {
+    expect(codeCollisions(draft,selected,before)).toEqual([])
+    const reuse = reviewedSubjects(draft,selected,[{...lab,code:'cc 111'}],rates)
+    const groups = codeCollisions(draft,selected,reuse)
+    expect(groups).toHaveLength(1)
+    expect(groups[0].map(row => row.title)).toEqual([item.subject_title,lab.title])
+    expect(codeCollisions(draft,[lab.id],reuse)).toEqual([])
   })
 })

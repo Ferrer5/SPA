@@ -45,6 +45,7 @@ function App() {
   const [semesterId, setSemesterId] = useState('')
   const [managementTeachers, setManagementTeachers] = useState([])
   const [schoolYears, setSchoolYears] = useState([])
+  const yearRefresh = useRef(0)
   const [semesters, setSemesters] = useState([])
   const [editor,setEditor] = useState(null)
   const [status, setStatus] = useState({ message: '', success: false })
@@ -63,16 +64,27 @@ function App() {
   const [classTypes, setClassTypes] = useState([])
   const [signatoryDefaults, setSignatoryDefaults] = useState({})
   const [settings, setSettings] = useState({ campus_name: '', school_address: '' })
-  const [schoolInfo, setSchoolInfo] = useState({ campus_name: 'Ginatilan' })
+  const [schoolInfo, setSchoolInfo] = useState({ campus_name: '' })
+  const [schoolInfoFailed, setSchoolInfoFailed] = useState(false)
+  const [schoolAttempt, setSchoolAttempt] = useState(0)
   const [programs, setPrograms] = useState([])
   const [curriculums, setCurriculums] = useState(null)
   const [curriculaError, setCurriculaError] = useState(false)
   const [selectedCurriculum, setSelectedCurriculum] = useState(null)
   useEffect(() => {
     const controller = new AbortController()
-    fetch('/api/public/school-info/', { signal: controller.signal }).then(r => r.ok ? r.json() : null).then(data => { if (data) setSchoolInfo(data) }).catch(() => {})
+    fetch('/api/public/school-info/', {signal:controller.signal, cache:'no-store'})
+      .then(response => {
+        if (!response.ok) throw new Error()
+        return response.json()
+      })
+      .then(data => {
+        if (typeof data.campus_name !== 'string') throw new Error()
+        if (!controller.signal.aborted) {setSchoolInfo(data); setSchoolInfoFailed(false)}
+      })
+      .catch(() => {if (!controller.signal.aborted) setSchoolInfoFailed(true)})
     return () => controller.abort()
-  }, [])
+  }, [schoolAttempt])
   const [entryStep, setEntryStep] = useState(null)
   const saving = useRef(false)
   const [task,setTask] = useState(null)
@@ -102,6 +114,7 @@ function App() {
     setTask(null)
     setStatusMessage('')
     setOpeningId(null)
+    if (next === 'director') loadManagementData().catch(() => setStatusMessage('Unable to refresh school years. Reopen School Year to retry.'))
     if (next === 'curriculums') {
       setCurriculums(null)
       setCurriculaError(false)
@@ -163,10 +176,12 @@ function App() {
   }, [openingId])
 
   const loadManagementData = useCallback(async (signal) => {
+    const revision = ++yearRefresh.current
     const [years, terms] = await Promise.all([
       directorData('school-years', signal),
       directorData('semesters', signal),
     ])
+    if (revision !== yearRefresh.current || signal?.aborted) return {years,terms}
     setSchoolYears(years)
     setSemesters(terms)
     const current = years.find(y => y.is_current)
@@ -174,6 +189,17 @@ function App() {
       String(terms.find(t => t.school_year === current?.id)?.id || ''))
     return {years, terms}
   }, [])
+
+  // Keep creation counts current even before the next directory reload.
+  // Navigating to School Year reloads all totals, including meeting progress.
+  const sectionSaved = saved => {
+    if (!selectedCurriculum && saved?.id) {
+      const year = semesters.find(t => t.id === saved.semester)?.school_year
+      setSchoolYears(rows => rows.map(row => row.id === year ?
+        {...row,curriculum_count:row.curriculum_count+1} : row))
+    }
+    setSelectedCurriculum(saved)
+  }
 
   const loadSignatoryDefaults = useCallback(async (signal) => {
     setSignatoryDefaults(await directorData('signatory-defaults', signal))
@@ -322,6 +348,7 @@ function App() {
     dirty.current = false
     setTask(null)
     setSelected([])
+    yearRefresh.current++
     setSemesterId('')
     setOpeningId(null)
     setCurriculums(null)
@@ -348,7 +375,7 @@ function App() {
     }
     try {
       if (path === 'school-years/') await loadManagementData()
-      else if (path === 'settings/') {setSettings(saved);setSchoolInfo(saved)}
+      else if (path === 'settings/') {setSettings(saved);setSchoolInfo(saved);setSchoolInfoFailed(false);setSchoolAttempt(n => n+1)}
       else await loadP2Data()
     } catch { setStatusMessage('Saved. Reload to see the latest records.') }
   }
@@ -385,6 +412,10 @@ function App() {
           <div className="brand-text">
             <strong>SPA Scheduling System</strong>
             <span>{['CTU', schoolInfo.campus_name].filter(Boolean).join(' ')} · Class and teacher schedules</span>
+            {schoolInfoFailed && <button type="button" className="campus-retry"
+              onClick={() => {setSchoolInfoFailed(false); setSchoolAttempt(n => n+1)}}>
+              Campus unavailable · Retry
+            </button>}
           </div>
           {loadingWorkspace || sessionCheck === 'checking' ? (
             <span className="workspace-account-placeholder" aria-hidden="true" />
@@ -490,7 +521,7 @@ function App() {
           {view === 'curriculum' && <CurriculumWorkspace {...{entryStep, programs, subjects, setSubjects,
             classTypes, rooms, setRooms, teachers:managementTeachers, semesterId, termYear, locked, signatoryDefaults,
             term:semesters.find(t => String(t.id) === String(semesterId)), loadSignatoryDefaults,
-            section:selectedCurriculum, onSaved:setSelectedCurriculum, getCsrfToken, dirtyRef:dirty, savingRef:saving,
+            section:selectedCurriculum, onSaved:sectionSaved, getCsrfToken, dirtyRef:dirty, savingRef:saving,
             feedback, notify:setStatusMessage, showAction, exit:() => navigate('curriculums')}}/>}
 
           {view === 'settings' && <CampusConfiguration {...{schoolYears,termYear,semesters,programs,classTypes,settings,

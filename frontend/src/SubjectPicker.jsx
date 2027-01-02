@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { SubjectForm } from './SubjectCatalog'
-import { duration, subjectOptions } from './curriculumFlow'
+import { duration, subjectOptions, codeCollisions } from './curriculumFlow'
 
 const pageSize = 12
 
@@ -19,6 +19,7 @@ export default function SubjectPicker({ section, subjects, setSubjects, rates, p
   const current = Math.min(last,page)
   const visible = matches.slice(current*pageSize, (current+1)*pageSize)
   const chosen = options.filter(s => selection.has(s.id))
+  const duplicates = codeCollisions(section,picked,{subjects:Object.fromEntries(chosen.map(s => [s.id,s]))})
   const total = key => chosen.reduce((n,s) => n + Number(s[key]),0)
   const eligible = visible.filter(s => selection.has(s.id) || s.lec+s.lab > 0)
   const all = eligible.length > 0 && eligible.every(s => selection.has(s.id))
@@ -49,6 +50,10 @@ export default function SubjectPicker({ section, subjects, setSubjects, rates, p
       <span>LEC {duration(total('lec'))}</span><span>LAB {duration(total('lab'))}</span>
       <strong>{duration(total('lec')+total('lab'))} / week</strong>
     </div>
+    {!!duplicates.length && <div className="review-changes" role="alert">
+      <strong>Different subjects share a printed code.</strong> Check the titles and clear any unintended selection.
+      <ul>{duplicates.flat().map((s,i) => <li key={i}>{s.saved ? 'Saved curriculum' : 'Current catalog'} · {s.code} · {s.title}</li>)}</ul>
+    </div>}
     <div className="flow-table subject-picker"><table>
       <colgroup>
         {!readonly && <col className="pick-column"/>}

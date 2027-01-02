@@ -1,4 +1,5 @@
 from collections import Counter, defaultdict
+from uuid import uuid4
 
 from django.contrib.auth import authenticate, login, logout, get_user_model
 from django.core.cache import cache
@@ -25,6 +26,7 @@ from django.shortcuts import get_object_or_404, render
 from rest_framework.exceptions import NotFound, ValidationError
 
 from .review import validation
+from .reviewed_values import changed_record, changed_selection
 from .publication import publication_values_v1
 from . import overlaps, signature_images
 from .print_assets import asset_uri, print_assets
@@ -365,6 +367,10 @@ def _crud_item(request, model, serializer, item_id=None):
     if request.method == 'GET':
         return Response(serializer(item).data if item else serializer(model.objects.all(), many=True).data)
 
+    if item is not None:
+        conflict = changed_record(request, item, serializer)
+        if conflict is not None:
+            return conflict
     if request.method in ('POST', 'PUT', 'PATCH'):
         item_serializer = serializer(item, data=request.data, partial=(request.method == 'PATCH'))
         item_serializer.is_valid(raise_exception=True)
@@ -529,6 +535,9 @@ def scheduling_settings(request):
     if request.method == 'GET':
         return Response(SchedulingSettingsSerializer(settings).data)
     settings = SchedulingSettings.objects.select_for_update().filter(pk=1).first() or settings
+    conflict = changed_record(request, settings, SchedulingSettingsSerializer)
+    if conflict is not None:
+        return conflict
     serializer = SchedulingSettingsSerializer(settings, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
     return Response(SchedulingSettingsSerializer(serializer.save()).data)
@@ -541,6 +550,10 @@ def school_settings(request):
     settings = SchoolSettings.load()
     if request.method == 'GET':
         return Response(SchoolSettingsSerializer(settings).data)
+    settings = SchoolSettings.objects.select_for_update().filter(pk=1).first() or settings
+    conflict = changed_record(request, settings, SchoolSettingsSerializer)
+    if conflict is not None:
+        return conflict
     serializer = SchoolSettingsSerializer(settings, data=request.data, partial=(request.method == 'PATCH'))
     serializer.is_valid(raise_exception=True)
     protect_signed_print(SchoolSettings, settings, serializer.validated_data)
@@ -618,7 +631,7 @@ def subjectcodes_confirm(request):
     try:
         with transaction.atomic():
             Subject.objects.bulk_create([
-                Subject(**{key: row[key] for key in ('subcode', 'code', 'title', 'lec_units', 'lab_units')})
+                Subject(**{key: row[key] for key in ('subcode', 'code', 'title', 'lec_units', 'lab_units', 'is_active')})
                 for row in rows
             ])
     except IntegrityError:
@@ -749,6 +762,17 @@ def publish_section(request, section, state):
         section, SchoolSettings.load(),
         Meeting.objects.filter(curriculum_subject__curriculum=section).select_related('room'),
         section.class_type.break_periods.all(), signed=bool(used))
+    # A republished copy is a new decision even if its timetable is identical.
+    section.published_context['publication_id'] = uuid4().hex
+    recovered = []
+    for item in section.curriculum_subjects.filter(
+            Q(copied_subject_code='') | Q(copied_subject_title='')).select_related('subject'):
+        item.copied_subject_code = effective_code(item)
+        item.copied_subject_title = item.copied_subject_title or item.subject.title
+        item.save(update_fields=['copied_subject_code', 'copied_subject_title'])
+        recovered.append(item.copied_subject_code)
+    if recovered:
+        section.published_context['recovered_subjects'] = recovered
     section.status = 'Published'
     section.save(update_fields=['status', 'published_teacher_names', 'published_context'])
 
@@ -874,7 +898,7 @@ def _legacy_curriculum_print_html(curriculum):
     ctu_img = f'<img src="{ctu_logo}" alt="Cebu Technological University seal">' if ctu_logo else ''
     bagong_img = f'<img src="{bagong_logo}" alt="Bagong Pilipinas">' if bagong_logo else ''
     footer_img = f'<img class="footer-strip" src="{footer_logo}" alt="CTU footer">' if footer_logo else ''
-    header = escape(settings.campus_name or 'CEBU TECHNOLOGICAL UNIVERSITY - ARGAO CAMPUS, GINATILAN EXTENSION')
+    header = escape(settings.campus_name or 'CTU')
 
     html = f'''<!doctype html>
 <html lang="en">
@@ -982,6 +1006,8 @@ def _curriculum_print_data(curriculum):
         'room',
     ).order_by('day', 'start_time')
 
+    # Existing signed prints must keep the exact payload originally authorized.
+    signed = curriculum.published_context.get('signed')
     subjects = []
     total_units = 0
     hours_per_week = 0
@@ -995,7 +1021,7 @@ def _curriculum_print_data(curriculum):
         hours_per_week += item.required_minutes('LEC') + item.required_minutes('LAB')
         subjects.append({
             'code': effective_code(item),
-            'title': item.copied_subject_title,
+            'title': item.copied_subject_title if signed else (item.copied_subject_title or item.subject.title),
             'lecUnits': lec_units,
             'labUnits': lab_units,
             'units': units,
@@ -1026,7 +1052,8 @@ def _curriculum_print_data(curriculum):
                 'day': meeting.day,
                 'start': meeting.start_time.strftime('%H:%M'),
                 'end': meeting.end_time.strftime('%H:%M'),
-                'code': meeting.curriculum_subject.copied_subject_code,
+                'code': (meeting.curriculum_subject.copied_subject_code if signed
+                         else effective_code(meeting.curriculum_subject)),
                 'component': meeting.component,
                 'instructor': curriculum.teacher_name(meeting.instructor),
                 'room': curriculum.room_name(meeting.room),
@@ -1137,14 +1164,13 @@ def public_curriculum_print(request, curriculum_id):
     return HttpResponse(_supplied_curriculum_print_html(curriculum), content_type='text/html')
 
 
-def _assign_subject(curriculum, subject, instructors=None):
+def _assign_subject(curriculum, subject, instructors=None, *, rates):
     instructors = instructors or {}
     if not subject.lec_units and not subject.lab_units:
         raise ValidationError({'detail': f'{subject.code} needs units before it can be added to a curriculum.'})
     for kind in ('lec', 'lab'):
         if instructors.get(kind + '_instructor') and not getattr(subject, kind + '_units'):
             raise ValidationError({'detail': f'{kind.upper()} has no required hours.'})
-    rates = SchedulingSettings.load()
     return CurriculumSubject.objects.create(
         curriculum=curriculum, subject=subject,
         lec_instructor=instructors.get('lec_instructor'),
@@ -1237,6 +1263,10 @@ def sync_selection(request, curriculum_id, data, *, combined=False):
                     pk__in=selection - current, is_active=True).order_by('pk'))
                 if len(additions) != len(selection - current):
                     return Response({'detail': 'A selected subject is inactive or no longer available.'}, status=400)
+                rates = SchedulingSettings.load()
+                conflict = changed_selection(additions, data.get('review'), rates)
+                if conflict is not None:
+                    return conflict
                 removed = [item for item in items if item.subject_id not in selection]
                 if removed:
                     review = _review_removals(request, curriculum, selection, baseline, removed)
@@ -1244,7 +1274,7 @@ def sync_selection(request, curriculum_id, data, *, combined=False):
                         return review
                     CurriculumSubject.objects.filter(pk__in=[item.pk for item in removed]).delete()
                 for subject in additions:
-                    _assign_subject(curriculum, subject)
+                    _assign_subject(curriculum, subject, rates=rates)
             if combined:
                 return None
             result = _director_curriculum_data(curriculum)
@@ -1277,7 +1307,11 @@ def curriculum_subject_list_create(request, curriculum_id):
             return Response({'subject': ['Subject is already selected for this curriculum.']}, status=400)
         assignments = CurriculumSubjectSerializer(data=request.data, partial=True)
         assignments.is_valid(raise_exception=True)
-        curriculum_subject = _assign_subject(curriculum, subject, assignments.validated_data)
+        rates = SchedulingSettings.load()
+        conflict = changed_selection([subject], request.data.get('review'), rates)
+        if conflict is not None:
+            return conflict
+        curriculum_subject = _assign_subject(curriculum, subject, assignments.validated_data, rates=rates)
     return Response(CurriculumSubjectSerializer(curriculum_subject).data, status=201)
 
 
@@ -1522,8 +1556,13 @@ def _director_curriculum_data(curriculum, *, sections=None):
     data['adviser_name'] = section.teacher_name(section.adviser)
     if section.status == 'Published':
         data['published_teacher_names'] = section.published_teacher_names
+        data['publication_id'] = section.published_context.get('publication_id')
+        data['recovered_subjects'] = section.published_context.get('recovered_subjects', [])
         if 'shift' in section.published_context:
             data['published_rules'] = {key: section.published_context[key] for key in ('shift', 'breaks')}
+    if section.status == 'Draft':
+        data['recovered_subjects'] = [effective_code(i) for i in section.curriculum_subjects.all()
+                                      if not i.copied_subject_code or not i.copied_subject_title]
     data['school_year_name'] = section.semester.school_year.name
     data['semester_term'] = section.semester.term
     data['semester_label'] = section.semester.get_term_display()
@@ -1848,6 +1887,12 @@ def _save_meeting(request, item, original=None, *, preview=False):
     token = request.data.get('overlap_confirmation')
     pending = [] if preview or token else None
     candidate, error = _parse_meeting_payload(request.data, item, original, pending=pending)
+    # Existing meeting and default room names are already in the section digest.
+    covered_rooms = {item.curriculum.default_room_id, original.room_id if original else None}
+    if candidate and (candidate.room_id not in covered_rooms or 'room_name' in request.data):
+        if request.data.get('room_name') != candidate.room.name:
+            raise Conflict('The selected room changed. It is now ' + candidate.room.name +
+                           '. Close the editor, refresh the schedule and review the room before saving.')
     if error:
         return Response({'detail': error}, status=400)
     if preview or token:

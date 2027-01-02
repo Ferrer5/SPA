@@ -100,7 +100,14 @@ export default function SectionActions({ action, rows, terms, programs, teachers
       <p>Every selected section will be public. Public copies always omit handwritten signatures.</p>
     </>}
   </>
-  if (action === 'unpublish') return <p>Remove this section from public schedules and keep all meetings in a draft.</p>
+  if (action === 'unpublish') return <>
+    {row.status === 'Published' ? <>
+      <p>Remove {row.name} from public schedules and keep all meetings in a draft?</p>
+      <p>{row.school_year_name} · {row.semester_label}</p>
+      <ul>{row.curriculum_subjects.flatMap(item => item.meetings.map(m =>
+        <li key={m.id}>{item.subject_code} · {m.day} {m.start_time.slice(0,5)}–{m.end_time.slice(0,5)} · {m.room_name}</li>))}</ul>
+    </> : <p role="alert">This schedule is no longer published. Refresh the curriculum list.</p>}
+  </>
   if (action === 'reset') return <p>Clear all {row.curriculum_subjects.reduce((n,i) => n + i.meetings.length,0)} meetings. Subjects and instructor assignments stay. This cannot be undone.</p>
   if (action === 'delete') return <p>Move {row.name} and its {row.curriculum_subjects.length} subject assignments to the recycle bin? You can restore the draft later. Catalog subjects are kept.</p>
 }

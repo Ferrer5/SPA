@@ -33,6 +33,8 @@ export default function ImportPreview({ preview, busy, fileName, worksheet, onBa
   const { rows, errors = [], warnings = [], can_confirm: allowed } = preview
   const [issuesOnly, setIssuesOnly] = useState(false)
   const valid = rows.filter(row => row.valid).length
+  const duplicates = rows.filter(row => row.duplicate_in_file || row.database_duplicate).length
+  const inactive = rows.filter(row => row.is_active === false).length
   const ready = allowed && rows.length > 0 && valid === rows.length && !errors.length
   const hasErrors = valid !== rows.length
   const issues = rows.filter(r => hasErrors ? !r.valid : r.notes?.length)
@@ -42,6 +44,7 @@ export default function ImportPreview({ preview, busy, fileName, worksheet, onBa
     <div className="subject-dialog-body review-body">
       <div className="review-summary">
         <p className="review-source">{fileName}{worksheet && ' · ' + worksheet}</p>
+        <p>{rows.length} detected · {duplicates} duplicate · {inactive} inactive</p>
         <div className="review-tools">
           <strong role="status">{valid} valid {valid === 1 ? 'row' : 'rows'} · {errors.length} {errors.length === 1 ? 'error' : 'errors'}
             {warnings.length > 0 && ' · ' + warnings.length + (warnings.length === 1 ? ' notice' : ' notices')}</strong>
@@ -67,7 +70,7 @@ export default function ImportPreview({ preview, busy, fileName, worksheet, onBa
               <tr className="review-record">
                 <th scope="row">{row.row}</th>
                 {reviewFields.map(([key,label]) => <td key={key} data-label={label}>{row[key] ?? '—'}</td>)}
-                <td><span className={!row.valid ? 'invalid' : notes.length ? 'review' : 'valid'}>{rowStatus(row)}</span></td>
+                <td><span className={!row.valid ? 'invalid' : notes.length ? 'review' : 'valid'}>{rowStatus(row)}{row.valid && (row.is_active === false ? ' · Inactive' : ' · Active')}</span></td>
               </tr>
               {(problems.length > 0 || notes.length > 0) && <tr className="review-messages">
                 <td colSpan={reviewFields.length+2}>

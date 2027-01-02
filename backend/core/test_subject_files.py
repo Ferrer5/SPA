@@ -4,7 +4,8 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from openpyxl import load_workbook
-from rest_framework.test import APIClient
+
+from .test_support import ReviewedClient
 
 from .models import SchedulingSettings, Subject
 
@@ -22,7 +23,7 @@ class SubjectFileTests(TestCase):
         cls.director = get_user_model().objects.create_user('director', is_staff=True, is_superuser=True)
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.client.force_authenticate(self.director)
 
     def upload(self, source, step='preview', **options):
@@ -73,9 +74,9 @@ class SubjectFileTests(TestCase):
         response = self.client.post('/api/management/actions/subjects/', {
             'action': 'export', 'ids': list(Subject.objects.values_list('pk', flat=True))}, format='json')
         exported = list(load_workbook(BytesIO(response.content)).active.values)
-        self.assertEqual(exported[0], HEADERS)
+        self.assertEqual(exported[0], (*HEADERS, 'STATUS'))
         self.assertEqual(exported[2], ('PRIVATE-02', 'CC 112L', 'Programming (Lab)', 3, 'CC 112LLAB', 3,
-                                       'CC 112LLEC', 0, 0, 9))
+                                       'CC 112LLEC', 0, 0, 9, 'Active'))
         Subject.objects.all().delete()
         second = self.upload(response.content).data
         self.assertTrue(second['can_confirm'])
@@ -131,3 +132,34 @@ class SubjectFileTests(TestCase):
         Subject.objects.create(code='b', title='Prior entry', is_active=False)
         self.assertEqual(self.upload(content, 'confirm', review=review).status_code, 400)
         self.assertFalse(Subject.objects.filter(code='A').exists())
+
+    def test_formula_only_rows_are_reported_even_without_cached_results(self):
+        from openpyxl import Workbook
+        book = Workbook()
+        sheet = book.active
+        sheet.append(HEADERS)
+        sheet.append([None, 'CC111', 'Lecture', None, None, 0, None, 2])
+        sheet.append([None, '=B2&"L"', '=C2&" lab"', None, None, '=1', None, '=0'])
+        data = BytesIO()
+        book.save(data)
+        preview = self.upload(data.getvalue()).data
+        self.assertFalse(preview['can_confirm'])
+        self.assertEqual(preview['row_count'], 2)
+        self.assertIn('Row 3: B3 has no calculated value', ' '.join(preview['errors']))
+        self.assertEqual(self.upload(data.getvalue(), 'confirm', review=preview['review']).status_code, 400)
+        self.assertFalse(Subject.objects.exists())
+
+    def test_export_and_reimport_preserve_active_and_inactive_rows(self):
+        records = [Subject.objects.create(code=code, title=code, lec_units=1, is_active=active)
+                   for code, active in [('CC111', True), ('CC111L', False)]]
+        response = self.client.post('/api/management/actions/subjects/', {
+            'action':'export', 'ids':[r.pk for r in records]}, format='json')
+        Subject.objects.all().delete()
+        preview = self.upload(response.content).data
+        self.assertTrue(preview['standard'])
+        self.assertEqual([r['is_active'] for r in preview['rows']], [True, False])
+        self.assertEqual(self.upload(response.content, 'confirm', review=preview['review']).status_code, 200)
+        self.assertFalse(Subject.objects.get(code='CC111L').is_active)
+        bad = self.upload(HEADER.rstrip() + ',STATUS\nA,A,Course,,,0,,2,,,maybe\n').data
+        self.assertFalse(bad['can_confirm'])
+        self.assertIn('STATUS must be Active or Inactive', ' '.join(bad['errors']))

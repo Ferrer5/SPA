@@ -1,5 +1,5 @@
 import { SignatureOptions, SignatureStatus } from './SignatureOptions'
-import { duration, reviewChecks } from './curriculumFlow'
+import { duration, reviewChecks, codeCollisions } from './curriculumFlow'
 
 function result(key, state, report) {
   if (state === 'pending') return key.endsWith('_conflicts') ? 'No meetings yet' : 'Awaiting subjects'
@@ -39,7 +39,12 @@ export function ScheduleChecks({ section, go, readonly }) {
 }
 
 export default function ScheduleReview({ section, go, action, refresh, busy, publishable, readonly, signedCopy, chooseCopy }) {
+  const duplicates = codeCollisions(section,section.curriculum_subjects.map(s => s.subject))
   return <>
+    {duplicates.length > 0 && <p role="alert" className="review-changes">
+      Shared printed codes · {duplicates.flat().map(s => s.code+' — '+s.title).join(' · ')}
+      {!readonly && <button type="button" onClick={() => go(1)}>Review subjects</button>}
+    </p>}
     <div className="flow-heading">
       <h2>{section.status === 'Published' ? 'Published schedule' : publishable ? 'Ready to publish' : 'Review schedule'}</h2>
       <button className="secondary" disabled={busy} onClick={() => refresh('Schedule checks updated.')}>Recheck</button>

@@ -134,7 +134,7 @@ describe('P1 application shell', () => {
   it('keeps the opening decorative while the homepage loads underneath', () => {
     const markup = renderToStaticMarkup(<App />)
     expect(markup).toContain('class="spa-intro" aria-hidden="true"')
-    expect(markup).toContain('SPA Scheduling System</strong><span>CTU Ginatilan</span>')
+    expect(markup).toContain('SPA Scheduling System</strong><span>CTU</span>')
     expect(markup).toContain('Loading semesters…')
   })
 

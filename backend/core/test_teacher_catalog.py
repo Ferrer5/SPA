@@ -3,6 +3,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from . import test_signature_images as fixtures
+from .test_support import reviewed
 from .models import (AdditionalInstructor, Curriculum, Meeting, SchoolYear, Semester,
                      Subject, Teacher, TeacherSubject)
 
@@ -131,7 +132,7 @@ class TeacherCatalogTests(TestCase):
             schedule = base+str(self.teacher.pk)+'/'
             self.assertEqual(APIClient().get(schedule+'schedule/'+scope).data['teacher'], teacher)
             self.assertContains(APIClient().get(schedule+'print/'+scope), 'Demo '+name)
-        self.client.post(self.actions, dict(action='unpublish', ids=[section.pk]), format='json')
+        self.client.post(self.actions, dict(action='unpublish', ids=[section.pk], **reviewed(self.client, section.pk)), format='json')
         section.refresh_from_db()
         self.assertFalse(section.published_teacher_names)
         self.assertEqual(self.client.get(path).data['adviser_name'], 'Original Renamed')

@@ -82,13 +82,13 @@ function Catalog({ title, name, path, rows, fields, columns, cells, refresh, fix
 
 export function TermCatalog({ year, terms, refresh, openTerm }) {
   const rows = terms.filter(t => t.school_year === year.id).sort((a,b) => a.sequence-b.sequence)
-    .map(row => ({...row,name:row.name || row.label}))
+
   return <Catalog key={year.id} title="Academic terms" path="semesters" name="academic term"
     rows={rows} refresh={refresh} context={'School year '+year.name} locked={readOnly(year)} fixed={{school_year:year.id}}
     columns={['Sequence','Academic term']} cells={row => [row.sequence,row.label]}
     usage={{title:'Open curriculums',run:row => openTerm(row.id)}}
     empty={'No terms yet for '+year.name+'. Add a term to start planning classes.'}
-    fields={[{key:'term',label:'Sequence',type:'number',min:1},{key:'name',label:'Term name',maxLength:80}]}/>
+    fields={[{key:'term',label:'Sequence',type:'number',min:1},{key:'name',label:'Term name',maxLength:80,fallback:'label'}]}/>
 }
 
 function AcademicTerms({ schoolYears, termYear, semesters, openTerm, navigate, refresh }) {

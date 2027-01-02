@@ -139,9 +139,15 @@ def protect_signed_print(model, item, values, *, deleting=False):
         affected = Q(adviser=item) | Q(curriculum_subjects__meetings__instructor=item)
     elif model == Room and changed('name'):
         affected = Q(curriculum_subjects__meetings__room=item)
-    elif model == Subject and changed('code'):
-        # Only older assignments without a copied code use the live catalog code.
-        affected = Q(curriculum_subjects__subject=item, curriculum_subjects__copied_subject_code='')
+    elif model == Subject and changed('code', 'title'):
+        affected = Q(pk__in=[])
+        if changed('code'):
+            affected |= Q(curriculum_subjects__subject=item, curriculum_subjects__copied_subject_code='')
+            # Keep previously live codes protected until the Director unpublishes.
+            affected |= Q(curriculum_subjects__subject=item,
+                          published_context__recovered_subjects__contains=[item.code])
+        if changed('title'):
+            affected |= Q(curriculum_subjects__subject=item, curriculum_subjects__copied_subject_title='')
     elif model == Program and changed('program_title'):
         affected = Q(program=item)
     elif model == ClassType and changed('name', 'starts_at', 'ends_at'):

@@ -4,6 +4,7 @@ import { request } from './actionClient'
 import { directorData } from './managementResponses'
 import { duration } from './curriculumFlow'
 import { catalogColumns as columns, subjectRows, subjectType, subjectValues } from './subjectFields'
+import RecordConflict from './RecordConflict'
 import SubjectDialog from './SubjectDialog'
 import { PageHeading } from './WorkspaceControls'
 import SubjectImport from './SubjectImport'
@@ -19,9 +20,11 @@ function Summary({ subject, rates, splitUnits }) {
 }
 
 export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify, splitUnits = false }) {
-  const [initial] = useState(() => edit ? Object.fromEntries(Object.keys(empty).map(k=>[k,edit[k]])) : empty)
+  const [previous,setPrevious] = useState(edit)
+  const [conflict,setConflict] = useState(null)
+  const initial = previous ? Object.fromEntries(Object.keys(empty).map(k=>[k,previous[k]])) : empty
   const [form,setForm] = useState(initial)
-  const initialType = edit && subjectType(edit) !== 'none' ? subjectType(edit) : 'combined'
+  const initialType = previous && subjectType(previous) !== 'none' ? subjectType(previous) : 'combined'
   const [type,setType] = useState(initialType)
   const components = splitUnits ? ['lab','lec'] : ['lec','lab']
   const units = kind => type === 'combined' || type === kind ? Number(form[kind+'_units']) : 0
@@ -54,9 +57,20 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify, 
     dirtyRef.current = false
     onCancel()
   }
+  function review(current) {
+    const next = {...values}
+    for (const key of Object.keys(empty)) {
+      if (values[key] === previous[key]) next[key] = current[key]
+    }
+    if (subjectType(next) !== 'none') setType(subjectType(next))
+    setPrevious(current)
+    setForm(next)
+    setConflict(null)
+    setProblem('')
+  }
   const save = async event => {
     event.preventDefault()
-    if (writing.current || !valid) return
+    if (writing.current || conflict || !valid) return
     if (!form.code.trim() || !form.title.trim()) {
       setProblem('Enter a subject code and descriptive title.')
       return
@@ -66,10 +80,13 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify, 
     setProblem('')
     try {
       const saved = await request(edit ? 'subjects/'+edit.id+'/' : 'subjects/', edit ? 'PATCH' : 'POST',
-        {...values, code:form.code.trim(), title:form.title.trim()})
+        {...values, code:form.code.trim(), title:form.title.trim(), previous})
       dirtyRef.current = false
       onSaved(saved)
-    } catch (err) { setProblem(err.message) }
+    } catch (err) {
+      if (err.body?.current) setConflict(err.body)
+      else setProblem(err.message)
+    }
     finally { writing.current=false; setBusy(false) }
   }
   return <SubjectDialog title={edit ? 'Edit ' + edit.code : 'Add a subject'} onCancel={cancel} locked={busy}>
@@ -90,13 +107,14 @@ export function SubjectForm({ edit, rates, onSaved, onCancel, dirtyRef, notify, 
         <Summary subject={values} rates={rates} splitUnits={splitUnits}/>
         {!valid && <p className="button-note">{type === 'combined' ? 'Enter both unit counts or choose Lecture or Laboratory.' : 'Enter a positive number of units.'}</p>}
         {edit && !changed(values) && <p className="button-note">Change a field to enable Save.</p>}
+        <RecordConflict {...{conflict,previous,review}}/>
         {problem && <p role="alert" className="status-message">{problem}</p>}
       </fieldset>
     </form>
     <footer className="subject-controls">
       {!edit && <button className="quiet" type="button" title="Enter subject details to clear them." disabled={busy || (!changed(form) && type === initialType)} onClick={reset}>Clear</button>}
       <button type="button" onClick={cancel} disabled={busy}>Cancel</button>
-      <button className="primary" type="submit" form="subject-record" disabled={busy || !valid || Boolean(edit && !changed(values))}>
+      <button className="primary" type="submit" form="subject-record" disabled={busy || !!conflict || !valid || Boolean(edit && !changed(values))}>
         {busy ? 'Saving…' : edit ? 'Save changes' : 'Save subject'}
       </button>
     </footer>

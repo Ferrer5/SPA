@@ -10,6 +10,8 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
+from .test_support import ReviewedClient, reviewed
+
 from .models import (
     BreakPeriod, ClassType, Curriculum, CurriculumSubject, Meeting,
     Program, Room, SchedulingSettings, SchoolSettings, SchoolYear, Semester,
@@ -38,7 +40,7 @@ class CampusConfigurationTests(TestCase):
             copied_subject_code=cls.subject.code, copied_subject_title=cls.subject.title)
 
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.client.force_authenticate(self.director)
 
     def test_admin_cannot_deactivate_booked_resources(self):
@@ -69,8 +71,7 @@ class CampusConfigurationTests(TestCase):
 
     def payload(self, resource, data):
         if resource.startswith(('curricula/', 'curriculum-subjects/')):
-            path = self.path(f'curricula/{self.section.pk}')
-            return {'digest': self.client.get(path).data['schedule_digest'], **data}
+            return reviewed(self.client, self.section.pk, data)
         return data
 
     def post(self, resource, data):
@@ -142,7 +143,7 @@ class CampusConfigurationTests(TestCase):
 
     def test_school_profile_legacy_header_cannot_set_campus_name(self):
         original = {
-            'campus_name': 'Stored campus name',
+            'campus_name': 'Stored campus name', 'school_address':'Stored address',
             'header_text': 'Stored campus heading',
             'print_options': {'stored': True},
         }

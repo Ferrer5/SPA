@@ -88,7 +88,7 @@ class SubjectSyncTests(TestCase):
         self.assertNotIn('confirmation', blocked.data)
         self.assertIn('Unpublish', blocked.data['detail'])
         self.assertEqual(self.client.post('/api/management/actions/curricula/',
-                                         {'action': 'unpublish', 'ids': [self.section.pk]}, format='json').status_code, 200)
+                                         {'action': 'unpublish', 'ids': [self.section.pk], **reviewed(self.client,self.section.pk)}, format='json').status_code, 200)
         review = self.client.delete(url, reviewed(self.client, self.section.pk), format='json')
         self.assertEqual(review.status_code, 409)
         self.assertEqual(review.data['removals'][0]['meeting_count'], 1)

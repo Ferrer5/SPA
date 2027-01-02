@@ -159,11 +159,13 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
     setError('')
     setNotice('')
     onClearStatus()
+    const reviewedRoom = rooms.find(room => room.id === Number(form.room))?.name
+    const changes = {...form, room_name:reviewedRoom, duration_minutes:length, digest:initial?.digest ?? digest}
     let saved = false
     try {
       if (!removing && review.length && !approval) {
         const result = await request('curriculum-subjects/'+subject.id+'/overlap-preview/', 'POST',
-          {...form, duration_minutes:length, meeting:original?.id, digest:initial?.digest ?? digest})
+          {...changes, meeting:original?.id})
         if (!result?.review?.existing?.length || !result.confirmation) throw new Error('Refresh availability and try again.')
         setApproval(result)
         return
@@ -174,7 +176,7 @@ export default function MeetingEditor({ subject, dayStart = '07:00', teachers, r
         method, credentials: 'include',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
         body: JSON.stringify(removing ? {digest:initial?.digest ?? digest} :
-          {...form, duration_minutes:length, digest:initial?.digest ?? digest, overlap_confirmation:approval?.confirmation}),
+          {...changes, overlap_confirmation:approval?.confirmation}),
       })
       setApproval(null)
       availability.refresh()

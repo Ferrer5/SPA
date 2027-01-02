@@ -88,21 +88,87 @@ export function subjectOptions(subjects, section, rates) {
   return [...catalog.values()].sort((a,b) => a.code.localeCompare(b.code,undefined,{numeric:true}))
 }
 
-export async function saveDraft(section, details, selection, assignments) {
-  const commit = confirmation => request('actions/curricula/', 'POST', {
-    action:'save-draft', ids:[section.id], digest:section.schedule_digest, details, assignments,
-    selection:selection && {
-      clear_selection:!selection.length, subject_ids:selection,
-      assignments:section.curriculum_subjects.map(i => [i.id,i.subject]),
-    },
-    confirmation,
-  }).then(result => result.section)
-  try { return await commit() }
-  catch (error) {
-    const {removals, confirmation} = error.body || {}
-    if (!confirmation || !removals) throw error
-    const review = removals.map(r => r.code+' · '+r.teacher_count+' instructors · '+r.meeting_count+' meetings')
-    if (!window.confirm('Remove these subjects and their assignments and meetings? This cannot be undone.\n\n'+review.join('\n'))) return null
-    return commit(confirmation)
+export async function saveDraft(section, details, selection, assignments, catalog) {
+  let review = selection && reviewedSubjects(section,selection,catalog.subjects,catalog.rates)
+  let confirmation
+  let checkedCodes = false
+  // Either review may become stale again, even while the confirmation is open.
+  for (;;) {
+    if (selection && !checkedCodes) {
+      const collisions = codeCollisions(section,selection,review).filter(group => group.some(row => !row.saved))
+      if (collisions.length) {
+        const list = collisions.flat().map(row => (row.saved ? 'Saved' : 'Catalog')+' · '+row.code+' · '+row.title)
+        if (!window.confirm('Different subjects share a printed code. Keep these records separate? Cancel to revise the selection.\n\n'+list.join('\n'))) return null
+      }
+      checkedCodes = true
+    }
+    try {
+      const result = await request('actions/curricula/', 'POST', {
+        action:'save-draft', ids:[section.id], digest:section.schedule_digest, details, assignments,
+        selection:selection && {
+          clear_selection:!selection.length, subject_ids:selection, review,
+          assignments:section.curriculum_subjects.map(i => [i.id,i.subject]),
+        },
+        confirmation,
+      })
+      return result.section
+    } catch (error) {
+      const body = error.body || {}
+      if (body.selection_review && review) {
+        const changes = changedRequirements(review,body.selection_review)
+        if (!changes.length) throw error
+        if (!window.confirm('Subject requirements changed. Accept the current values and continue saving?\n\n'+changes.join('\n\n'))) return null
+        review = body.selection_review
+        catalog.accept(review)
+        checkedCodes = false
+        confirmation = undefined
+      } else if (body.confirmation && body.removals) {
+        const lines = body.removals.map(r => r.code+' · '+r.title+' · '+r.teacher_count+' instructors · '+r.meeting_count+' meetings')
+        if (!window.confirm('Remove these subjects and their assignments and meetings? This cannot be undone.\n\n'+lines.join('\n'))) return null
+        confirmation = body.confirmation
+      } else throw error
+    }
   }
+}
+
+export function reviewedSubjects(section, ids, subjects, rates) {
+  const saved = new Set(section.curriculum_subjects.map(item => item.subject))
+  const catalog = new Map(subjects.map(s => [s.id,s]))
+  const selected = {}
+  for (const id of ids) {
+    if (saved.has(id)) continue
+    const subject = catalog.get(id)
+    if (!subject || !rates) throw new Error('Reopen Subjects to review the current catalog and conversion rates.')
+    const {code,title,lec_units,lab_units} = subject
+    selected[id] = {code,title,lec_units,lab_units}
+  }
+  return {subjects:selected,lec_minutes_per_unit:rates?.lec_minutes_per_unit,lab_minutes_per_unit:rates?.lab_minutes_per_unit}
+}
+
+export function codeCollisions(section, ids, review) {
+  const records = new Map(section.curriculum_subjects.map(s => [s.subject,{code:s.subject_code,title:s.subject_title,saved:true}]))
+  const groups = new Map()
+  for (const id of ids) {
+    const row = records.get(id) || review.subjects[id]
+    if (!row) continue
+    const code = row.code.trim().toLowerCase()
+    if (!groups.has(code)) groups.set(code,[])
+    groups.get(code).push(row)
+  }
+  return [...groups.values()].filter(group => group.length > 1)
+}
+
+function requirements(subject, rates) {
+  const {code,title,lec_units,lab_units} = subject
+  const lec = rates.lec_minutes_per_unit, lab = rates.lab_minutes_per_unit
+  return code+' · '+title+' · LEC '+lec_units+' × '+lec+' min · LAB '+lab_units+' × '+lab+' min · '+duration(lec*lec_units+lab*lab_units)
+}
+
+export function changedRequirements(before, after) {
+  return Object.entries(after.subjects).flatMap(([id,current]) => {
+    const previous = before.subjects[id]
+    if (!previous) throw new Error('Reopen Subjects to verify this selection.')
+    const from = requirements(previous,before), to = requirements(current,after)
+    return from === to ? [] : ['Reviewed · '+from+'\nCurrent · '+to]
+  })
 }

@@ -253,7 +253,10 @@ def section_action(action, data, request):
             copy_section(section, target, name)
             continue
         editable(section.semester.school_year)
-        if action == 'unpublish' and section.status == 'Published':
+        if action == 'unpublish':
+            if (section.status != 'Published' or
+                    data.get('digest') != views._director_curriculum_data(section)['schedule_digest']):
+                raise Conflict('Publication changed. Reopen the schedule and review it before unpublishing.')
             section.status = 'Draft'
             section.published_teacher_names = {}
             section.published_context = {}

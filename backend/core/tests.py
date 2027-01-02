@@ -6,7 +6,7 @@ from django.test import override_settings, skipUnlessDBFeature, TestCase
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
-from .test_support import publish_reviewed, reviewed
+from .test_support import ReviewedClient, publish_reviewed, reviewed
 from io import BytesIO
 from openpyxl import Workbook, load_workbook
 from concurrent.futures import ThreadPoolExecutor
@@ -35,7 +35,7 @@ from .models import (
 
 class P1FoundationTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.director = get_user_model().objects.create_user(
             username='director',
             password='test-director-password',
@@ -159,7 +159,7 @@ class P1FoundationTests(TestCase):
 
 class P2MasterDataTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.director = get_user_model().objects.create_user(
             username='director',
             password='test-director-password',
@@ -520,7 +520,7 @@ class P2MasterDataTests(TestCase):
 
 class P3CurriculumTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.director = get_user_model().objects.create_user(
             username='director',
             password='test-director-password',
@@ -685,7 +685,7 @@ class P3CurriculumTests(TestCase):
             subjects.append(subject)
             response = self.client.post(
                 f'/api/management/curricula/{curriculum_id}/subjects/',
-                reviewed(self.client, curriculum_id, {'subject': subject.id}),
+                reviewed(self.client, curriculum_id, {'subject': subject.id}), format='json',
             )
             self.assertEqual(response.status_code, 201)
         detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
@@ -701,7 +701,7 @@ class P3CurriculumTests(TestCase):
         curriculum_id = created.data['id']
         added = self.client.post(
             f'/api/management/curricula/{curriculum_id}/subjects/',
-            reviewed(self.client, curriculum_id, {'subject': subject.id}),
+            reviewed(self.client, curriculum_id, {'subject': subject.id}), format='json',
         )
         self.assertEqual(added.status_code, 201)
         subject.title = 'Changed Master Title'
@@ -719,8 +719,8 @@ class P3CurriculumTests(TestCase):
         curriculum_id = created.data['id']
         subject1 = Subject.objects.create(code='PREP 1', title='Prep 1', lec_units=1, lab_units=0)
         subject2 = Subject.objects.create(code='PREP 2', title='Prep 2', lec_units=1, lab_units=0)
-        first = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', reviewed(self.client, curriculum_id, {'subject': subject1.id}))
-        second = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', reviewed(self.client, curriculum_id, {'subject': subject2.id}))
+        first = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', reviewed(self.client, curriculum_id, {'subject': subject1.id}), format='json')
+        second = self.client.post(f'/api/management/curricula/{curriculum_id}/subjects/', reviewed(self.client, curriculum_id, {'subject': subject2.id}), format='json')
         self.assertEqual(first.status_code, 201)
         self.assertEqual(second.status_code, 201)
         detail = self.client.get(f'/api/management/curricula/{curriculum_id}/')
@@ -733,7 +733,7 @@ class P3CurriculumTests(TestCase):
 
 class P4SchedulingTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.director = get_user_model().objects.create_user(
             username='director',
             password='test-director-password',
@@ -1015,7 +1015,7 @@ class P4SchedulingTests(TestCase):
 
 class P5PublishingAndPublicTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.director = get_user_model().objects.create_user(
             username='p5-director',
             password='test-director-password',
@@ -1068,7 +1068,7 @@ class P5PublishingAndPublicTests(TestCase):
 
     def _unpublish(self):
         response = self.client.post('/api/management/actions/curricula/', {
-            'action': 'unpublish', 'ids': [self.curriculum.pk]}, format='json')
+            'action': 'unpublish', 'ids': [self.curriculum.pk], **reviewed(self.client, self.curriculum.pk)}, format='json')
         self.assertEqual(response.status_code, 200, response.data)
 
     def test_subject_snapshot_is_immutable_and_booked_instructor_is_protected(self):
@@ -1289,7 +1289,7 @@ class P5PublishingAndPublicTests(TestCase):
 
 class P5PDFAcceptanceTests(TestCase):
     def setUp(self):
-        self.client = APIClient()
+        self.client = ReviewedClient()
         self.director = get_user_model().objects.create_user(
             username='p5-pdf-director',
             password='test-director-password',
@@ -1471,7 +1471,7 @@ class SCH03ConcurrencyTests(TransactionTestCase):
                 response = client.post(
                     f'/api/management/curriculum-subjects/{curriculum_subject.id}/meetings/',
                     {
-                        'digest': version, 'instructor': instructor.id,
+                        'digest': version, 'instructor': instructor.id, 'room_name':room.name,
                         'room': room.id,
                         'component': 'LEC',
                         'day': 'Monday',

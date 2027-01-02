@@ -480,8 +480,8 @@ CTU_SCHOOL_NAME = "Cebu Technological University"
 
 
 class SchoolSettings(models.Model):
-    campus_name = models.CharField(max_length=200, blank=True, default='ARGAO CAMPUS- GINATILAN EXTENSION')
-    school_address = models.CharField(max_length=200, default='Ginatilan, Cebu')
+    campus_name = models.CharField(max_length=200, blank=True, default='')
+    school_address = models.CharField(max_length=200, default='')
     # Keep legacy storage for backwards compatibility; the CTU print assets stay unchanged.
     header_text = models.CharField(max_length=300, blank=True)
     logo_files = models.JSONField(default=list, blank=True)

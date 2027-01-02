@@ -78,7 +78,11 @@ def subject_workbook(subjects=None):
     book = Workbook()
     sheet = book.active
     sheet.title = 'Subjectcodes'
-    sheet.append(list(COLUMNS.values()))
+    headers = list(COLUMNS.values())
+    if subjects is not None:
+        headers.append('STATUS')
+        sheet.column_dimensions['K'].width = 16
+    sheet.append(headers)
     sheet.freeze_panes = 'C2'
     sheet.sheet_view.showGridLines = False
     sheet.row_dimensions[1].height = 26
@@ -100,7 +104,8 @@ def subject_workbook(subjects=None):
                 cell = sheet.cell(i, j, values[key])
                 if isinstance(cell.value, str):
                     cell.data_type = 's'
-    sheet.auto_filter.ref = f'A1:J{sheet.max_row}'
+            sheet.cell(i, 11, 'Active' if row.is_active else 'Inactive')
+    sheet.auto_filter.ref = f"A1:{'J' if subjects is None else 'K'}{sheet.max_row}"
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     response['Cache-Control'] = 'private, no-store'
@@ -152,6 +157,7 @@ def suggest_mapping(headers):
         'lec_units': ('lecunits', 'lectureunits', 'lec', 'lecture'),
         'lab_units': ('labunits', 'laboratoryunits', 'lab', 'laboratory'),
         'subcode': ('subcode',),
+        'status': ('status', 'activationstatus'),
     }
     suggested = {}
     for field, names in aliases.items():
@@ -166,7 +172,7 @@ def suggest_mapping(headers):
 
 def resolve(headers, mapping):
     indices = {}
-    for key in (*REQUIRED, 'subcode'):
+    for key in (*REQUIRED, 'subcode', 'status'):
         value = mapping.get(key)
         if value in ('', None):
             continue
@@ -203,11 +209,44 @@ def differs(source, expected):
         return True
 
 
+def uncached_inputs(upload, worksheet, indices, values):
+    """Check the actual input cells in addition to Excel's cached results.
+
+    The template's generated columns are recalculated by SPA. Its SUBCODE
+    mirror also works before Excel has evaluated the file for the first time.
+    """
+    upload.seek(0)
+    book = load_workbook(upload, read_only=True, data_only=False, keep_links=False)
+    problems = {}
+    try:
+        sheet = book[worksheet or book.sheetnames[0]]
+        for n, cells in enumerate(sheet.iter_rows(min_row=2), start=2):
+            cached = values[n-2] if n-2 < len(values) else ()
+            for key in (*REQUIRED, 'status', 'subcode'):
+                col = indices.get(key)
+                if col is None or col >= len(cells):
+                    continue
+                cell = cells[col]
+                if cell.data_type == 'e':
+                    problems.setdefault(n, []).append(f'{cell.coordinate} contains an Excel error.')
+                elif cell.data_type == 'f' and (col >= len(cached) or cached[col] is None):
+                    if (key == 'subcode' and indices['code'] == 1 and
+                            cell.value == f'=IF(B{n}="","",B{n})'):
+                        continue
+                    problems.setdefault(n, []).append(
+                        f'{cell.coordinate} has no calculated value. Recalculate and save the workbook or paste values.')
+    finally:
+        book.close()
+    return problems
+
+
 def parse_subjectcodes(upload, worksheet=None, mapping=None, mode=None, analyze=False):
     headers, source_rows, worksheets, file_format = read_file(upload, worksheet, headers_only=analyze)
     while headers and not headers[-1]:
         headers.pop()
-    standard = list(map(normalize, headers)) == list(map(normalize, COLUMNS.values()))
+    normalized = list(map(normalize, headers))
+    template = list(map(normalize, COLUMNS.values()))
+    standard = normalized in (template, [*template, 'status'])
     suggested = suggest_mapping(headers)
     errors, warnings, rows = [], [], []
     rates = SchedulingSettings.load()
@@ -227,16 +266,22 @@ def parse_subjectcodes(upload, worksheet=None, mapping=None, mode=None, analyze=
         errors.append('Choose standard or custom import.')
         return result
     if mode == 'standard' and not standard:
-        errors.append('Use the ten template columns in order or choose custom column mapping.')
+        errors.append('Use the ten template columns with optional STATUS at the end, or choose custom column mapping.')
         return result
     if standard and mode != 'custom':
         indices = {key: i for i, key in enumerate(COLUMNS)}
+        if len(headers) > len(COLUMNS):
+            indices['status'] = len(COLUMNS)
     else:
         # Earlier SPA clients can send an explicit mapping without a mode.
         selected = dict(mapping if mapping is not None else suggested)
         if 'subcode' not in selected and 'subcode' in suggested:
             selected['subcode'] = suggested['subcode']
+        if 'status' not in selected and 'status' in suggested:
+            selected['status'] = suggested['status']
         indices = resolve(headers, selected)
+        if selected.get('status') not in ('', None) and 'status' not in indices:
+            errors.append('Check for missing or duplicated STATUS headers.')
         if 'subcode' in selected and 'subcode' not in indices:
             errors.append('Check for missing or duplicated SUBCODE headers.')
         missing = [COLUMNS[k] for k in REQUIRED if k not in indices]
@@ -247,6 +292,7 @@ def parse_subjectcodes(upload, worksheet=None, mapping=None, mode=None, analyze=
         if errors:
             return result
     result['mapping'] = indices
+    problems = uncached_inputs(upload, worksheet, indices, source_rows) if file_format == 'xlsx' else {}
     seen = set()
     existing = {code.casefold() for code in Subject.objects.values_list('code', flat=True)}
     for number, values in enumerate(source_rows, start=2):
@@ -254,12 +300,15 @@ def parse_subjectcodes(upload, worksheet=None, mapping=None, mode=None, analyze=
             index = indices.get(key)
             return values[index] if index is not None and index < len(values) else None
 
-        if not any(text(v) for v in values):
+        if number not in problems and not any(text(v) for v in values):
             continue
         code = text(value('code'))
         subcode = text(value('subcode')) or code
         title = text(value('title'))
-        row_errors, notes = [], []
+        row_errors, notes = problems.get(number, []), []
+        status = text(value('status')).casefold()
+        if status not in ('', 'active', 'inactive'):
+            row_errors.append('STATUS must be Active or Inactive.')
         if standard and len(values) > len(headers) and any(text(v) for v in values[len(headers):]):
             row_errors.append('Unexpected data after the last column.')
         for key, field, limit in [('Subject code', code, 50), ('Descriptive title', title, 200), ('SUBCODE', subcode, 50)]:
@@ -277,7 +326,7 @@ def parse_subjectcodes(upload, worksheet=None, mapping=None, mode=None, analyze=
             row_errors.append(f'Duplicate code {code} in file.')
         if in_database:
             row_errors.append(f'Code {code} already exists.')
-        row = dict(row=number, code=code, title=title, subcode=subcode, duplicate_in_file=duplicate,
+        row = dict(row=number, is_active=status != 'inactive', code=code, title=title, subcode=subcode, duplicate_in_file=duplicate,
                    database_duplicate=in_database, calculated_hours=None)
         for key in ('lab_units', 'lec_units'):
             try:

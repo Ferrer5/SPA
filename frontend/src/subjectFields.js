@@ -34,7 +34,7 @@ export function subjectRows(subjects, rates, search, status, type, sort) {
     if (status !== 'all' && row.is_active !== (status === 'active')) return false
     const kind = subjectType(row)
     if (type !== 'all' && kind !== type) return false
-    return [row.code, row.title, row.code + 'LAB', row.code + 'LEC'].some(s => s.toLowerCase().includes(query))
+    return [row.code, row.title].some(s => s.toLowerCase().includes(query))
   }).map(subject => subjectValues(subject, rates)).sort((a,b) => {
     const left = a[sort.key]
     const right = b[sort.key]

@@ -497,3 +497,8 @@
 @keyframes login-spin {
   to { transform: rotate(1turn); }
 }
+
+.brand-text .campus-retry { background: transparent; color: inherit; font-size: .85rem; border: 0; padding: 2px 0; text-decoration: underline; cursor: pointer; }
+.review-changes { margin: 12px 0; padding: 12px 16px; border-left: 4px solid #ad6700; color: #553707; background: #fff7df; overflow-wrap: anywhere; }
+.review-changes ul { margin: 8px 0; padding-left: 20px; }
+.review-changes p { margin: 6px 0; }

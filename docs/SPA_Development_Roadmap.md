@@ -47,6 +47,12 @@ Use **Teachers → Assign subjects** to save reusable suggestions for any semest
 
 In **Curriculums → Instructors**, choose a suggested teacher or any active teacher for each required component. The Director makes the final choice. Adding a suggestion keeps the existing team. **Teachers → ⋯ → Manage section assignments** edits those same draft teams for a specific term. Catalog changes leave existing teams, meetings and overlap approvals intact. Copying a section carries over subject details and hours while clearing the instructors and meetings.
 
+**Upgrade from 0018.** Back up the campus database and run `python backend/manage.py migrate` to apply `0019_freeze_subject_labels`. Update the frontend and backend together. Refresh open tabs before editing or unpublishing. The server checks the values the Director reviewed and asks for a new review when they change.
+
+For older unsigned publications, the migration fills missing subject codes and titles from the catalog at upgrade. The Director sees a warning for these rows because earlier wording cannot be recovered. Signed copies retain their original print data. A new installation starts with a blank campus profile. Enter the campus name and address in Settings.
+
+Subject exports include an optional STATUS column with Active or Inactive. The ten-column template still works. If the import preview flags a formula without a calculated value, recalculate and save the workbook or paste values into the indicated cells before previewing again.
+
 **Upgrade from 0017.** Back up the campus database before applying 0018_published_context. Existing unsigned section schedules retain the campus, program, room labels, class hours and breaks available at upgrade. Older values cannot be reconstructed. Existing signed copies keep their original verification and layout. Unpublishing returns the section to current settings. The Subjects list and official printout keep one row per subject record. Separate codes stay separate, and a subject with both lecture and laboratory components stays in one row.
 
 **Upgrade from 0016.** Back up the campus database before applying `0017_teacher_catalog`. The new catalog starts empty. The migration records the instructor and adviser names available at upgrade for existing publications. Earlier spellings cannot be recovered from the directory. New publications retain the names at publication. Unpublishing returns a section to live names. Signed print protections still apply.
